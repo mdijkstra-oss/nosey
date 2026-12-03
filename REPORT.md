@@ -29,3 +29,19 @@
   - The volume is `sbs_5k`, 5 GB.
   - GitHub refuses empty variables, so the container ids and the extension id are created once they have values.
 - Registry namespace renamed to `nosey-mdijkstra`, because the name is global across Scaleway.
+
+### Track C: extension (merged)
+
+- Composition roots, capture, activity overlay, classify, URL change detector, forward queue, typed `browser` wrapper, Zod ingest schema, build and deploy scripts.
+- Checks:
+  - typecheck and lint pass (ESLint strict, depcruise, shellcheck).
+  - 75 tests pass.
+  - The build makes a zip with the manifest from `EXTENSION.md`.
+  - `deploy.sh` was tested with `DRY_RUN=1` and with a fake `curl`.
+  - Seen failing: depcruise (3 bad imports), the manifest test, the contract test.
+- Deviations:
+  - `zod/mini` keeps each bundle at about 30 KB, not 460 KB.
+  - `ActivityEvent` has an optional `form` field, so classify stays a pure function.
+  - The 500 ms poll sends only URLs that changed.
+  - Statuses the docs do not name (403, 404) are dropped, not retried.
+- Open: the Webfuse docs do not say if the URLs in the sandbox and in `tabs.onUpdated` are the original or the proxied URLs. Check this in the first real session.
