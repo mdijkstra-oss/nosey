@@ -157,10 +157,12 @@ Source: https://dev.webfu.se/extension-guide/ (section 7) and the REST API schem
 `scripts/deploy.sh`, the same script locally and in CI:
 
 1. Build and zip.
-2. `GET {WEBFUSE_API_BASE}/api/spaces/{space_id}/extensions/{extension_id}/` with `Authorization: Token <WEBFUSE_SPACE_KEY>`. Read `storage_app` from the response.
-3. `PUT` the same URL as `multipart/form-data` with `zip_file` and `storage_app`.
+2. Find the storage app: `GET {WEBFUSE_API_BASE}/api/spaces/{space_id}/storages/` with `Authorization: Token <WEBFUSE_SPACE_KEY>`. Use the one result ("Default Storage"). If there is not exactly one, stop with an error.
+3. Find the extension: if `WEBFUSE_EXTENSION_ID` is set, use it. Else `GET …/extensions/` and look for the name `nosey`.
+4. If no extension exists, `POST …/extensions/` as `multipart/form-data` with `zip_file` and `storage_app`. Print the new id, so it can be stored as `WEBFUSE_EXTENSION_ID`.
+5. Else `PUT …/extensions/{extension_id}/` with the same fields.
 
-- `WEBFUSE_API_BASE` is `https://webfuse.com`.
+- `WEBFUSE_API_BASE` is `https://surfly.online`, the host of the Space. A REST key from this Space returns `401 Invalid key` on `https://webfuse.com` (tested 2026-12-03).
 - A `PUT` resets `env` to the manifest values, so the repository config always wins over edits in Studio.
 - The deploy does not refresh running sessions. A refresh reloads the user's open pages ("anything the participants had typed into them is lost") and would write extra `navigation` events. New sessions load the new version. After a deploy, start a new session.
 

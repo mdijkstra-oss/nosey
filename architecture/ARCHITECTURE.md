@@ -114,7 +114,7 @@ Values are split by kind and stored in one place each. OpenTofu creates the stor
 
 | Name | Kind | Used by | Source |
 |---|---|---|---|
-| `WEBFUSE_API_BASE` | variable | CI (extension deploy), `make webhook` | `https://webfuse.com` |
+| `WEBFUSE_API_BASE` | variable | CI (extension deploy), `make webhook` | `https://surfly.online` |
 | `WEBFUSE_SPACE_ID` | variable | CI (extension deploy), `make webhook` | Webfuse Studio |
 | `WEBFUSE_EXTENSION_ID` | variable | CI (extension deploy) | Webfuse Studio |
 | `WEBFUSE_SPACE_KEY` | secret | CI (extension deploy), `make webhook` | Webfuse Space settings → API |

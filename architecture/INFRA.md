@@ -156,7 +156,7 @@ One workflow per part. A path filter starts it. `packages/contract/**` starts th
 
 ## Webfuse setup
 
-Source: the REST API schema at https://webfuse.com/api/schema/ and https://dev.webfu.se/webhooks/.
+Source: the REST API schema at https://webfuse.com/api/schema/ and https://dev.webfu.se/webhooks/. The API host for this Space is `WEBFUSE_API_BASE` (`https://surfly.online`).
 
 `infra/scripts/webfuse-webhook.sh` (`make webhook`):
 
@@ -179,7 +179,7 @@ Source: the REST API schema at https://webfuse.com/api/schema/ and https://dev.w
 0. **Manual, the owner (Webfuse Studio):**
    - Create the Space as a Solo Space, with a custom domain if the plan allows it (else users get a consent prompt for the content script).
    - In Space settings → API, generate the REST key (`rk_…`) and the webhook secret.
-   - Create the extension once (upload any valid zip). Note its id.
+   - The extension is not created by hand. The deploy script creates it on the first run (`EXTENSION.md`, Deploy).
    - Put the values in `infra/.env` and `infra/terraform.tfvars`.
 1. **Bootstrap:**
    - Run `gitleaks` on the full history. If it is clean, make the repository public (`gh repo edit --visibility public --accept-visibility-change-consequences`).
