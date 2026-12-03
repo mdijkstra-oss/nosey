@@ -54,6 +54,12 @@ func TestCORSPreflight(t *testing.T) {
 	req := httptest.NewRequest(http.MethodOptions, "/v1/events", nil)
 	req.Header.Set("Origin", "https://extensions.example")
 	rec := httptest.NewRecorder()
+	want := map[string]string{
+		"Access-Control-Allow-Origin":  "https://extensions.example",
+		"Access-Control-Allow-Methods": "POST",
+		"Access-Control-Allow-Headers": "Content-Type, X-Session-Id",
+		"Access-Control-Max-Age":       "600",
+	}
 
 	// ⚡ When the browser sends its preflight
 	h.ServeHTTP(rec, req)
@@ -61,12 +67,6 @@ func TestCORSPreflight(t *testing.T) {
 	// ✅ Then it gets 204 with the documented headers and no credentials header
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d", rec.Code)
-	}
-	want := map[string]string{
-		"Access-Control-Allow-Origin":  "https://extensions.example",
-		"Access-Control-Allow-Methods": "POST",
-		"Access-Control-Allow-Headers": "Content-Type, X-Session-Id",
-		"Access-Control-Max-Age":       "600",
 	}
 	for k, v := range want {
 		if got := rec.Header().Get(k); got != v {

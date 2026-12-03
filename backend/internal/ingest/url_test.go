@@ -92,6 +92,7 @@ func TestRedact(t *testing.T) {
 func TestLocate(t *testing.T) {
 	// 📦 Given an upper-case host with a port
 	raw := "https://Shop.Example.COM:443/User/42?q=1"
+	want := ingest.Location{Host: "shop.example.com", Path: "/User/42", PathPattern: "/User/:id", Sensitive: false}
 
 	// ⚡ When it is located
 	loc, err := ingest.Locate(raw, sensitive)
@@ -100,7 +101,6 @@ func TestLocate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ingest.Location{Host: "shop.example.com", Path: "/User/42", PathPattern: "/User/:id", Sensitive: false}
 	if loc != want {
 		t.Errorf("got %+v, want %+v", loc, want)
 	}

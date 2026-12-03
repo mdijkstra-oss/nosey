@@ -52,12 +52,11 @@ func TestIngestEndToEnd(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("rows %d, err %v", len(rows), err)
 	}
-	got := rows[0]
-	if got.Kind != "navigation" || got.Host != "shop.example.com" || got.Path != "/checkout/42" || got.Pattern != "/checkout/:id" || !got.Sensitive {
+	if got := rows[0]; got.Kind != "navigation" || got.Host != "shop.example.com" || got.Path != "/checkout/42" || got.Pattern != "/checkout/:id" || !got.Sensitive {
 		t.Errorf("row = %+v", got)
 	}
-	if got.Payload["url"] != "https://Shop.example.com/checkout/42?step" {
-		t.Errorf("payload url = %v", got.Payload["url"])
+	if url := rows[0].Payload["url"]; url != "https://Shop.example.com/checkout/42?step" {
+		t.Errorf("payload url = %v", url)
 	}
 }
 

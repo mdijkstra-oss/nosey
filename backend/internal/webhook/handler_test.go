@@ -62,12 +62,11 @@ func TestHandlerStoresSignedGzippedStart(t *testing.T) {
 	if len(store.got) != 1 {
 		t.Fatalf("stored %d deliveries", len(store.got))
 	}
-	d := store.got[0]
-	if d.SequenceID != "40" || d.SessionID != "sTest" || d.SpaceID != "23" || d.Ended {
+	if d := store.got[0]; d.SequenceID != "40" || d.SessionID != "sTest" || d.SpaceID != "23" || d.Ended {
 		t.Errorf("delivery = %+v", d)
 	}
-	if !d.StartedAt.Equal(time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)) {
-		t.Errorf("started_at = %v", d.StartedAt)
+	if started := store.got[0].StartedAt; !started.Equal(time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)) {
+		t.Errorf("started_at = %v", started)
 	}
 }
 

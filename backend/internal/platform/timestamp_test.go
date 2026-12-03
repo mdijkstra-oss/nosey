@@ -46,6 +46,7 @@ func TestTimestampRejectsOtherLayouts(t *testing.T) {
 func TestBackoffDoublesToTheCap(t *testing.T) {
 	// 📦 Given the start-up backoff
 	b := platform.DefaultBackoff
+	want := []time.Duration{1, 2, 4, 8, 10, 10}
 
 	// ⚡ When six delays are taken
 	var got []time.Duration
@@ -56,7 +57,6 @@ func TestBackoffDoublesToTheCap(t *testing.T) {
 	}
 
 	// ✅ Then they are 1, 2, 4, 8, 10 and 10 seconds
-	want := []time.Duration{1, 2, 4, 8, 10, 10}
 	for i := range want {
 		if got[i] != want[i]*time.Second {
 			t.Errorf("delay %d = %v, want %v", i, got[i], want[i]*time.Second)

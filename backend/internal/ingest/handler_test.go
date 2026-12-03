@@ -57,6 +57,7 @@ func TestHandlerStoresRedactedNavigation(t *testing.T) {
 	// 📦 Given a live session
 	store := &fakeStore{live: map[string]bool{"sLive": true}}
 	h := newHandler(store)
+	want := ingest.Location{Host: "shop.example.com", Path: "/checkout/42", PathPattern: "/checkout/:id", Sensitive: true}
 
 	// ⚡ When the extension posts a navigation with a query and a fragment
 	rec := serve(h, ingestRequest(navigation, "sLive"))
@@ -68,13 +69,11 @@ func TestHandlerStoresRedactedNavigation(t *testing.T) {
 	if len(store.inserted) != 1 {
 		t.Fatalf("inserted %d", len(store.inserted))
 	}
-	r := store.inserted[0]
-	if r.SessionID != "sLive" || r.Payload.URL != "https://Shop.example.com/checkout/42?step" {
+	if r := store.inserted[0]; r.SessionID != "sLive" || r.Payload.URL != "https://Shop.example.com/checkout/42?step" {
 		t.Errorf("record = %+v", r)
 	}
-	want := ingest.Location{Host: "shop.example.com", Path: "/checkout/42", PathPattern: "/checkout/:id", Sensitive: true}
-	if r.Location != want {
-		t.Errorf("location = %+v, want %+v", r.Location, want)
+	if loc := store.inserted[0].Location; loc != want {
+		t.Errorf("location = %+v, want %+v", loc, want)
 	}
 }
 
