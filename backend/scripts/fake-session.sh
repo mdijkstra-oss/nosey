@@ -2,13 +2,20 @@
 # Sends a signed space.session.started webhook and about ten ingest events, so
 # the dashboard has data without Webfuse. ENDED=1 also sends the ended webhook.
 #
-# Env: WEBFUSE_WEBHOOK_SECRET (required), BASE_URL (default http://localhost:8080),
+# Env: WEBFUSE_WEBHOOK_SECRET (required; read from backend/.env when unset), BASE_URL (default http://localhost:8080),
 #      SESSION_ID, SPACE_ID, EVENT_DELAY (seconds between events, default 1), ENDED.
 #
 # The secret is on the openssl command line while it runs, so it shows in the
 # process list of this machine. Run it on a machine you trust.
 set -euo pipefail
 
+env_file="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.env"
+if [[ -z ${WEBFUSE_WEBHOOK_SECRET:-} && -f $env_file ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "$env_file"
+  set +a
+fi
 : "${WEBFUSE_WEBHOOK_SECRET:?set WEBFUSE_WEBHOOK_SECRET}"
 BASE_URL="${BASE_URL:-http://localhost:8080}"
 SPACE_ID="${SPACE_ID:-4933}"

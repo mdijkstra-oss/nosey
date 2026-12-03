@@ -65,8 +65,8 @@ Scaleway docs: users created after the instance have no permissions by default, 
 
 ## Database migrations
 
-- The schema is embedded SQL in the backend: `CREATE … IF NOT EXISTS` and the grants. It is safe to run on every start. There is no migration history and no migration tool, because the schema does not change after the first deploy.
-- At start, the backend opens one connection as the owner role (`DATABASE_OWNER_URL`), takes an advisory lock, runs the SQL and closes the connection. All requests then use the app role (`DATABASE_URL`). Details: `BACKEND.md`, Migration at start.
+- The schema is embedded SQL in the backend: goose migrations (`github.com/pressly/goose/v3`, history in the `goose_db_version` table) and `grants.sql`. goose applies only the migrations that are not applied yet. The grants run on every start.
+- At start, the backend opens one connection as the owner role (`DATABASE_OWNER_URL`), takes an advisory lock, runs the migrations and the grants, and closes the connection. All requests then use the app role (`DATABASE_URL`). Details: `BACKEND.md`, Migration at start.
 - The backend reaches the database over the private network. No public database endpoint exists.
 
 ### Known trade-off: the owner password is in the backend container
@@ -75,7 +75,7 @@ The container holds the owner role's password in its environment, so it can run 
 
 - What holds: every request path uses the app role. No HTTP request can update or delete an audit row.
 - What does not hold: an attacker who takes control of the container can read `DATABASE_OWNER_URL` and delete audit rows. The append-only rule is therefore not a hard guarantee against a compromised backend.
-- Why we accept it: the schema does not change, and one container with a start-up migration is much simpler for this assignment.
+- Why we accept it: the schema changes rarely, and one container with a start-up migration is much simpler for this assignment.
 - Production fix: run the migration as a separate job that alone holds the owner password, for example a Serverless Job on the private network. The backend container then holds only `DATABASE_URL`.
 
 This trade-off is listed in `README.md` under "Decisions to discuss".

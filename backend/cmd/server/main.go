@@ -60,7 +60,7 @@ func run(log *slog.Logger) error {
 	listener := platform.NewListener(cfg.DatabaseURL, map[string]platform.NotifyFunc{
 		"nosey_events":   hub.OnEvent,
 		"nosey_sessions": hub.OnSession,
-	}, log)
+	}, log).OnReconnect(hub.DropAll)
 	go listener.Run(ctx)
 
 	mux := newMux(cfg, log, Slices{

@@ -34,7 +34,7 @@ Needs Docker, Go, Node (current LTS) and pnpm.
 4. `pnpm install && pnpm --filter web dev`, then open the URL Vite prints. The user and password are in `backend/.env`.
 5. `backend/scripts/fake-session.sh` sends a signed session-start webhook and a few events, so you see data without Webfuse.
 
-Tests: `cd backend && go test ./...` and `pnpm -r test`.
+Tests: `cd backend && go test ./...` and `pnpm -r test`. The backend integration tests need the local Postgres (`cd backend && docker compose up -d --wait`) and the variables `NOSEY_TEST_DATABASE_URL` (owner role) and `NOSEY_TEST_APP_DATABASE_URL` (app role) from `backend/.env.example`. Without them they skip.
 
 ## Deploy
 
