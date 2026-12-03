@@ -1,0 +1,5 @@
+# The root .gitignore ignores *.tfvars. This file holds no secrets: secrets
+# come from .env as TF_VAR_*.
+!terraform.tfvars
+
+tofu.tfplan
