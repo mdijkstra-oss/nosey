@@ -88,7 +88,10 @@ func newMux(cfg platform.Config, log *slog.Logger, s Slices) *http.ServeMux {
 		w.WriteHeader(http.StatusOK)
 	})
 	mux.Handle("POST /webhooks/webfuse", s.Webhook)
-	mux.Handle("OPTIONS /v1/events", cors.Wrap(http.HandlerFunc(platform.Preflight)))
+	// cors.Wrap answers a real preflight itself. An OPTIONS without Access-Control-Request-Method reaches the 204 below.
+	mux.Handle("OPTIONS /v1/events", cors.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})))
 	mux.Handle("POST /v1/events", cors.Wrap(s.Ingest))
 	mux.Handle("GET /v1/sessions", auth(http.HandlerFunc(s.Logs.Sessions)))
 	mux.Handle("GET /v1/events", auth(http.HandlerFunc(s.Logs.Events)))

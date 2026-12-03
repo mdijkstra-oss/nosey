@@ -1,9 +1,11 @@
 package platform_test
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
@@ -48,33 +50,74 @@ func TestBasicAuth(t *testing.T) {
 }
 
 func TestCORSPreflight(t *testing.T) {
-	// 📦 Given the ingest CORS wrapper with one allowed origin
-	cors := platform.NewCORS("https://extensions.example", platform.NewLogger(io.Discard))
-	h := cors.Wrap(http.HandlerFunc(platform.Preflight))
-	req := httptest.NewRequest(http.MethodOptions, "/v1/events", nil)
-	req.Header.Set("Origin", "https://extensions.example")
-	rec := httptest.NewRecorder()
-	want := map[string]string{
-		"Access-Control-Allow-Origin":  "https://extensions.example",
-		"Access-Control-Allow-Methods": "POST",
-		"Access-Control-Allow-Headers": "Content-Type, X-Session-Id",
-		"Access-Control-Max-Age":       "600",
+	cases := []struct {
+		name    string
+		allowed string
+		origin  string
+		want    map[string]string
+	}{
+		{"allowed origin", "https://extensions.example", "https://extensions.example", map[string]string{
+			"Access-Control-Allow-Origin":  "https://extensions.example",
+			"Access-Control-Allow-Methods": "POST",
+			"Access-Control-Allow-Headers": "content-type,x-session-id",
+			"Access-Control-Max-Age":       "600",
+		}},
+		{"any origin", "*", "https://extensions.example", map[string]string{
+			"Access-Control-Allow-Origin": "*",
+			"Access-Control-Max-Age":      "600",
+		}},
+		{"other origin", "https://extensions.example", "https://evil.example", map[string]string{
+			"Access-Control-Allow-Origin":  "",
+			"Access-Control-Allow-Methods": "",
+		}},
 	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// 📦 Given the ingest CORS wrapper and a browser preflight
+			h := platform.NewCORS(tc.allowed, platform.NewLogger(io.Discard)).Wrap(okHandler)
+			req := httptest.NewRequest(http.MethodOptions, "/v1/events", nil)
+			req.Header.Set("Origin", tc.origin)
+			req.Header.Set("Access-Control-Request-Method", "POST")
+			req.Header.Set("Access-Control-Request-Headers", "content-type,x-session-id")
+			rec := httptest.NewRecorder()
 
-	// ⚡ When the browser sends its preflight
-	h.ServeHTTP(rec, req)
+			// ⚡ When the preflight is served
+			h.ServeHTTP(rec, req)
 
-	// ✅ Then it gets 204 with the documented headers and no credentials header
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d", rec.Code)
+			// ✅ Then it gets 204 without auth, the documented headers only for the allowed origin, and no credentials header
+			if rec.Code != http.StatusNoContent {
+				t.Fatalf("status = %d", rec.Code)
+			}
+			for k, v := range tc.want {
+				if got := rec.Header().Get(k); got != v {
+					t.Errorf("%s = %q, want %q", k, got, v)
+				}
+			}
+			if rec.Header().Get("Access-Control-Allow-Credentials") != "" {
+				t.Error("credentials header set")
+			}
+		})
 	}
-	for k, v := range want {
-		if got := rec.Header().Get(k); got != v {
-			t.Errorf("%s = %q, want %q", k, got, v)
+}
+
+func TestCORSLogsEachOriginOnce(t *testing.T) {
+	// 📦 Given the ingest CORS wrapper that logs to a buffer
+	var buf bytes.Buffer
+	h := platform.NewCORS("*", platform.NewLogger(&buf)).Wrap(okHandler)
+	origins := []string{"https://a.example", "https://a.example", "https://b.example", ""}
+
+	// ⚡ When requests arrive from these origins
+	for _, o := range origins {
+		req := httptest.NewRequest(http.MethodPost, "/v1/events", nil)
+		if o != "" {
+			req.Header.Set("Origin", o)
 		}
+		h.ServeHTTP(httptest.NewRecorder(), req)
 	}
-	if rec.Header().Get("Access-Control-Allow-Credentials") != "" {
-		t.Error("credentials header set")
+
+	// ✅ Then each distinct origin is logged once
+	if n := strings.Count(buf.String(), "ingest origin seen"); n != 2 {
+		t.Errorf("logged %d times, want 2:\n%s", n, buf.String())
 	}
 }
 

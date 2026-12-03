@@ -1,8 +1,12 @@
-// Package migrations embeds the one schema file (BACKEND.md, Database schema).
-// It is idempotent and runs at every start, so drifted grants are reset.
+// Package migrations embeds the goose migrations and the grants (BACKEND.md, Database schema).
 package migrations
 
-import _ "embed"
+import "embed"
 
-//go:embed schema.sql
-var Schema string
+//go:embed 0*.sql
+var FS embed.FS
+
+// Grants is not a goose migration: it runs at every start, so drifted grants are reset.
+//
+//go:embed grants.sql
+var Grants string

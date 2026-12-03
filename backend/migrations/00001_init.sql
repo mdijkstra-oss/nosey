@@ -1,3 +1,5 @@
+-- +goose Up
+-- IF NOT EXISTS: databases created before goose already hold these tables.
 CREATE TABLE IF NOT EXISTS sessions (
     session_id  text        PRIMARY KEY,
     space_id    text        NOT NULL,
@@ -30,10 +32,3 @@ CREATE TABLE IF NOT EXISTS audit_events (
 
 CREATE INDEX IF NOT EXISTS audit_events_by_time             ON audit_events (occurred_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS audit_events_by_session_and_time ON audit_events (session_id, occurred_at, id);
-
-REVOKE ALL ON sessions, webhook_deliveries, audit_events FROM PUBLIC;
-REVOKE ALL ON sessions, webhook_deliveries, audit_events FROM nosey_app;
-GRANT SELECT, INSERT              ON sessions           TO nosey_app;
-GRANT UPDATE (ended_at)           ON sessions           TO nosey_app;
-GRANT SELECT, INSERT              ON webhook_deliveries TO nosey_app;
-GRANT SELECT, INSERT              ON audit_events       TO nosey_app;

@@ -54,9 +54,13 @@ func TestRoutes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// 📦 Given the route table with stand-in slices
+			// 📦 Given the route table with stand-in slices and a cross-origin request
 			h := testMux()
 			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("Origin", "https://extensions.example")
+			if tc.method == http.MethodOptions {
+				req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+			}
 			if tc.auth {
 				req.SetBasicAuth("nosey", "test-password")
 			}

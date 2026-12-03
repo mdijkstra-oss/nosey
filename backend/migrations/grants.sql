@@ -1,0 +1,6 @@
+REVOKE ALL ON sessions, webhook_deliveries, audit_events FROM PUBLIC;
+REVOKE ALL ON sessions, webhook_deliveries, audit_events FROM nosey_app;
+GRANT SELECT, INSERT              ON sessions           TO nosey_app;
+GRANT UPDATE (ended_at)           ON sessions           TO nosey_app;
+GRANT SELECT, INSERT              ON webhook_deliveries TO nosey_app;
+GRANT SELECT, INSERT              ON audit_events       TO nosey_app;

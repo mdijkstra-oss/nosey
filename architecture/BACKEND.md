@@ -12,7 +12,7 @@ backend/
     webhook/           POST /webhooks/webfuse
     ingest/            POST /v1/events, URL handling
     logs/              dashboard API: sessions, events, facets, SSE stream
-  migrations/          embedded schema SQL (one file)
+  migrations/          embedded goose migrations (00001_init.sql) and grants.sql
   tools/
     givenwhenthen/     go/analysis analyzer
     nooffset/          go/analysis analyzer
@@ -159,7 +159,7 @@ The rate limiters are in memory, per instance. With `max_scale` 2, the real limi
 
 CORS is a browser rule, not a security control here. A client outside a browser ignores it. The session id is the control.
 
-- `POST /v1/events` and `OPTIONS /v1/events` send `Access-Control-Allow-Origin: <BACKEND_CORS_ORIGIN>`, `Access-Control-Allow-Methods: POST`, `Access-Control-Allow-Headers: Content-Type, X-Session-Id` and `Access-Control-Max-Age: 600`. No credentials.
+- `github.com/rs/cors` applies the policy: origin `BACKEND_CORS_ORIGIN` (`*` allowed), method `POST`, headers `Content-Type` and `X-Session-Id`, max age 600, no credentials. A preflight (`OPTIONS /v1/events` with `Access-Control-Request-Method`) gets `204` without auth and echoes the allowed method and headers it asked for. `POST /v1/events` gets `Access-Control-Allow-Origin`. A request from an origin that is not allowed gets no CORS headers.
 - The Webfuse docs say only that the background runs on "a dedicated extensions origin (`extensions.<your-domain>`)". They do not give the exact value. So `BACKEND_CORS_ORIGIN` starts as `*`.
 - The backend logs each new `Origin` value it sees on ingest (once per value per instance). After the first real session, set `BACKEND_CORS_ORIGIN` to that exact value.
 - The dashboard routes send no CORS headers. The dashboard calls them from its own origin through Caddy (see `WEB.md`).
@@ -260,7 +260,7 @@ GRANT SELECT, INSERT              ON webhook_deliveries TO nosey_app;
 GRANT SELECT, INSERT              ON audit_events       TO nosey_app;
 ```
 
-- The grants run on every start, after the tables. A grant that drifted (for example from a Scaleway privilege change) is reset at the next start.
+- The grants are in `migrations/grants.sql`, not in a goose migration. They run on every start, after the migrations. A grant that drifted (for example from a Scaleway privilege change) is reset at the next start.
 - `nosey_app` can change only `sessions.ended_at`. It cannot change or delete an audit row or a delivery row.
 - `session_id`, `space_id` and `sequence_id` are `text`, because the Webfuse docs do not state the id formats.
 - `payload` holds the validated, redacted event body. The columns hold the fields that queries filter on.
@@ -268,10 +268,12 @@ GRANT SELECT, INSERT              ON audit_events       TO nosey_app;
 ### Migration at start
 
 1. Connect with `DATABASE_OWNER_URL`. Retry with backoff (1 s, doubling, at most 10 s) for up to 60 s, then exit with an error. Scaleway says private network connections "can occasionally fail" and tells you to add retry logic.
-2. `SELECT pg_advisory_lock(<fixed key>)`, so two instances that start together do not run the SQL at the same time.
-3. Run the schema SQL in one transaction.
-4. Unlock and close the owner connection.
+2. `github.com/pressly/goose/v3` applies the embedded migrations that are not applied yet, each in one transaction. Its Postgres session locker takes an advisory lock on a fixed key, so two instances that start together do not migrate at the same time.
+3. Run `grants.sql` in one transaction that holds `pg_advisory_xact_lock` on the same key.
+4. Unlock and close the owner connection. The start gives up after 2 minutes in total, including the wait for the lock.
 5. Open the request pool with `DATABASE_URL`.
+
+`00001_init.sql` uses `IF NOT EXISTS`, because databases created before goose already hold the tables.
 
 The trade-off of this design (the owner password is in the container) is in `INFRA.md`, Database migrations.
 
@@ -404,5 +406,5 @@ Fan-out:
 ## Local development
 
 - `docker compose up` in `/backend` starts `postgres:17` and creates the two roles.
-- `go run ./cmd/server` with `backend/.env` (copy of `.env.example`).
+- `go run ./cmd/server` with `backend/.env` (copy of `.env.example`). `github.com/joho/godotenv` loads it and does not replace a variable that the environment already holds. A missing file is not an error.
 - `scripts/fake-session.sh` sends a signed `space.session.started` webhook and a few ingest events, so the dashboard has data without Webfuse.
