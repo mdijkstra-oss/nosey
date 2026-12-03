@@ -5,6 +5,7 @@ type Task = { id: number; due: number; every: number | null; run: () => void }
 export type ManualTimers = Timers & {
   advance(ms: number): void
   pending(): number
+  now(): number
 }
 
 // A clock that moves only when a test calls advance(), so timer-driven code runs deterministically.
@@ -38,5 +39,6 @@ export function manualTimers(): ManualTimers {
       now = end
     },
     pending: () => tasks.length,
+    now: () => now,
   }
 }

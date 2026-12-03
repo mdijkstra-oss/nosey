@@ -1,5 +1,9 @@
 import { z } from 'zod'
 
+// Zod's JIT probes for eval with new Function, which the Content-Security-Policy in web/Caddyfile blocks and
+// reports. This runs before any schema below is built, because Zod reads the setting at construction.
+z.config({ jitless: true })
+
 // Shapes from architecture/BACKEND.md (Log queries, Live updates). A wire change starts in packages/contract/fixtures.
 
 const MAX_URL_LENGTH = 2048

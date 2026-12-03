@@ -140,7 +140,7 @@ Values are split by kind and stored in one place each. OpenTofu creates the stor
 | `.env` per app (gitignored), `.env.example` committed | local development values |
 | OpenTofu state | everything OpenTofu manages, so the state is a secret |
 
-- The repository holds no secret values. `.env.example` and `*.tfvars.example` hold names only.
+- The repository holds no secret values. `.env.example` holds names only. `infra/terraform.tfvars` is committed and holds only values that are not secret. OpenTofu reads its secrets from `infra/.env` (gitignored) as `TF_VAR_*` (`INFRA.md`).
 - Variables (not secret) go in GitHub variables. Secrets go in GitHub secrets. The two are never mixed.
 - A new environment is a new GitHub Environment and a new Webfuse Space with the same names. Code does not change.
 
@@ -198,7 +198,7 @@ Types are written by hand on each side. Shared JSON fixtures keep the two sides 
 Two kinds of types stay outside the shared contract:
 
 - Webfuse webhook payloads. Webfuse owns that schema. The types live in the backend webhook slice.
-- Messages inside the extension (content script, side panel, background). Both ends are in the extension package.
+- Messages inside the extension (content script, background). Both ends are in the extension package.
 
 ### Fixtures
 
@@ -230,4 +230,4 @@ packages/contract/fixtures/
 ### Rules
 
 - A change to the wire format starts with a change to the fixtures.
-- CI runs the Go and TypeScript test suites on every change. A failure in either blocks the merge.
+- CI runs the Go and TypeScript test suites on each pull request and on each push to `main` that touches the app. The deploy job of each app needs its `check` job, so a failure stops the deploy. No branch protection is configured, so a failure does not block a merge.
