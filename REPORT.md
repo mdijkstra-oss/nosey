@@ -74,6 +74,18 @@
 - Fixed on merge: the CI vet tool path (`noseyvet`), and the web deploy script now reads `IMAGE_TAG`.
 - `AGENTS.md`: rules moved to ✅ where a check was seen failing. The audit owner rule and the check-tests rule stay ⚠️, because no one saw them fail.
 
+## Phase 3: local integration
+
+- Stack: compose Postgres, `nosey-backend:local` and `nosey-web:local` images on one Docker network. Web on port 8090 (8081 is used by another app here).
+- `fake-session.sh` (live and ended): webhooks 200, events 201. The stored URLs have no query values and no fragment.
+- Dashboard in Chrome:
+  - Without login, `/v1/sessions` returns 401.
+  - Live rows arrive through SSE, and facet counts update.
+  - Replay plays to 10/10 with the highlight. Exit restores the filters.
+  - The test browser cannot answer a login dialog, so a local Caddy proxy added the `Authorization` header. This is a test aid only.
+- Extension: the built bundles ran in a page with a stub `browser` API, against the local backend. The CORS preflight returned 204. Navigation (sensitive `/checkout/payment`) and `form_submitted` (2 fields, no values, `action` redacted) were stored. The overlay drew.
+- Change on request: hand-written `.env` loading, CORS and migration code are replaced with `joho/godotenv`, `rs/cors` and `pressly/goose` (subagent, see below).
+
 ### After merging B, C and D on `main`
 
 - `pnpm install --frozen-lockfile` passes.
