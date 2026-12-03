@@ -85,8 +85,10 @@ Architecture and decisions live in `architecture/`:
 
 ## Security
 
+**✅ Enforced**
+- The repository and the extension build hold no secret values. 🚪 `gitleaks` on the repository (`repo.yml`) and on `extension/build/` (`extension.yml`), and the pre-commit hook
+
 **⚠️ Not enforced**
-- The repository and the extension build hold no secret values. Target: 🚪 `gitleaks` on the repository and on `extension/build/`
 - The backend validates every ingest request at runtime. Target: 🧪 invalid ingest fixtures against the HTTP handler
 - Ingest sends the CORS headers from `BACKEND_CORS_ORIGIN`, and answers the preflight without auth. Target: 🧪 HTTP handler test
 - A stored URL has no query values and no fragment. Target: 🧪 ingest unit test
@@ -94,11 +96,15 @@ Architecture and decisions live in `architecture/`:
 
 ## Configuration
 
+**✅ Enforced**
+- In the generated `manifest.json`, the `env` entry `backendUrl` and the `host_permissions` pattern have the same origin. 🧪 Vitest on the manifest generator
+
 **⚠️ Not enforced**
 - Every config name the code reads is in that app's `.env.example`. Target: 🚪 CI script
-- In the generated `manifest.json`, the `env` entry `backendUrl` and the `host_permissions` pattern have the same origin. Target: 🧪 Vitest on the manifest generator
 
 ## Docs
 
+**✅ Enforced**
+- Every link and file path in the Markdown files resolves. 🚪 lychee in `repo.yml`
+
 **⚠️ Not enforced**
-- Every link and file path in the Markdown files resolves. Target: 🚪 Markdown link check

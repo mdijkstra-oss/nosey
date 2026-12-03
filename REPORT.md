@@ -86,6 +86,29 @@
 - Extension: the built bundles ran in a page with a stub `browser` API, against the local backend. The CORS preflight returned 204. Navigation (sensitive `/checkout/payment`) and `form_submitted` (2 fields, no values, `action` redacted) were stored. The overlay drew.
 - Change on request: hand-written `.env` loading, CORS and migration code are replaced with `joho/godotenv`, `rs/cors` and `pressly/goose` (subagent, see below).
 
+## Phase 4: review gate
+
+Three read-only reviews: correctness, security, rules and docs. None found a blocker.
+
+Fixed (two fix agents, see below):
+- Correctness MAJOR: after a LISTEN reconnect, open streams kept running and missed rows. The hub now drops the streams, and the browsers reconnect.
+- Correctness MAJOR: the stream resumed on the client clock (`occurred_at`), so late rows were lost. Now it resumes on a server sequence.
+- Docs MAJOR: README step 5 failed, because `fake-session.sh` did not read `backend/.env`.
+- Docs MAJOR: some rules had working checks but were still marked ⚠️. Each check is now seen failing once, then moved.
+- Many MINOR items: backlog paging, hub read errors, a time limit on 401 retries in the extension, the `form.action` scheme, a 24 h session limit for ingest, key-only query tokens, Caddy security headers, a non-root web container, GET-only `/v1` proxy, stale docs, and a flaky stream test.
+
+Not fixed, by decision:
+- The backend holds the owner password, so code running in the app could change audit rows. This is the chosen trade-off ("migration at start"). It is listed in README "Decisions to discuss".
+- CORS stays `*` until the real extension origin shows in the logs.
+- The `production` environment has no required reviewer. It is a one-person repo.
+- The CI key expires on 2026-12-18, as agreed.
+
+Check on the live platform:
+- Does Webfuse sign the body only, or `id.timestamp.body`?
+- Is the webhook `session_id` the same value as `getSessionInfo().sessionId`?
+- Does the Scaleway gateway append `X-Forwarded-For`?
+- Does `nosey_owner` have `CREATE` on schema `public`?
+
 ### After merging B, C and D on `main`
 
 - `pnpm install --frozen-lockfile` passes.
