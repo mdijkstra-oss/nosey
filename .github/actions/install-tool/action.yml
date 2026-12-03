@@ -1,0 +1,36 @@
+name: install-tool
+description: Downloads a release binary, checks its SHA-256 and puts it on PATH.
+
+inputs:
+  name:
+    description: Binary name on PATH.
+    required: true
+  url:
+    description: Release asset URL. A .tar.gz holds the binary at its root.
+    required: true
+  sha256:
+    description: Expected SHA-256 of the asset, from the release checksums file.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TOOL_NAME: ${{ inputs.name }}
+        TOOL_URL: ${{ inputs.url }}
+        TOOL_SHA256: ${{ inputs.sha256 }}
+      run: |
+        set -euo pipefail
+        bin_dir="${RUNNER_TEMP}/bin"
+        asset="${RUNNER_TEMP}/${TOOL_NAME}.download"
+        mkdir -p "${bin_dir}"
+        curl --fail --silent --show-error --location --proto '=https' --output "${asset}" "${TOOL_URL}"
+        echo "${TOOL_SHA256}  ${asset}" | sha256sum --check --strict
+        if [[ "${TOOL_URL}" == *.tar.gz ]]; then
+          tar -xzf "${asset}" -C "${bin_dir}" "${TOOL_NAME}"
+        else
+          mv "${asset}" "${bin_dir}/${TOOL_NAME}"
+        fi
+        chmod +x "${bin_dir}/${TOOL_NAME}"
+        echo "${bin_dir}" >> "${GITHUB_PATH}"
