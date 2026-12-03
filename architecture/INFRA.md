@@ -21,7 +21,7 @@ nosey gets its own Scaleway project, `nosey`, separate from the main project ("P
 | Container namespace | `nosey-prod` | |
 | Container | `nosey-prod-backend` | port 8080, `min_scale` 1, `max_scale` 2, public, `private_network_id`, health check `/healthz`, default timeout |
 | Container | `nosey-prod-web` | port 8080, `min_scale` 1, `max_scale` 2, public, health check `/healthz`, default timeout |
-| Registry namespace | `nosey` | private. Images `nosey-backend`, `nosey-web` |
+| Registry namespace | `nosey-mdijkstra` | private. Images `nosey-backend`, `nosey-web`. The name is global across Scaleway, so it carries the owner's name |
 | VPC and private network | `nosey-prod` | backend container and database |
 | Database instance | `nosey-prod` | `PostgreSQL-17`, `db-dev-s`, no HA, private network only (no public endpoint), smallest volume the provider accepts |
 | Database | `nosey` | `scaleway_rdb_database` |

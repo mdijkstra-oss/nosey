@@ -44,3 +44,6 @@ crash.log
 .strigil/cache/
 
 temp.md
+
+# Agent worktrees
+.claude/worktrees/
