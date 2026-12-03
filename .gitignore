@@ -27,6 +27,7 @@ extension/build/
 
 # Go
 backend/bin/
+backend/server
 *.test
 *.out
 go.work.sum

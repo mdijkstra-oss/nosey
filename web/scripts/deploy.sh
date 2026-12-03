@@ -2,7 +2,7 @@
 # Builds the web image for linux/amd64, pushes it to the Scaleway registry and points the web container at it.
 # The same script runs locally and in CI (architecture/INFRA.md, CI/CD).
 #
-# Usage: web/scripts/deploy.sh [tag]        tag defaults to the short git SHA
+# Usage: web/scripts/deploy.sh [tag]        tag defaults to IMAGE_TAG, then to the short git SHA
 # Env:   SCW_REGISTRY_ENDPOINT  required, for example rg.nl-ams.scw.cloud/nosey
 #        SCW_WEB_CONTAINER_ID   empty: push the image only and exit 0 (first deploy, before OpenTofu made the container)
 #        SCW_DEFAULT_REGION     default nl-ams
@@ -10,7 +10,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-tag="${1:-$(git -C "$repo_root" rev-parse --short HEAD)}"
+tag="${1:-${IMAGE_TAG:-$(git -C "$repo_root" rev-parse --short HEAD)}}"
 region="${SCW_DEFAULT_REGION:-nl-ams}"
 registry="${SCW_REGISTRY_ENDPOINT:?SCW_REGISTRY_ENDPOINT is required, for example rg.nl-ams.scw.cloud/nosey}"
 image="${registry%/}/nosey-web:${tag}"
