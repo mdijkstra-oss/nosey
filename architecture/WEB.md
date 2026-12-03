@@ -1,0 +1,109 @@
+# Web architecture
+
+The dashboard is one page. It lists sessions and their events like a log viewer, and it replays ended sessions. The visual reference is the Datadog Log Explorer: dense rows, a facet sidebar with counts, monospace timestamps.
+
+Vue 3, TypeScript, Vite. Node is the current LTS, and pnpm is pinned with `packageManager` in the root `package.json`. The cross-part rules (vertical slices, Elm-style components, wire contract, tests) are in `ARCHITECTURE.md` and `../AGENTS.md`.
+
+## Authentication
+
+- The static files are public. They hold no data and no secrets.
+- Every dashboard API call needs basic auth. The backend checks it (see `BACKEND.md`, Dashboard authentication).
+- The first API call gets `401` with `WWW-Authenticate: Basic`. The browser asks for the password once. After that, it sends the `Authorization` header on every same-origin request, the SSE stream included.
+
+## Container
+
+- One Serverless Container, port 8080. Image: `caddy:2.11-alpine` or newer, with the built files in `/srv`.
+- Caddy forwards `/v1/*` to `BACKEND_PUBLIC_URL`, with the `Authorization` header unchanged. The dashboard therefore calls its own origin. It needs no CORS, and `EventSource` sends the basic auth credentials.
+- Caddy flushes `text/event-stream` responses at once, so SSE is not buffered.
+- Before v2.11, Caddy passes the incoming `Host` header to the upstream. The Scaleway gateway would then not route the request. The Caddyfile sets the upstream host anyway, so it works on any version.
+
+```
+{
+	auto_https off
+	admin off
+}
+
+:{$PORT:8080} {
+	handle /healthz {
+		respond 200
+	}
+	handle /v1/* {
+		reverse_proxy {$BACKEND_PUBLIC_URL} {
+			header_up Host {upstream_hostport}
+		}
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
+```
+
+- Local development: `pnpm --filter web dev`. The Vite dev server forwards `/v1` to `http://localhost:8080`.
+
+## Layout
+
+```
+┌──────────────┬──────────────────────────────────────────────┐
+│ Sessions     │ [replay timeline, only in replay]            │
+│  ● live …    ├──────────────────────────────────────────────┤
+│  ○ ended … ▶ │ time         kind  session host  path      ⚠ │
+│──────────────│ 12:01:03.210 nav   a1b2    shop  /cart       │
+│ Type     (n) │ 12:01:09.880 nav   a1b2    shop  /checkout ⚠ │
+│ Domain   (n) │ 12:01:15.020 form  a1b2    shop  /checkout ⚠ │
+│ Path     (n) │ …   (scroll down for older pages)             │
+│ Sensitive(n) │                                              │
+│ Session  (n) │                                              │
+└──────────────┴──────────────────────────────────────────────┘
+```
+
+- **Sessions panel.** Live sessions first, with a live marker. Ended sessions have a replay button. The list updates from the SSE `session` messages.
+- **Facet sidebar.** One checkbox group per facet, with counts from `GET /v1/events/facets`.
+- **Log list.** Newest first. New events arrive over SSE at the top. Older pages load on scroll.
+- The filters are in the URL query, so a reload or a shared link shows the same view.
+
+## Data flow
+
+1. Load `GET /v1/sessions`, `GET /v1/events` and `GET /v1/events/facets` with the current filters.
+2. Open `GET /v1/events/stream` with the same filters and `after=<head_cursor>` from the events page.
+3. On each `audit_event`, add the row at the top. Refresh the facet counts at most once every 2 seconds.
+4. On each `session` message, update or add the session in the panel.
+5. When the filters change, close the stream and start again at step 1.
+6. When `EventSource` reconnects, load `GET /v1/sessions` again.
+
+## Replay
+
+The brief asks for a player, not a static list: play, pause, scrub, in the original order and at the original pace.
+
+1. The user clicks the replay button of an ended session.
+2. The page saves the current filters, sets the filter to that session, and loads all its events with `GET /v1/events?session_id=…&order=asc&limit=500`. It follows `next_cursor` until it is `null`.
+3. A timeline appears above the log list. It runs from the earlier of `started_at` and the first event to the later of `ended_at` and the last event. An event with a skewed clock is therefore still on the track.
+4. Each event is a marker on the track. Where markers are too close to tell apart, one marker shows the count.
+5. The playhead moves continuously from a clock in milliseconds (`requestAnimationFrame`). It also moves through gaps with no events.
+6. The last event at or before the playhead gets the highlight and an arrow. The list scrolls to keep it in view.
+7. Controls: play, pause, speed (1×, 2×, 4×, 8×), and drag the playhead to any time.
+
+Leaving replay restores the saved filters.
+
+## Code structure
+
+```
+web/
+  Caddyfile
+  Dockerfile
+  src/
+    app/            composition root: the page, owns the filter state and the URL sync
+    features/
+      sessions/     sessions panel
+      facets/       facet sidebar
+      events/       log list, SSE stream, older pages
+      replay/       timeline, clock, highlight
+    shared/
+      api/          fetch client, Zod schemas for the dashboard API
+      ui/           UI primitives
+```
+
+- Slices do not import each other. `app/` may import slices. Slices do not import `app/`.
+- The page holds the filter state, passes it to each slice as props, and receives messages from them. Example: the replay button sends a message to the page, and the page sets the session filter.
+- The dashboard API schemas are in `shared/api`, because more than one slice reads events.

@@ -1,6 +1,6 @@
 # Architecture
 
-This file holds decisions that apply to more than one part of the monorepo. Decisions for one part only live in that part's file: `BACKEND.md`, `EXTENSION.md`.
+This file holds decisions that apply to more than one part of the monorepo. Decisions for one part only live in that part's file: `BACKEND.md`, `WEB.md`, `EXTENSION.md`, `INFRA.md`.
 
 Real-time session activity analyzer for Webfuse sessions. It has two parts:
 
@@ -21,7 +21,8 @@ Real-time session activity analyzer for Webfuse sessions. It has two parts:
 | Frontend (dashboard) | Vue 3, TypeScript |
 | Extension | TypeScript, Manifest V3 |
 | Database | PostgreSQL (Scaleway Managed Database) |
-| Hosting | Scaleway |
+| Hosting | Scaleway Serverless Containers (backend, web) |
+| Web container | Caddy (static files, forwards `/v1/*` to the backend) |
 | Infrastructure as code | OpenTofu with the `scaleway/scaleway` provider |
 
 ## Repository
@@ -33,10 +34,11 @@ One monorepo:
 /web                  Vue dashboard
 /extension            MV3 extension
 /packages/contract    shared JSON fixtures for the wire format
+/packages/eslint-rules custom ESLint rule given-when-then
 /infra                OpenTofu
 ```
 
-`web`, `extension` and `packages/*` form a pnpm workspace. The backend is a separate Go module.
+`web`, `extension` and `packages/*` form a pnpm workspace. The backend is a separate Go module. Toolchains: the latest stable Go (pinned in `go.mod`), the current Node LTS, pnpm pinned with `packageManager`.
 
 ## Code structure
 
@@ -45,7 +47,8 @@ One monorepo:
 Each app is split into feature slices. Tooling in CI enforces the slice boundaries.
 
 - Backend: one package per feature under `internal/`. See `BACKEND.md`.
-- Web and extension: `src/features/<slice>/` per feature, and `src/shared/` for UI primitives and the API client. A feature does not import another feature.
+- Web and extension: `src/features/<slice>/` per feature, and `src/shared/` for UI primitives, the API client and shared schemas. A feature does not import another feature.
+- Each app has one composition root that may import features: `web/src/app/`, `extension/src/content.ts` and `extension/src/background.ts`. A feature does not import a composition root.
 
 The Go compiler refuses import cycles. The import rules are written once per language, in the linter config. That config is the only place the rules are written.
 
@@ -74,8 +77,12 @@ The extension captures activity in the page (see `EXTENSION.md`).
 
 The extension sends two key event types to the backend:
 
-1. A form was completed or submitted.
-2. A sensitive URL was visited (for example `/checkout`, `/billing`, `/settings`).
+1. `form_submitted`: a form was submitted.
+2. `navigation`: the page URL changed. Every navigation is sent, also the ones a single-page app makes with `history.pushState`. A URL change detector finds them (see `EXTENSION.md`).
+
+The backend marks a navigation as sensitive when its path matches a configured list (for example `/checkout`, `/billing`, `/settings`). This flag is the "sensitive URL visited" event from the brief.
+
+The body of each event is defined in `BACKEND.md` (Ingest body).
 
 Session lifecycle (session started, session ended) comes from Webfuse webhooks, not from the extension.
 
@@ -84,7 +91,14 @@ Session lifecycle (session started, session ended) comes from Webfuse webhooks, 
 - The extension code is public. It holds no secrets.
 - The backend binds each event to a verified session, not to a user.
 - The backend validates every ingest request at runtime, because any client can call the ingest endpoint.
-- The Webfuse Space API key and the webhook signing secret stay on the server.
+- The webhook signing secret stays on the server. The Webfuse Space API key stays in CI (extension deploy) and in `infra/.env`. The backend does not hold it.
+- CORS is not the security control for ingest. The session id is (see `BACKEND.md`, Session authentication).
+- The backend redacts query values and fragments from URLs before it stores them, because the audit log is append-only.
+- The dashboard API needs basic auth. The backend checks it (see `BACKEND.md`). The dashboard static files are public.
+
+## Hosting
+
+The backend and the web dashboard run as Scaleway Serverless Containers at `nosey-api.mdijkstra.dev` and `nosey.mdijkstra.dev`. The extension is a zip uploaded to the Webfuse Space. Details, CI/CD and OpenTofu are in `INFRA.md`.
 
 ## Configuration and secrets
 
@@ -93,28 +107,36 @@ Values are split by kind and stored in one place each. OpenTofu creates the stor
 ### Naming
 
 - `UPPER_SNAKE_CASE`.
-- The prefix names the system the value belongs to: `WEBFUSE_`, `SCW_`, `DATABASE_`, `BACKEND_`.
+- The prefix names the system the value belongs to: `WEBFUSE_`, `SCW_`, `DATABASE_`, `BACKEND_`. `PORT` is the one exception.
 - The same name is used in every place the value appears (GitHub, Scaleway, `.env`, OpenTofu variable `lower_snake_case` of the same words).
 
 ### Values
 
 | Name | Kind | Used by | Source |
 |---|---|---|---|
-| `WEBFUSE_SPACE_ID` | variable | CI (extension deploy) | Webfuse Studio |
+| `WEBFUSE_API_BASE` | variable | CI (extension deploy), `make webhook` | `https://webfuse.com` |
+| `WEBFUSE_SPACE_ID` | variable | CI (extension deploy), `make webhook` | Webfuse Studio |
 | `WEBFUSE_EXTENSION_ID` | variable | CI (extension deploy) | Webfuse Studio |
-| `WEBFUSE_SPACE_KEY` | secret | backend (REST message), CI (extension deploy) | Webfuse Space settings → API |
+| `WEBFUSE_SPACE_KEY` | secret | CI (extension deploy), `make webhook` | Webfuse Space settings → API |
 | `WEBFUSE_WEBHOOK_SECRET` | secret | backend (webhook signature check) | Webfuse Space settings → API |
-| `BACKEND_PUBLIC_URL` | variable | extension build (`env` and `host_permissions`), CORS config | OpenTofu output |
-| `DATABASE_URL` | secret | backend | OpenTofu (managed database user) |
-| `SCW_ACCESS_KEY`, `SCW_SECRET_KEY` | secret | CI (OpenTofu, image push) | Scaleway IAM |
-| `SCW_PROJECT_ID`, `SCW_DEFAULT_REGION` | variable | CI (OpenTofu) | Scaleway |
+| `BACKEND_PUBLIC_URL` | variable | extension build (`env` and `host_permissions`), web container (Caddy upstream) | OpenTofu output |
+| `BACKEND_CORS_ORIGIN` | variable | backend (ingest CORS) | `*` first, then the logged extension origin |
+| `BACKEND_SENSITIVE_PATHS` | variable | backend (sensitive flag) | OpenTofu variable |
+| `BACKEND_BASIC_AUTH_USER` | secret | backend (dashboard auth) | OpenTofu (fixed value `nosey`) |
+| `BACKEND_BASIC_AUTH_PASSWORD` | secret | backend (dashboard auth) | OpenTofu (`random_password`) |
+| `DATABASE_URL` | secret | backend (app role, all requests) | OpenTofu (managed database user) |
+| `DATABASE_OWNER_URL` | secret | backend (migration at start only) | OpenTofu (managed database user) |
+| `SCW_ACCESS_KEY`, `SCW_SECRET_KEY` | secret | CI (image push, container deploy) | OpenTofu (`nosey-ci` IAM key) |
+| `SCW_DEFAULT_PROJECT_ID`, `SCW_DEFAULT_ORGANIZATION_ID`, `SCW_DEFAULT_REGION` | variable | CI (container deploy) | OpenTofu |
+| `SCW_REGISTRY_ENDPOINT`, `SCW_BACKEND_CONTAINER_ID`, `SCW_WEB_CONTAINER_ID` | variable | CI (image push, container deploy) | OpenTofu |
+| `PORT` | variable | backend, web container | container setting (8080). The one name without a system prefix, because it is the container convention |
 
 ### Where values live
 
 | Place | Holds |
 |---|---|
 | GitHub Environment (`production`; one per environment) | CI variables and CI secrets |
-| Scaleway Secret Manager | backend runtime secrets |
+| Container secret environment variables (set by OpenTofu) | backend runtime secrets |
 | `.env` per app (gitignored), `.env.example` committed | local development values |
 | OpenTofu state | everything OpenTofu manages, so the state is a secret |
 
@@ -122,25 +144,18 @@ Values are split by kind and stored in one place each. OpenTofu creates the stor
 - Variables (not secret) go in GitHub variables. Secrets go in GitHub secrets. The two are never mixed.
 - A new environment is a new GitHub Environment and a new Webfuse Space with the same names. Code does not change.
 
-### OpenTofu
-
-- The `integrations/github` provider manages the GitHub Environments, their variables (`github_actions_environment_variable`) and their secrets (`github_actions_environment_secret`).
-- The `scaleway/scaleway` provider manages Secret Manager entries (`scaleway_secret`, `scaleway_secret_version`) and the database users.
-- Values that only Webfuse can create (`WEBFUSE_SPACE_KEY`, `WEBFUSE_WEBHOOK_SECRET`, the ids) enter OpenTofu once as input variables, from a gitignored `*.tfvars` file or `TF_VAR_*`.
-- State lives in a remote backend (Scaleway Object Storage) with OpenTofu state encryption enabled.
-- Webfuse has no OpenTofu provider. Webfuse objects (webhooks, extension upload) are managed through the Webfuse REST API.
-
 ## Audit log
 
 The audit log is append-only.
 
 - The application writes to it through an insert-only API.
 - Database permissions enforce this:
-  - The application role has `INSERT` and `SELECT` on the audit table only. It has no `UPDATE`, `DELETE` or `TRUNCATE`.
+  - The application role has `INSERT` and `SELECT` on `audit_events` and `webhook_deliveries`, and `UPDATE` only on `sessions.ended_at`. It has no `DELETE` or `TRUNCATE` on any table. The exact grants are in `BACKEND.md` (Database schema).
   - The application role does not own the table. In PostgreSQL, the owner keeps all privileges whatever the grants say. A separate migration role owns the schema.
   - `PUBLIC` has no privileges on the table.
-- `scaleway_rdb_privilege` sets privileges per database only. Table-level grants are therefore set in SQL.
+- `scaleway_rdb_privilege` sets privileges per database only. Table-level grants are therefore set in SQL, by the migration at every start (see `INFRA.md`, Database privileges).
 - The design uses no hash chain and no Merkle tree.
+- The backend runs the migration at start as the owner role, so the backend container holds the owner password. See `INFRA.md` (Database migrations) for this trade-off.
 
 ## Testing
 
@@ -194,6 +209,8 @@ packages/contract/fixtures/
 ```
 
 - Each boundary has at least one valid and one invalid fixture per variant.
+- Variants: `ingest.navigation`, `ingest.form_submitted`, `dashboard.sessions_page`, `dashboard.events_page`, `dashboard.facets`, `dashboard.sse_session`.
+- Invalid cases include at least: an extra field, an unknown `kind`, a `url` over 2048 characters, a `navigation` with `form`.
 
 ### Go side
 
@@ -205,7 +222,7 @@ packages/contract/fixtures/
 
 ### TypeScript side
 
-- Zod schemas live in the feature slice that uses them.
+- Zod schemas live in the feature slice that uses them. A schema that more than one slice uses lives in `src/shared/` (`web/src/shared/api`, `extension/src/shared/contract`).
 - Event variants use `z.discriminatedUnion("kind", [...])`.
 - Objects use `z.strictObject`, so unknown fields fail.
 - A Vitest test per slice applies the same valid, invalid and round-trip checks as Go.

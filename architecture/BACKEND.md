@@ -1,40 +1,98 @@
 # Backend architecture
 
-Go module in `/backend`. Cross-part decisions (stack, wire contract, audit log, testing) are in `ARCHITECTURE.md`.
+Go module in `/backend`, module path `github.com/mdijkstra-oss/nosey/backend`. Cross-part decisions (stack, wire contract, audit log, testing) are in `ARCHITECTURE.md`.
 
-## Vertical slices
+## Layout
+
+```
+backend/
+  cmd/server/          composition root: config, wiring, migration at start, HTTP server
+  internal/
+    platform/          database pool, HTTP helpers, config, logging, basic auth, CORS
+    webhook/           POST /webhooks/webfuse
+    ingest/            POST /v1/events, URL handling
+    logs/              dashboard API: sessions, events, facets, SSE stream
+  migrations/          embedded schema SQL (one file)
+  tools/
+    givenwhenthen/     go/analysis analyzer
+    nooffset/          go/analysis analyzer
+  scripts/             deploy.sh, fake-session.sh
+  Dockerfile
+  .go-arch-lint.yml
+```
 
 - One package per feature under `internal/`. Each slice holds its own handlers, storage and types.
-- Shared infrastructure (database, HTTP, configuration) lives in `internal/platform`.
-- A slice can import `platform`. `platform` never imports a slice. A slice does not import another slice.
+- The import rules are in `backend/.go-arch-lint.yml` only. Summary: a slice imports `platform` only, `platform` imports no slice, and only `cmd/` imports slices.
+- A slice that needs a capability from another slice declares a small interface. `cmd/server` injects the implementation.
+- The Go version is the latest stable release at build time, pinned with the `toolchain` line in `go.mod`.
 
-## Secrets
+## Configuration
 
-| Secret | Created by | Direction | Use |
-|---|---|---|---|
-| `WEBFUSE_WEBHOOK_SECRET` | Webfuse (Space settings → API) | Webfuse → backend | Webfuse signs each webhook with HMAC-SHA256. The backend checks the signature. |
-| `WEBFUSE_SPACE_KEY` (`rk_…`) | Webfuse (Space settings → API) | backend → Webfuse | `Authorization: Token rk_…` on Webfuse REST calls. |
+| Name | Meaning | Default |
+|---|---|---|
+| `PORT` | HTTP port | `8080` |
+| `DATABASE_URL` | app role connection | required |
+| `DATABASE_OWNER_URL` | owner role connection, migration at start only | required |
+| `WEBFUSE_WEBHOOK_SECRET` | webhook signature key | required |
+| `BACKEND_BASIC_AUTH_USER`, `BACKEND_BASIC_AUTH_PASSWORD` | dashboard credentials | required |
+| `BACKEND_CORS_ORIGIN` | allowed origin for ingest | `*` |
+| `BACKEND_SENSITIVE_PATHS` | comma-separated path prefixes | `/checkout,/billing,/settings` |
 
-Webfuse creates both secrets. The backend keeps copies. The extension holds no secret.
+The backend does not hold `WEBFUSE_SPACE_KEY`. No backend flow calls the Webfuse REST API.
 
 ## Endpoints
 
-| Method and path | Caller | Auth | Response |
+| Method and path | Caller | Auth | Success |
 |---|---|---|---|
-| `POST /webhooks/webfuse` | Webfuse | HMAC signature in `webhook-signature` | `2xx` |
+| `GET /healthz` | Scaleway health check | none | `200` |
+| `POST /webhooks/webfuse` | Webfuse | HMAC signature in `webhook-signature` | `200` |
+| `OPTIONS /v1/events` | browser preflight | none | `204` |
 | `POST /v1/events` | extension background | live session id in `X-Session-Id` | `201` |
-| `GET /v1/sessions` | dashboard | dashboard auth | page of sessions, next cursor |
-| `GET /v1/events` | dashboard | dashboard auth | page of events, next cursor |
-| `GET /v1/events/stream` | dashboard | dashboard auth | SSE stream of new events |
+| `GET /v1/sessions` | dashboard | basic auth | page of sessions |
+| `GET /v1/events` | dashboard | basic auth | page of events |
+| `GET /v1/events/facets` | dashboard | basic auth | counts per facet value |
+| `GET /v1/events/stream` | dashboard | basic auth | SSE stream |
+
+Errors use one shape: `{"error": "<code>"}`, for example `invalid_body`, `unknown_session`, `rate_limited`.
+
+## Dashboard authentication
+
+- The dashboard routes (`GET /v1/...`) need basic auth. `/healthz`, the ingest routes and the webhook route do not.
+- The backend checks the credentials against `BACKEND_BASIC_AUTH_USER` and `BACKEND_BASIC_AUTH_PASSWORD` with a constant-time compare.
+- A failed check returns `401` with `WWW-Authenticate: Basic realm="nosey"`, so the browser asks for the password.
+- The backend is public, because the extension and Webfuse call it. So the check must be in the backend, not in a proxy in front of the dashboard.
+- Basic auth sends the password on every request. HTTPS on every route makes this safe.
 
 ## Webhooks
 
-- One URL receives all categories. The envelope holds `category`, `created_at`, `data` and `sequence_id`.
-- Handled categories: `space.session.started`, `space.session.ended`.
-- Webfuse sends the body gzipped. It retries failed deliveries for up to 7 days and disables the webhook after 300 failures.
-- Webfuse counts a delivery as failed when no `2xx` arrives within 5 seconds. The handler verifies, stores and returns.
-- The handler is idempotent. It stores each `sequence_id` and ignores a repeat.
-- The Webfuse docs do not state the exact signed bytes or the signature encoding. The signature check is written against a captured real delivery, and that delivery becomes a test fixture.
+Source: https://dev.webfu.se/webhooks/
+
+- The envelope holds `category`, `created_at`, `data` and `sequence_id`.
+- The webhook is created with the Webfuse REST API and subscribes to `space.session.started` and `space.session.ended` only (see `INFRA.md`, Webfuse setup). The handler answers `200` and ignores any other category, so Webfuse does not retry it.
+- Webfuse owns this schema. The decoder ignores unknown fields here, unlike the wire contract.
+- Webfuse counts a delivery as failed when no `2xx` arrives within 5 seconds. It retries for up to 7 days and disables the webhook after 300 failures. The handler verifies, stores and returns. It does no other work.
+- Fields used: `data.session_id` (string), `data.space_id` (number in the example, stored as text), `data.started_at`, and on `ended` `data.end_time`. The docs say: "`end_time` is started_at plus duration, or null when the session has no recorded duration."
+- `data.link` holds the session id in a URL. The backend does not store it.
+
+### Signature check
+
+The docs say: the signature is HMAC-SHA256 with the webhook secret, it is in the `webhook-signature` header, and "the payload dictionary is serialized as-is without any sorting". They do not state the encoding (hex or base64), or if the signed bytes are the gzipped or the plain body.
+
+1. Read the raw body, at most 1 MiB. If it starts with the gzip magic bytes, gunzip it.
+2. Strip a known prefix from the header value (`sha256=`, `v1,`).
+3. Compute HMAC-SHA256 over the plain body, and also over the raw body as received.
+4. Accept when the header equals one of these values in hex or in standard base64. Compare in constant time.
+5. On a match, log which variant matched. On a mismatch, log the variant list and the header length, never the secret or the expected value. Return `401`.
+
+After the first real delivery, a person saves it as a test fixture (`backend/internal/webhook/testdata/`) and removes the variants that did not match. Until then all variants stay. Each variant is a full HMAC with the secret, so this weakens nothing.
+
+### Writes
+
+- Dedupe: `INSERT INTO webhook_deliveries (sequence_id) … ON CONFLICT DO NOTHING`. If no row was inserted, the delivery is a repeat: return `200` and do nothing.
+- `started`: `INSERT INTO sessions … ON CONFLICT (session_id) DO NOTHING`.
+- `ended`: `INSERT INTO sessions … ON CONFLICT (session_id) DO UPDATE SET ended_at = EXCLUDED.ended_at WHERE sessions.ended_at IS NULL`, with `ended_at = COALESCE(data.end_time, envelope created_at)`. An ended session therefore always gets an end time.
+- The `ended` payload holds `session_id`, `space_id` and `started_at`, so it can create the row. Repeats and any delivery order end in the same state.
+- After a session write, the handler runs `NOTIFY nosey_sessions, '<session_id>'` (see Live updates).
 
 ## Session authentication
 
@@ -64,8 +122,9 @@ sequenceDiagram
     C->>C: capture, classify
     C->>X: runtime.sendMessage(key event)
     X->>B: POST /v1/events (X-Session-Id)
+    B->>B: rate limit per IP, body size limit
     B->>D: session live?
-    B->>B: rate limit per session, validate body
+    B->>B: rate limit per session, validate body, redact URL
     B->>D: insert audit event
     B-->>X: 201
 
@@ -80,107 +139,270 @@ sequenceDiagram
 ### Rules
 
 - The extension reads `sessionId` from `browser.webfuseSession.getSessionInfo()` and sends it in the `X-Session-Id` header.
-- The backend accepts the request only when the session exists (from a signed webhook) and has not ended. Otherwise it returns `401`.
-- The webhook can arrive after the first event. The background retries a `401` with backoff for a short window after session start.
-- The backend rate-limits ingest per session.
-- The backend validates every body. Unknown fields fail.
-- CORS allows only the Webfuse extension origin. This blocks other websites. It does not block other clients.
+- The backend accepts the request only when the session exists (from a signed webhook) and has not ended. Otherwise it returns `401` with `unknown_session`.
+- The webhook can arrive after the first event. The background keeps unsent events and retries a `401` (see `EXTENSION.md`, Forward).
 - The Space is a Solo Space: one participant per session. So the session id also identifies the person.
-- Trust boundary: anyone who knows a live session id can write events to that session. Everyone inside the session has the id.
+- Trust boundary: anyone who knows a live session id can write events to that session. The participant has the id, so a participant can forge events for their own session. The id is also part of the session URL (`data.link` in the webhook), so it can be in the browser history and in shared links.
+
+### Limits
+
+| Limit | Value | Where |
+|---|---|---|
+| Body size | 16 KiB | `http.MaxBytesReader`, before decoding. `413` |
+| Requests per client IP | 20 per second, burst 40 | before the session lookup. `429` |
+| Requests per session | 10 per second, burst 30 | after the session lookup. `429` |
+| `occurred_at` skew | at most 5 minutes from server time | after decoding. `400` with `clock_skew` |
+
+The rate limiters are in memory, per instance. With `max_scale` 2, the real limit can be twice the value. This is acceptable for this scale.
+
+### CORS
+
+CORS is a browser rule, not a security control here. A client outside a browser ignores it. The session id is the control.
+
+- `POST /v1/events` and `OPTIONS /v1/events` send `Access-Control-Allow-Origin: <BACKEND_CORS_ORIGIN>`, `Access-Control-Allow-Methods: POST`, `Access-Control-Allow-Headers: Content-Type, X-Session-Id` and `Access-Control-Max-Age: 600`. No credentials.
+- The Webfuse docs say only that the background runs on "a dedicated extensions origin (`extensions.<your-domain>`)". They do not give the exact value. So `BACKEND_CORS_ORIGIN` starts as `*`.
+- The backend logs each new `Origin` value it sees on ingest (once per value per instance). After the first real session, set `BACKEND_CORS_ORIGIN` to that exact value.
+- The dashboard routes send no CORS headers. The dashboard calls them from its own origin through Caddy (see `WEB.md`).
+
+## Ingest body
+
+One event per request. JSON, `Content-Type: application/json`. Unknown fields fail.
+
+```json
+{
+  "id": "7f8c1c1e-1f0b-4a51-9d8e-2b6a8f2e9c11",
+  "kind": "navigation",
+  "at": "2026-12-03T12:00:00.000Z",
+  "url": "https://shop.example.com/checkout?step=2"
+}
+```
+
+```json
+{
+  "id": "0c7b0a8e-5d3e-4c47-8f0a-6b0a3d9f1e22",
+  "kind": "form_submitted",
+  "at": "2026-12-03T12:00:05.120Z",
+  "url": "https://shop.example.com/checkout",
+  "form": { "id": "checkout", "name": "checkout", "action": "https://shop.example.com/pay", "method": "post", "field_count": 7 }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `id` | UUID. Created by the extension with `crypto.randomUUID()`. Stored as `client_event_id` |
+| `kind` | `navigation` or `form_submitted` |
+| `at` | RFC 3339 with milliseconds, UTC. Stored as `occurred_at` |
+| `url` | absolute `http` or `https` URL, at most 2048 characters |
+| `form` | required for `form_submitted`, not allowed for `navigation` |
+| `form.id`, `form.name` | optional, at most 256 characters |
+| `form.action` | optional URL, at most 2048 characters |
+| `form.method` | `get`, `post` or `dialog` |
+| `form.field_count` | integer, 0 to 500 |
+
+The response is `201` with no body, also for a repeat (same `id` in the same session).
+
+## URL handling at ingest
+
+The ingest handler turns `url` into columns, and it redacts `url` and `form.action` before it stores anything.
+
+1. `host`: the host name, lower case.
+2. `path`: the path, without the query string and the fragment.
+3. `path_pattern`: `path` with id-like segments replaced by `:id`. A segment is id-like when it is all digits, a UUID, hex with 8 or more characters, or 16 or more characters that mix letters and digits. Example: `/user/123/orders/9f2c41aa` becomes `/user/:id/orders/:id`.
+4. `is_sensitive`: true when `path` equals a configured prefix or starts with that prefix followed by `/`, case-insensitive. `/checkout` matches `/checkout` and `/checkout/step2`, not `/checkouts`.
+
+Redaction: the stored URL keeps the query keys and drops their values and the fragment. `https://a.example/reset?token=abc&email=x%40y.z#top` is stored as `https://a.example/reset?token&email`. The audit log is append-only, so a value that is stored once can never be removed. This is why redaction happens before the insert.
+
+The sensitive list is backend configuration (`BACKEND_SENSITIVE_PATHS`). A change needs no extension deploy.
 
 ## Database schema
 
-PostgreSQL 17 (the newest version Scaleway Managed Database offers).
+PostgreSQL 17 on Scaleway Managed Database. Database `nosey`. Roles: `nosey_owner` owns the tables, `nosey_app` serves requests.
 
 ```sql
-CREATE TABLE sessions (
+CREATE TABLE IF NOT EXISTS sessions (
     session_id  text        PRIMARY KEY,
     space_id    text        NOT NULL,
     started_at  timestamptz NOT NULL,
     ended_at    timestamptz
 );
 
-CREATE INDEX sessions_by_start_time      ON sessions (started_at DESC, session_id DESC);
-CREATE INDEX open_sessions_by_start_time ON sessions (started_at DESC, session_id DESC) WHERE ended_at IS NULL;
+CREATE INDEX IF NOT EXISTS sessions_by_start_time      ON sessions (started_at DESC, session_id DESC);
+CREATE INDEX IF NOT EXISTS open_sessions_by_start_time ON sessions (started_at DESC, session_id DESC) WHERE ended_at IS NULL;
 
-CREATE TABLE audit_events (
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+    sequence_id  text        PRIMARY KEY,
+    received_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
     id               uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     session_id       text        NOT NULL REFERENCES sessions (session_id),
     client_event_id  uuid        NOT NULL,
-    kind             text        NOT NULL CHECK (kind IN ('form_submitted', 'sensitive_url_visited')),
+    kind             text        NOT NULL CHECK (kind IN ('navigation', 'form_submitted')),
     occurred_at      timestamptz NOT NULL,
     received_at      timestamptz NOT NULL DEFAULT now(),
-    url              text        NOT NULL,
+    host             text        NOT NULL,
+    path             text        NOT NULL,
+    path_pattern     text        NOT NULL,
+    is_sensitive     boolean     NOT NULL,
     payload          jsonb       NOT NULL,
     UNIQUE (session_id, client_event_id)
 );
 
-CREATE INDEX audit_events_by_time            ON audit_events (occurred_at DESC, id DESC);
-CREATE INDEX audit_events_by_session_and_time ON audit_events (session_id, occurred_at, id);
+CREATE INDEX IF NOT EXISTS audit_events_by_time             ON audit_events (occurred_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS audit_events_by_session_and_time ON audit_events (session_id, occurred_at, id);
+
+REVOKE ALL ON sessions, webhook_deliveries, audit_events FROM PUBLIC;
+REVOKE ALL ON sessions, webhook_deliveries, audit_events FROM nosey_app;
+GRANT SELECT, INSERT              ON sessions           TO nosey_app;
+GRANT UPDATE (ended_at)           ON sessions           TO nosey_app;
+GRANT SELECT, INSERT              ON webhook_deliveries TO nosey_app;
+GRANT SELECT, INSERT              ON audit_events       TO nosey_app;
 ```
 
-| Table | Written by | Writes |
-|---|---|---|
-| `sessions` | `webhook` | `started`: `INSERT … ON CONFLICT (session_id) DO NOTHING`. `ended`: `INSERT … ON CONFLICT (session_id) DO UPDATE SET ended_at = EXCLUDED.ended_at WHERE sessions.ended_at IS NULL`. The `ended` payload holds `session_id`, `space_id`, `started_at` and `end_time`, so it can create the row. Repeats and any delivery order end in the same state. |
-| `audit_events` | `ingest` | `INSERT … ON CONFLICT (session_id, client_event_id) DO NOTHING`. A retried or replayed request stores nothing new. `DO NOTHING` needs only the `INSERT` grant, so the grants in `ARCHITECTURE.md` (Audit log) still apply. |
+- The grants run on every start, after the tables. A grant that drifted (for example from a Scaleway privilege change) is reset at the next start.
+- `nosey_app` can change only `sessions.ended_at`. It cannot change or delete an audit row or a delivery row.
+- `session_id`, `space_id` and `sequence_id` are `text`, because the Webfuse docs do not state the id formats.
+- `payload` holds the validated, redacted event body. The columns hold the fields that queries filter on.
 
-- `session_id` and `space_id` are `text`, because the Webfuse docs do not state the id format.
-- `client_event_id` is the event `id` the extension creates with `crypto.randomUUID()`.
-- `occurred_at` is the event time from the client. `received_at` is the server time.
-- `payload` holds the validated event body. The columns hold the fields that queries filter on.
+### Migration at start
+
+1. Connect with `DATABASE_OWNER_URL`. Retry with backoff (1 s, doubling, at most 10 s) for up to 60 s, then exit with an error. Scaleway says private network connections "can occasionally fail" and tells you to add retry logic.
+2. `SELECT pg_advisory_lock(<fixed key>)`, so two instances that start together do not run the SQL at the same time.
+3. Run the schema SQL in one transaction.
+4. Unlock and close the owner connection.
+5. Open the request pool with `DATABASE_URL`.
+
+The trade-off of this design (the owner password is in the container) is in `INFRA.md`, Database migrations.
 
 ## Log queries
 
-The dashboard reads sessions and events like a log viewer. The backend serves filtered pages. Replay runs in the browser from the events it loaded.
+The dashboard reads sessions and events like a log viewer. The backend serves filtered pages.
 
-- `GET /v1/sessions` filters: `status` (`live`, `ended`), time range.
-- `GET /v1/events` filters: `session_id`, `kind`, time range, URL.
-- Both return newest first. The client scrolls to load older pages.
-- Pagination is keyset (cursor), not offset. The cursor encodes the `(occurred_at, id)` of the last row. The next query is `WHERE (occurred_at, id) < (cursor) ORDER BY occurred_at DESC, id DESC LIMIT n`.
-  - An offset query reads and discards every skipped row, so it gets slower with depth. A keyset query starts at the index position, so each page costs the same.
-  - New rows do not shift the pages, so the client sees no duplicates while it scrolls.
-- The cursor is opaque to the client (base64 of the key). The client sends it back unchanged.
-- `occurred_at` is the event time from the client. `id` is a UUID v4 (`gen_random_uuid()`). It only breaks ties, so it needs no order.
-- Indexes: `(occurred_at DESC, id DESC)` and `(session_id, occurred_at, id)`.
-- A late event (older `occurred_at`, inserted later) appears in its time slot on the next query: a refresh or a scroll.
-- Replay: the client loads all events of one session and plays them in order at the pace of their `occurred_at` values.
+### Common parameters
+
+- Time range: `from` and `to`, RFC 3339, inclusive `from`, exclusive `to`. On events they filter `occurred_at`. On sessions they filter `started_at`.
+- A filter can take several values: repeat the parameter (`kind=navigation&kind=form_submitted`). Values of one parameter are OR. Different parameters are AND.
+- `limit`: default 100, at most 500.
+- `cursor`: opaque (base64url of the sort key of the last row). The client sends it back unchanged.
+
+### `GET /v1/sessions`
+
+- Filters: `status` (`live`, `ended`), `from`, `to`.
+- Order: `started_at DESC, session_id DESC`. The cursor is `(started_at, session_id)`.
+- Response:
+
+```json
+{
+  "items": [
+    { "session_id": "sZQM9askvSCqSa2I2cJfQJujA", "space_id": "23", "started_at": "2026-12-03T12:00:00.000Z", "ended_at": null, "status": "live" }
+  ],
+  "next_cursor": null
+}
+```
+
+### `GET /v1/events`
+
+- Filters: `session_id`, `kind`, `host`, `path_pattern`, `is_sensitive` (`true` or `false`), `from`, `to`.
+- `order`: `desc` (default, newest first) or `asc` (oldest first, for replay).
+- The cursor is `(occurred_at, id)`. `desc`: `WHERE (occurred_at, id) < cursor ORDER BY occurred_at DESC, id DESC`. `asc`: `>` and `ASC`.
+- Response:
+
+```json
+{
+  "items": [
+    {
+      "id": "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
+      "session_id": "sZQM9askvSCqSa2I2cJfQJujA",
+      "kind": "form_submitted",
+      "occurred_at": "2026-12-03T12:00:05.120Z",
+      "received_at": "2026-12-03T12:00:05.300Z",
+      "url": "https://shop.example.com/checkout",
+      "host": "shop.example.com",
+      "path": "/checkout",
+      "path_pattern": "/checkout",
+      "is_sensitive": true,
+      "form": { "id": "checkout", "name": "checkout", "action": "https://shop.example.com/pay", "method": "post", "field_count": 7 }
+    }
+  ],
+  "head_cursor": "MjAyNi0xMi0wM1QxMjowMDowNS4xMjBafDFiOWQ2YmNk",
+  "next_cursor": "MjAyNi0xMi0wM1QxMjowMDowNS4xMjBafDFiOWQ2YmNk"
+}
+```
+
+- `head_cursor` is the cursor of the first item on the page (`null` when the page is empty). With `order=desc`, it is the newest row, and the client passes it to the stream as `after`.
+- `form` is present only when `kind` is `form_submitted`. `url` and `form.action` are the redacted values.
+- `next_cursor` is `null` on the last page.
+
+### `GET /v1/events/facets`
+
+- Takes the same filters as `GET /v1/events`, without `order`, `cursor` and `limit`.
+- Each facet counts with every filter applied except its own. A checked value then does not hide the other values of the same group.
+- At most 50 values per facet, highest count first.
+- Response:
+
+```json
+{
+  "kind":         [{ "value": "navigation", "count": 120 }, { "value": "form_submitted", "count": 8 }],
+  "host":         [{ "value": "shop.example.com", "count": 128 }],
+  "path_pattern": [{ "value": "/checkout", "count": 14 }],
+  "is_sensitive": [{ "value": true, "count": 14 }, { "value": false, "count": 114 }],
+  "session_id":   [{ "value": "sZQM9askvSCqSa2I2cJfQJujA", "count": 128 }]
+}
+```
+
+| Checkbox group (dashboard) | Facet |
+|---|---|
+| Type | `kind` |
+| Domain | `host` |
+| Path | `path_pattern` |
+| Sensitive | `is_sensitive` |
+| Session | `session_id` |
+
+### Query rules
+
+- Pagination is keyset, never `OFFSET`. An offset query reads and discards every skipped row, so it gets slower with depth. A keyset query starts at the index position, so each page costs the same. New rows do not shift the pages.
+- Facet filters use no index of their own. A query reads through `audit_events_by_time` and skips rows that do not match. A new index is added only when `EXPLAIN` shows a slow query.
+- `id` is a UUID v4. It only breaks ties, so it needs no order.
+- A late event (older `occurred_at`, inserted later) appears in its time slot on the next query.
 
 ## Live updates (SSE)
 
-The dashboard gets new events over Server-Sent Events. Older pages stay on REST.
+`GET /v1/events/stream` sends new events and session changes. Older pages stay on REST.
 
-- `GET /v1/events/stream` takes the same filters as `GET /v1/events`.
-- Each SSE message has `id: <cursor of the row>` and `data: <event JSON>`. The payload uses the same schema as the REST response.
-- On reconnect, the browser sends the last `id` as `Last-Event-ID`. The backend runs the keyset query in the other direction (`> cursor`), sends those rows, then continues live.
-- Fan-out: after an insert, the writing slice runs `NOTIFY` with the row key only (Postgres caps a payload at 8000 bytes). Each backend instance holds one `LISTEN` connection, reads the row and pushes it to the matching open streams. This works with more than one instance.
-- Each stream is one goroutine. It flushes with `http.ResponseController`, and it clears the write deadline for its own response, so the server `WriteTimeout` still applies to normal requests.
-- The stream sends a comment line (`: ping`) every 15 seconds, so proxies do not close an idle connection.
-- While connected, the stream misses no rows: Postgres delivers `NOTIFY` at commit. After a reconnect, a row that committed late can be missing from the stream. The database holds it, and the next refresh or scroll shows it.
+- Takes the same filters as `GET /v1/events`, plus `after=<cursor>`.
+- Start position: the `Last-Event-ID` header if present, else `after`, else "now". The client passes `head_cursor` from its first REST page as `after`, so no row is lost between the REST page and the stream. `EventSource` cannot set `Last-Event-ID` on its first connection, which is why `after` exists.
+- From a start position, the backend first sends the matching rows after that cursor, oldest first (at most 1000), then continues live.
 
-## Import rules (`backend/.go-arch-lint.yml`)
+Messages:
 
-```yaml
-version: 3
-workdir: .
+```
+event: audit_event
+id: <cursor of the row>
+data: <event JSON, same shape as one item of GET /v1/events>
 
-allow:
-  depOnAnyVendor: true
+event: session
+data: <session JSON, same shape as one item of GET /v1/sessions>
 
-components:
-  platform:     { in: internal/platform/** }
-  webhook:      { in: internal/webhook/** }
-  ingest:       { in: internal/ingest/** }
-  logs:         { in: internal/logs/** }
-  app:          { in: cmd/** }
-
-deps:
-  webhook:      { mayDependOn: [platform] }
-  ingest:       { mayDependOn: [platform] }
-  logs:         { mayDependOn: [platform] }
-  app:          { mayDependOn: [platform, webhook, ingest, logs] }
+: ping
 ```
 
-- A slice can import `platform` only. Slices cannot import each other.
-- `platform` has no `deps` entry, so it cannot import any component.
-- Only `cmd/` (the composition root) imports slices. It wires them together.
-- A slice that needs a capability from another slice declares a small interface. `cmd/server` injects the implementation.
+- `audit_event` messages respect the filters. `session` messages go to every open stream, whatever its filters.
+- A `session` message has no `id:` line, so `Last-Event-ID` stays the cursor of the last event row.
+- The stream sends `: ping` every 15 seconds, so proxies do not close an idle connection.
+- After a reconnect, the client loads `GET /v1/sessions` again, because the stream does not resend missed `session` messages.
+
+Fan-out:
+
+- After an insert, `ingest` runs `NOTIFY nosey_events, '<id>'`. `webhook` runs `NOTIFY nosey_sessions, '<session_id>'`. The payload is the key only (Postgres caps a payload at 8000 bytes).
+- Each backend instance holds one `LISTEN` connection, reads the row and pushes it to the matching open streams. This works with more than one instance.
+- The `LISTEN` connection reconnects with backoff when it drops.
+- Each stream is one goroutine. It flushes with `http.ResponseController` and clears the write deadline for its own response, so the server `WriteTimeout` still applies to normal requests.
+- While connected, the stream misses no rows: Postgres delivers `NOTIFY` at commit. After a reconnect, a row that committed late can be missing. The database holds it, and the next refresh or scroll shows it.
+- The Scaleway container timeout cuts each stream after 300 seconds. The browser reconnects by itself with `Last-Event-ID`.
+
+## Local development
+
+- `docker compose up` in `/backend` starts `postgres:17` and creates the two roles.
+- `go run ./cmd/server` with `backend/.env` (copy of `.env.example`).
+- `scripts/fake-session.sh` sends a signed `space.session.started` webhook and a few ingest events, so the dashboard has data without Webfuse.
