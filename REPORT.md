@@ -15,3 +15,17 @@
 - Layout test passes. Seen failing: a renamed fixture (`dashboard.Facets.json`) failed the name and pairing checks, then was restored.
 - The invalid fixture name now includes the variant (`invalid/<boundary>.<variant>.<case>.json`), so the pairing can be checked. `ARCHITECTURE.md` updated.
 - The fixture rule moved to ✅ in `AGENTS.md`.
+
+## Phase 2: parallel tracks
+
+### Track D: infra and CI (merged)
+
+- OpenTofu for every resource in `INFRA.md`, `Makefile`, `scripts/webfuse-webhook.sh`, five workflows with actions pinned by SHA.
+- Checks: `tofu fmt`, `tofu validate`, actionlint, shellcheck, lychee (offline) all clean. Each seen failing once. The webhook script was tested against a local mock server only.
+- Variable validations tested with `tofu plan` in a scratch copy with no backend and no resources.
+- Deviations:
+  - `PORT` is set by Scaleway from the container port.
+  - The database needs a first admin user. `nosey_admin` gets a write-only password.
+  - The volume is `sbs_5k`, 5 GB.
+  - GitHub refuses empty variables, so the container ids and the extension id are created once they have values.
+- Registry namespace renamed to `nosey-mdijkstra`, because the name is global across Scaleway.
