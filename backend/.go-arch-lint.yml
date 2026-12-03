@@ -1,0 +1,44 @@
+# The one source of the backend import rules (AGENTS.md, Backend structure).
+# - A slice imports platform only.
+# - Slices do not import each other.
+# - platform imports no slice.
+# - Only cmd imports slices.
+# platform/pgtest is the platform test helper (a migrated database or a skip); only tests import it.
+version: 3
+workdir: .
+
+allow:
+  depOnAnyVendor: true
+
+# Analyzer fixtures are not part of the module build.
+excludeFiles:
+  - "^.*/testdata/.*$"
+
+components:
+  cmd:           { in: cmd/** }
+  platform:      { in: internal/platform }
+  pgtest:        { in: internal/platform/pgtest }
+  migrations:    { in: migrations }
+  webhook:       { in: internal/webhook/** }
+  ingest:        { in: internal/ingest/** }
+  logs:          { in: internal/logs/** }
+  analyzers:     { in: [tools/givenwhenthen, tools/nooffset] }
+  vettool:       { in: tools/cmd/** }
+
+deps:
+  cmd:
+    mayDependOn: [platform, webhook, ingest, logs]
+  platform:
+    mayDependOn: [migrations]
+  pgtest:
+    mayDependOn: [platform]
+  webhook:
+    mayDependOn: [platform, pgtest]
+  ingest:
+    mayDependOn: [platform, pgtest]
+  logs:
+    mayDependOn: [platform, pgtest]
+  analyzers:
+    mayDependOn: [analyzers]
+  vettool:
+    mayDependOn: [analyzers]
