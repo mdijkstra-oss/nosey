@@ -30,42 +30,46 @@ Architecture and decisions live in `architecture/`:
 
 **✅ Enforced**
 - No import cycles between packages. 🔒 `go build`
+- A slice imports `platform` only. 🧹 `go-arch-lint check`
+- Slices do not import each other. 🧹 `go-arch-lint check`
+- `platform` imports no slice. 🧹 `go-arch-lint check`
+- Only `cmd/` imports slices. 🧹 `go-arch-lint check`
+- Queries page with a keyset cursor, never `OFFSET`. 🧹 `go vet -vettool=noseyvet` (`nooffset`)
 
 **⚠️ Not enforced**
-- A slice imports `platform` only. Target: 🧹 `go-arch-lint check`
-- Slices do not import each other. Target: 🧹 `go-arch-lint check`
-- `platform` imports no slice. Target: 🧹 `go-arch-lint check`
-- Only `cmd/` imports slices. Target: 🧹 `go-arch-lint check`
 - A slice that needs another slice declares an interface. `cmd/server` injects the implementation. 📝
 - `GET /v1/events`, `/v1/events/stream` and `/v1/events/facets` parse their filters into one shared Go struct. Target: 🔒 `go build`
-- Queries page with a keyset cursor, never `OFFSET`. Target: 🧹 custom `go/analysis` analyzer `nooffset`
 - The webhook handler rejects a bad HMAC signature and ignores a repeated `sequence_id`. Target: 🧪 unit tests with a fake store
 
 ## Frontend structure (web, extension)
 
+**✅ Enforced**
+- A feature does not import another feature. 🧹 `depcruise`
+- `shared/` imports no feature. 🧹 `depcruise`
+- `update.ts` is pure: no network, timers or Vue imports. 🧹 `depcruise`, ESLint `no-restricted-globals` (web)
+
 **⚠️ Not enforced**
-- A feature does not import another feature. Target: 🧹 `depcruise`
-- `shared/` imports no feature. Target: 🧹 `depcruise`
-- `update.ts` is pure: no network, timers or Vue imports. Target: 🧹 `depcruise`
 - Side effects run only in the slice composable. 📝
 - View components hold no business state. 📝
 
 ## Tests
 
+**✅ Enforced**
+- Every Go test has `// 📦 Given …`, `// ⚡ When …`, `// ✅ Then …` in that order, each with a description and code under it. No assertion before Then, only assertions after it. In table-driven tests, the innermost function with markers is checked. 🧹 `go vet -vettool=noseyvet` (`givenwhenthen`)
+- Every Vitest test follows the same rule, with `expect(…)` as the assertion. 🧹 ESLint `@nosey/given-when-then`
+
 **⚠️ Not enforced**
-- Every Go test has `// 📦 Given …`, `// ⚡ When …`, `// ✅ Then …` in that order, each with a description and code under it. No assertion before Then, only assertions after it. In table-driven tests, the innermost function with markers is checked. Target: 🧹 custom `go/analysis` analyzer `givenwhenthen`
-- Every Vitest test follows the same rule, with `expect(…)` as the assertion. Target: 🧹 custom ESLint rule `given-when-then`
 - Each custom check (`givenwhenthen`, `nooffset`, `given-when-then`) has its own tests. Target: 🧪 `go test ./tools/...`, 🧪 Vitest for the ESLint rule
 
 ## Wire contract
 
 **✅ Enforced**
 - Fixtures are named `valid/<boundary>.<variant>.json` and `invalid/<boundary>.<variant>.<case>.json`. Each variant has at least one valid and one invalid fixture. 🧪 `pnpm --filter @nosey/contract test`
+- Go accepts every valid fixture, rejects every invalid fixture, and round-trips valid fixtures unchanged. 🧪 `go test ./...` (`contract_test.go` per slice)
+- TypeScript applies the same three checks. 🧪 `pnpm -r test`
+- Unknown fields fail on both sides (`DisallowUnknownFields`, `z.strictObject`). 🧪 invalid fixtures with an extra field
 
 **⚠️ Not enforced**
-- Go accepts every valid fixture, rejects every invalid fixture, and round-trips valid fixtures unchanged. Target: 🧪 `go test ./...` (`contract_test.go` per slice)
-- TypeScript applies the same three checks. Target: 🧪 `pnpm -r test`
-- Unknown fields fail on both sides (`DisallowUnknownFields`, `z.strictObject`). Target: 🧪 invalid fixtures with an extra field
 - Both test suites block the merge. Target: 🚪 CI
 - A wire format change starts with a fixture change. 📝
 - TypeScript wire types come from the Zod schemas (`z.infer`), not from separate type declarations. Target: 🔒 `tsc`
@@ -73,8 +77,10 @@ Architecture and decisions live in `architecture/`:
 
 ## Audit log
 
+**✅ Enforced**
+- The app role cannot `UPDATE`, `DELETE` or `TRUNCATE` the audit table. 🧪 integration test against the local Postgres (`docker compose`) that runs the migration, then runs each statement as the app role and expects a permission error
+
 **⚠️ Not enforced**
-- The app role cannot `UPDATE`, `DELETE` or `TRUNCATE` the audit table. Target: 🧪 integration test against the local Postgres (`docker compose`) that runs the migration, then runs each statement as the app role and expects a permission error
 - The app role does not own the audit table. Target: 🧪 same integration test, checks `pg_tables.tableowner`
 
 ## Security

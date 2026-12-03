@@ -61,6 +61,19 @@
   - An ESLint purity rule bans timers, `fetch` and `Date.now` in `update.ts`.
   - TypeScript is 6.0, because typescript-eslint does not support 7.
 
+### Track A: backend (merged)
+
+- Route table, migration at start, LISTEN fan-out, webhook (signature variants, dedupe), ingest (strict decode, URL handling, limits), logs (keyset pages, facets, SSE hub), analyzers `givenwhenthen` and `nooffset`, `.go-arch-lint.yml`, Dockerfile (distroless, non-root), compose on port 55432, `fake-session.sh`, `deploy.sh`.
+- On `main` with compose Postgres: `make vet lint` clean, `go test ./...` 181 pass, 0 skip.
+- Seen failing: givenwhenthen, nooffset, go-arch-lint (3 bad imports), both contract tests, the audit grant test.
+- Deviations:
+  - Two test URLs (owner and app) against the `nosey_test` database.
+  - Ingest requires `Content-Type: application/json` (415 otherwise).
+  - The per-IP limit uses the last `X-Forwarded-For` entry.
+  - Redaction also drops user info from URLs.
+- Fixed on merge: the CI vet tool path (`noseyvet`), and the web deploy script now reads `IMAGE_TAG`.
+- `AGENTS.md`: rules moved to ✅ where a check was seen failing. The audit owner rule and the check-tests rule stay ⚠️, because no one saw them fail.
+
 ### After merging B, C and D on `main`
 
 - `pnpm install --frozen-lockfile` passes.
