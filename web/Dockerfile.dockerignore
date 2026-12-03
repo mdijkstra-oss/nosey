@@ -1,0 +1,12 @@
+# Used by BuildKit for "docker build -f web/Dockerfile ." (the context is the repository root).
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!web/
+!packages/eslint-rules/package.json
+!packages/contract/package.json
+**/node_modules
+web/dist
+web/.env
+web/.env.*

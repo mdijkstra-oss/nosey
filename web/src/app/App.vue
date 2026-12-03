@@ -53,8 +53,10 @@ function selectSession(session: Session): void {
         @remove="(selection) => app.dispatch({ type: 'FacetToggled', selection })"
         @clear="app.dispatch({ type: 'FiltersCleared' })"
       />
-      <span class="loaded mono">{{ events.model.value.items.length.toLocaleString() }} events</span>
-      <StreamStatus :state="events.model.value.stream" @restart="events.dispatch({ type: 'StreamRestartRequested' })" />
+      <template v-if="!replayModel">
+        <span class="loaded mono">{{ events.model.value.items.length.toLocaleString() }} events</span>
+        <StreamStatus :state="events.model.value.stream" @restart="events.dispatch({ type: 'StreamRestartRequested' })" />
+      </template>
     </header>
 
     <aside class="sidebar">

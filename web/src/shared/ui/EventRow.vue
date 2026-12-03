@@ -59,6 +59,7 @@ const formSummary = computed(() =>
 }
 
 .marker {
+  padding-right: 0;
   color: var(--accent);
   font-size: 10px;
 }
