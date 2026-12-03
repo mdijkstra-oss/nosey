@@ -1,0 +1,18 @@
+name: setup-pnpm
+description: Node from .node-version, pnpm from packageManager, workspace install.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .node-version
+
+    # Node 25 and later ship without corepack.
+    - shell: bash
+      run: |
+        npm install --global corepack@0.36.0
+        corepack enable pnpm
+
+    - shell: bash
+      run: pnpm install --frozen-lockfile
