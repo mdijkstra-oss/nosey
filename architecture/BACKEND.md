@@ -8,12 +8,14 @@ Go module in `/backend`, module path `github.com/mdijkstra-oss/nosey/backend`. C
 backend/
   cmd/server/          composition root: config, wiring, migration at start, HTTP server
   internal/
-    platform/          database pool, HTTP helpers, config, logging, basic auth, CORS
+    platform/          database pool, HTTP helpers, config, logging, basic auth, CORS, LISTEN connection
+      pgtest/          test helper: a migrated test database per role, or a skip
     webhook/           POST /webhooks/webfuse
     ingest/            POST /v1/events, URL handling
     logs/              dashboard API: sessions, events, facets, SSE stream
-  migrations/          embedded goose migrations (00001_init.sql) and grants.sql
+  migrations/          embedded goose migrations (00001_init.sql, 00002_audit_event_seq.sql) and grants.sql
   tools/
+    cmd/noseyvet/      vet tool that runs givenwhenthen and nooffset (make vet)
     givenwhenthen/     go/analysis analyzer
     nooffset/          go/analysis analyzer
   scripts/             deploy.sh, fake-session.sh
@@ -122,7 +124,7 @@ sequenceDiagram
     C->>C: capture, classify
     C->>X: runtime.sendMessage(key event)
     X->>B: POST /v1/events (X-Session-Id)
-    B->>B: rate limit per IP, body size limit
+    B->>B: rate limit per IP, body size limit, content type
     B->>D: session live?
     B->>B: rate limit per session, validate body, redact URL
     B->>D: insert audit event
@@ -139,7 +141,7 @@ sequenceDiagram
 ### Rules
 
 - The extension reads `sessionId` from `browser.webfuseSession.getSessionInfo()` and sends it in the `X-Session-Id` header.
-- The backend accepts the request only when the session exists (from a signed webhook) and has not ended. Otherwise it returns `401` with `unknown_session`.
+- The backend accepts the request only when the session exists (from a signed webhook), has not ended, and started at most 24 hours ago (`ingest.MaxSessionAge`). Otherwise it returns `401` with `unknown_session`. The age limit closes a session whose `ended` webhook never arrived.
 - The webhook can arrive after the first event. The background keeps unsent events and retries a `401` (see `EXTENSION.md`, Forward).
 - The Space is a Solo Space: one participant per session. So the session id also identifies the person.
 - Trust boundary: anyone who knows a live session id can write events to that session. The participant has the id, so a participant can forge events for their own session. The id is also part of the session URL (`data.link` in the webhook), so it can be in the browser history and in shared links.
@@ -149,6 +151,8 @@ sequenceDiagram
 | Limit | Value | Where |
 |---|---|---|
 | Body size | 16 KiB | `http.MaxBytesReader`, before decoding. `413` |
+| Content type | `application/json` only | before the session lookup. `415` with `unsupported_media_type`. A browser then must send a preflight, so a `text/plain` "simple" POST cannot skip CORS |
+| Session age | at most 24 hours after `started_at` | at the session lookup. `401` with `unknown_session` |
 | Requests per client IP | 20 per second, burst 40 | before the session lookup. `429` |
 | Requests per session | 10 per second, burst 30 | after the session lookup. `429` |
 | `occurred_at` skew | at most 5 minutes from server time | after decoding. `400` with `clock_skew` |
@@ -195,7 +199,7 @@ One event per request. JSON, `Content-Type: application/json`. Unknown fields fa
 | `url` | absolute `http` or `https` URL, at most 2048 characters |
 | `form` | required for `form_submitted`, not allowed for `navigation` |
 | `form.id`, `form.name` | optional, at most 256 characters |
-| `form.action` | optional URL, at most 2048 characters |
+| `form.action` | optional, at most 2048 characters. An absolute `http` or `https` URL, or a relative reference (no scheme). Any other scheme, such as `javascript:`, fails |
 | `form.method` | `get`, `post` or `dialog` |
 | `form.field_count` | integer, 0 to 500 |
 
@@ -210,7 +214,7 @@ The ingest handler turns `url` into columns, and it redacts `url` and `form.acti
 3. `path_pattern`: `path` with id-like segments replaced by `:id`. A segment is id-like when it is all digits, a UUID, hex with 8 or more characters, or 16 or more characters that mix letters and digits. Example: `/user/123/orders/9f2c41aa` becomes `/user/:id/orders/:id`.
 4. `is_sensitive`: true when `path` equals a configured prefix or starts with that prefix followed by `/`, case-insensitive. `/checkout` matches `/checkout` and `/checkout/step2`, not `/checkouts`.
 
-Redaction: the stored URL keeps the query keys and drops their values and the fragment. `https://a.example/reset?token=abc&email=x%40y.z#top` is stored as `https://a.example/reset?token&email`. The audit log is append-only, so a value that is stored once can never be removed. This is why redaction happens before the insert.
+Redaction: the stored URL keeps the query keys and drops their values and the fragment. `https://a.example/reset?token=abc&email=x%40y.z#top` is stored as `https://a.example/reset?token&email`. A query part without `=` can itself be a secret (`?<token>`). It is dropped when it is longer than 32 characters or holds a character outside `[A-Za-z0-9_.-[]]`. The audit log is append-only, so a value that is stored once can never be removed. This is why redaction happens before the insert.
 
 The sensitive list is backend configuration (`BACKEND_SENSITIVE_PATHS`). A change needs no extension deploy.
 
@@ -252,17 +256,23 @@ CREATE TABLE IF NOT EXISTS audit_events (
 CREATE INDEX IF NOT EXISTS audit_events_by_time             ON audit_events (occurred_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS audit_events_by_session_and_time ON audit_events (session_id, occurred_at, id);
 
+-- 00002_audit_event_seq.sql
+ALTER TABLE audit_events ADD COLUMN seq bigint GENERATED ALWAYS AS IDENTITY;
+CREATE UNIQUE INDEX audit_events_by_seq ON audit_events (seq);
+
 REVOKE ALL ON sessions, webhook_deliveries, audit_events FROM PUBLIC;
 REVOKE ALL ON sessions, webhook_deliveries, audit_events FROM nosey_app;
 GRANT SELECT, INSERT              ON sessions           TO nosey_app;
 GRANT UPDATE (ended_at)           ON sessions           TO nosey_app;
 GRANT SELECT, INSERT              ON webhook_deliveries TO nosey_app;
 GRANT SELECT, INSERT              ON audit_events       TO nosey_app;
+REVOKE ALL ON SEQUENCE audit_events_seq_seq FROM PUBLIC, nosey_app;
 ```
 
 - The grants are in `migrations/grants.sql`, not in a goose migration. They run on every start, after the migrations. A grant that drifted (for example from a Scaleway privilege change) is reset at the next start.
 - `nosey_app` can change only `sessions.ended_at`. It cannot change or delete an audit row or a delivery row.
 - `session_id`, `space_id` and `sequence_id` are `text`, because the Webfuse docs do not state the id formats.
+- `seq` is the stream position (Live updates). It is an identity column, so an `INSERT` by `nosey_app` draws from its sequence without a grant on the sequence.
 - `payload` holds the validated, redacted event body. The columns hold the fields that queries filter on.
 
 ### Migration at start
@@ -332,7 +342,7 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 }
 ```
 
-- `head_cursor` is the cursor of the first item on the page (`null` when the page is empty). With `order=desc`, it is the newest row, and the client passes it to the stream as `after`.
+- `head_cursor` is a stream position, not a page cursor: the highest `seq` in `audit_events` when the query ran, read before the page. It is set also when the page is empty. The client passes it to the stream as `after`. It is not valid as `cursor`.
 - `form` is present only when `kind` is `form_submitted`. `url` and `form.action` are the redacted values.
 - `next_cursor` is `null` on the last page.
 
@@ -373,14 +383,16 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 `GET /v1/events/stream` sends new events and session changes. Older pages stay on REST.
 
 - Takes the same filters as `GET /v1/events`, plus `after=<cursor>`.
+- The stream cursor is opaque (base64url of `seq:<n>`), where `n` is `audit_events.seq`. `seq` is assigned by the server at insert, so a late event (older `occurred_at`) still gets a position after the rows the client already has. A page cursor (`next_cursor`) is not a stream cursor: the stream answers it with `400`.
 - Start position: the `Last-Event-ID` header if present, else `after`, else "now". The client passes `head_cursor` from its first REST page as `after`, so no row is lost between the REST page and the stream. `EventSource` cannot set `Last-Event-ID` on its first connection, which is why `after` exists.
-- From a start position, the backend first sends the matching rows after that cursor, oldest first (at most 1000), then continues live.
+- From a start position `n`, the backend sends the matching rows with `seq > n - 200` (`logs.ResumeOverlap`), in `seq` order, in pages of 500 until a page comes back short. Then it continues live. Live messages that arrive meanwhile wait in the stream buffer.
+- Why the overlap: concurrent inserts draw `seq` in one order and can commit in another. A row with a lower `seq` can commit after the client saw a higher one. The overlap sends such a row on the next start. The cost is that the client gets up to 200 `seq` values again. It drops rows it already holds by `id` (`WEB.md`). A row that commits more than 200 `seq` values out of order is still missed.
 
 Messages:
 
 ```
 event: audit_event
-id: <cursor of the row>
+id: <stream cursor of the row>
 data: <event JSON, same shape as one item of GET /v1/events>
 
 event: session
@@ -391,6 +403,7 @@ data: <session JSON, same shape as one item of GET /v1/sessions>
 
 - `audit_event` messages respect the filters. `session` messages go to every open stream, whatever its filters.
 - A `session` message has no `id:` line, so `Last-Event-ID` stays the cursor of the last event row.
+- Live messages come in commit order, so the `id:` values are not always increasing. The overlap covers this too.
 - The stream sends `: ping` every 15 seconds, so proxies do not close an idle connection.
 - After a reconnect, the client loads `GET /v1/sessions` again, because the stream does not resend missed `session` messages.
 
@@ -398,9 +411,13 @@ Fan-out:
 
 - After an insert, `ingest` runs `NOTIFY nosey_events, '<id>'`. `webhook` runs `NOTIFY nosey_sessions, '<session_id>'`. The payload is the key only (Postgres caps a payload at 8000 bytes).
 - Each backend instance holds one `LISTEN` connection, reads the row and pushes it to the matching open streams. This works with more than one instance.
-- The `LISTEN` connection reconnects with backoff when it drops.
 - Each stream is one goroutine. It flushes with `http.ResponseController` and clears the write deadline for its own response, so the server `WriteTimeout` still applies to normal requests.
-- While connected, the stream misses no rows: Postgres delivers `NOTIFY` at commit. After a reconnect, a row that committed late can be missing. The database holds it, and the next refresh or scroll shows it.
+
+The hub closes streams instead of losing rows. A closed stream makes the browser reconnect with `Last-Event-ID`, and the backlog sends what the stream missed:
+
+- The `LISTEN` connection reconnects with backoff when it drops. `NOTIFY` messages sent while it was down are lost, so after each reconnect the hub closes every open stream.
+- When the hub cannot read a notified row for a reason other than "not found", it closes every open stream.
+- A stream that falls 256 messages behind is closed.
 - The Scaleway container timeout cuts each stream after 300 seconds. The browser reconnects by itself with `Last-Event-ID`.
 
 ## Local development
