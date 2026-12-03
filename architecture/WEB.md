@@ -14,7 +14,10 @@ Vue 3, TypeScript, Vite. Node is the current LTS, and pnpm is pinned with `packa
 
 - One Serverless Container, port 8080. Image: `caddy:2.11-alpine` or newer, with the built files in `/srv`.
 - Caddy forwards `/v1/*` to `BACKEND_PUBLIC_URL`, with the `Authorization` header unchanged. The dashboard therefore calls its own origin. It needs no CORS, and `EventSource` sends the basic auth credentials.
+- Caddy forwards only `GET` and `HEAD` on `/v1/*`. Other methods get `405`. The dashboard only reads, and the extension sends events to the backend directly.
 - Caddy flushes `text/event-stream` responses at once, so SSE is not buffered.
+- Every response has `Content-Security-Policy` (`'self'` only, `data:` images, no framing), `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The built app has no inline script or inline style element. Vue sets `:style` bindings through the CSSOM, which `style-src 'self'` allows.
+- Caddy runs as the user `caddy`, not root. Port 8080 needs no capability.
 - Before v2.11, Caddy passes the incoming `Host` header to the upstream. The Scaleway gateway would then not route the request. The Caddyfile sets the upstream host anyway, so it works on any version.
 
 ```
@@ -24,13 +27,27 @@ Vue 3, TypeScript, Vite. Node is the current LTS, and pnpm is pinned with `packa
 }
 
 :{$PORT:8080} {
+	header {
+		Content-Security-Policy "default-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
 	handle /healthz {
 		respond 200
 	}
-	handle /v1/* {
+	@read_api {
+		path /v1/*
+		method GET HEAD
+	}
+	# Ingest goes to the backend directly, not through the dashboard origin.
+	handle @read_api {
 		reverse_proxy {$BACKEND_PUBLIC_URL} {
 			header_up Host {upstream_hostport}
 		}
+	}
+	handle /v1/* {
+		header Allow "GET, HEAD"
+		respond 405
 	}
 	handle {
 		root * /srv
