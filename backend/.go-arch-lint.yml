@@ -25,19 +25,20 @@ components:
   analyzers:     { in: [tools/givenwhenthen, tools/nooffset] }
   vettool:       { in: tools/cmd/** }
 
+# A component lists itself so its external test package (package x_test) may import it.
 deps:
   cmd:
     mayDependOn: [platform, webhook, ingest, logs]
   platform:
-    mayDependOn: [migrations]
+    mayDependOn: [platform, migrations]
   pgtest:
-    mayDependOn: [platform]
+    mayDependOn: [pgtest, platform]
   webhook:
-    mayDependOn: [platform, pgtest]
+    mayDependOn: [webhook, platform, pgtest]
   ingest:
-    mayDependOn: [platform, pgtest]
+    mayDependOn: [ingest, platform, pgtest]
   logs:
-    mayDependOn: [platform, pgtest]
+    mayDependOn: [logs, platform, pgtest]
   analyzers:
     mayDependOn: [analyzers]
   vettool:

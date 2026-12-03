@@ -18,7 +18,10 @@ import (
 	"github.com/mdijkstra-oss/nosey/backend/internal/webhook"
 )
 
-const shutdownGrace = 10 * time.Second
+const (
+	shutdownGrace  = 10 * time.Second
+	migrateTimeout = 2 * time.Minute
+)
 
 func main() {
 	log := platform.NewLogger(os.Stdout)
@@ -40,7 +43,10 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := platform.Migrate(ctx, log, cfg.DatabaseOwnerURL); err != nil {
+	// Bounds the wait for the advisory lock too, so a stuck peer fails the start instead of hanging it.
+	migrateCtx, cancelMigrate := context.WithTimeout(ctx, migrateTimeout)
+	defer cancelMigrate()
+	if err := platform.Migrate(migrateCtx, log, cfg.DatabaseOwnerURL); err != nil {
 		return err
 	}
 	pool, err := platform.OpenPool(ctx, log, cfg.DatabaseURL)
