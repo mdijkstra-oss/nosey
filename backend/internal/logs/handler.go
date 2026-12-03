@@ -16,22 +16,36 @@ import (
 // PingInterval keeps proxies from closing an idle stream (BACKEND.md, Live updates).
 const PingInterval = 15 * time.Second
 
+// ResumeOverlap is how many seq values before the cursor a stream start reads
+// again. Concurrent inserts draw seq in one order and can commit in another, so
+// a row below the cursor can commit after the client saw the cursor. The client
+// drops the rows it already holds by id.
+const ResumeOverlap = 200
+
 // API serves the dashboard routes. Basic auth is applied by the caller.
 type API struct {
 	store Store
 	hub   *Hub
 	log   *slog.Logger
 	ping  time.Duration
+	page  int
 }
 
 func NewAPI(store Store, hub *Hub, log *slog.Logger) *API {
-	return &API{store: store, hub: hub, log: log, ping: PingInterval}
+	return &API{store: store, hub: hub, log: log, ping: PingInterval, page: BacklogPage}
 }
 
 // WithPing returns a copy with another ping interval; tests use it.
 func (a *API) WithPing(d time.Duration) *API {
 	c := *a
 	c.ping = d
+	return &c
+}
+
+// WithBacklogPage returns a copy with another backlog page size; tests use it.
+func (a *API) WithBacklogPage(n int) *API {
+	c := *a
+	c.page = n
 	return &c
 }
 
@@ -84,7 +98,7 @@ func (a *API) Facets(w http.ResponseWriter, r *http.Request) {
 }
 
 // Stream serves GET /v1/events/stream. It subscribes before it reads the
-// backlog, so a row that commits in between is not lost; the seen set drops
+// backlog, so a row that commits in between is not lost. The seen set drops
 // the copy that then arrives twice.
 func (a *API) Stream(w http.ResponseWriter, r *http.Request) {
 	f, err := ParseEventFilter(r.URL.Query())
@@ -96,14 +110,14 @@ func (a *API) Stream(w http.ResponseWriter, r *http.Request) {
 	if start == "" {
 		start = r.URL.Query().Get("after")
 	}
-	var from *Cursor
+	var from *int64
 	if start != "" {
-		c, err := decodeEventCursor(start)
+		seq, err := DecodeSeqCursor(start)
 		if err != nil {
 			platform.WriteError(w, http.StatusBadRequest, "invalid_query")
 			return
 		}
-		from = &c
+		from = &seq
 	}
 
 	// Streams outlive the server ReadTimeout and WriteTimeout; clear them for
@@ -128,17 +142,8 @@ func (a *API) Stream(w http.ResponseWriter, r *http.Request) {
 
 	seen := map[string]struct{}{}
 	if from != nil {
-		backlog, err := a.store.EventsAfter(r.Context(), f, *from, MaxBacklog)
-		if err != nil {
-			a.log.ErrorContext(r.Context(), "stream backlog", slog.String("error", err.Error()))
+		if !a.sendBacklog(r.Context(), w, rc, f, max(*from-ResumeOverlap, 0), seen) {
 			return
-		}
-		for _, e := range backlog {
-			msg, err := eventMessage(e)
-			if err != nil || writeMessage(w, msg) != nil {
-				return
-			}
-			seen[e.ID] = struct{}{}
 		}
 	}
 	if rc.Flush() != nil {
@@ -168,12 +173,38 @@ func (a *API) Stream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// sendBacklog sends the rows after the given seq page by page until a page
+// comes back short. Live messages wait in the subscription buffer meanwhile.
+func (a *API) sendBacklog(ctx context.Context, w io.Writer, rc *http.ResponseController, f EventFilter, after int64, seen map[string]struct{}) bool {
+	for {
+		rows, err := a.store.EventsAfter(ctx, f, after, a.page)
+		if err != nil {
+			a.log.ErrorContext(ctx, "stream backlog", slog.String("error", err.Error()))
+			return false
+		}
+		for _, e := range rows {
+			msg, err := eventMessage(e)
+			if err != nil || writeMessage(w, msg) != nil {
+				return false
+			}
+			seen[e.ID] = struct{}{}
+			after = e.Seq
+		}
+		if rc.Flush() != nil {
+			return false
+		}
+		if len(rows) < a.page {
+			return true
+		}
+	}
+}
+
 func eventMessage(e Event) (Message, error) {
 	data, err := json.Marshal(e)
 	if err != nil {
 		return Message{}, err
 	}
-	return Message{Event: "audit_event", ID: eventCursor(e), Data: data, eventID: e.ID}, nil
+	return Message{Event: "audit_event", ID: SeqCursor(e.Seq), Data: data, eventID: e.ID}, nil
 }
 
 func writeMessage(w io.Writer, m Message) error {

@@ -13,8 +13,9 @@ import (
 	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
 )
 
-// MaxBacklog caps the rows a stream sends before it goes live (BACKEND.md, Live updates).
-const MaxBacklog = 1000
+// BacklogPage is the number of rows per backlog query. A stream sends pages
+// until it has caught up, then goes live (BACKEND.md, Live updates).
+const BacklogPage = 500
 
 const maxFacetValues = 50
 
@@ -23,8 +24,8 @@ type Store interface {
 	Sessions(ctx context.Context, q SessionQuery) (SessionsPage, error)
 	Events(ctx context.Context, q EventQuery) (EventsPage, error)
 	Facets(ctx context.Context, f EventFilter) (Facets, error)
-	// EventsAfter returns the rows after c, oldest first, for a stream start.
-	EventsAfter(ctx context.Context, f EventFilter, c Cursor, limit int) ([]Event, error)
+	// EventsAfter returns the rows with seq greater than after, in seq order, for a stream start.
+	EventsAfter(ctx context.Context, f EventFilter, after int64, limit int) ([]Event, error)
 	Event(ctx context.Context, id string) (Event, error)
 	Session(ctx context.Context, id string) (Session, error)
 }
@@ -109,9 +110,15 @@ func scanSession(row pgx.CollectableRow) (Session, error) {
 }
 
 const eventColumns = `id::text, session_id, kind, occurred_at, received_at, payload->>'url',
-host, path, path_pattern, is_sensitive, payload->'form'`
+host, path, path_pattern, is_sensitive, payload->'form', seq`
 
+// Events reads the head before the page: a row that commits in between then
+// has a seq above the head, so the stream sends it. The client drops the copy.
 func (s *PgStore) Events(ctx context.Context, q EventQuery) (EventsPage, error) {
+	var head int64
+	if err := s.pool.QueryRow(ctx, "SELECT coalesce(max(seq), 0) FROM audit_events").Scan(&head); err != nil {
+		return EventsPage{}, err
+	}
 	var w sqlWhere
 	q.Filter.apply(&w, FacetNone)
 	cmp, dir := "<", "DESC"
@@ -128,25 +135,22 @@ func (s *PgStore) Events(ctx context.Context, q EventQuery) (EventsPage, error) 
 	if err != nil {
 		return EventsPage{}, err
 	}
-	page := EventsPage{Items: items}
+	headCursor := SeqCursor(head)
+	page := EventsPage{Items: items, HeadCursor: &headCursor}
 	if len(items) > q.Limit {
 		page.Items = items[:q.Limit]
 		next := eventCursor(page.Items[q.Limit-1])
 		page.NextCursor = &next
 	}
-	if len(page.Items) > 0 {
-		head := eventCursor(page.Items[0])
-		page.HeadCursor = &head
-	}
 	return page, nil
 }
 
-func (s *PgStore) EventsAfter(ctx context.Context, f EventFilter, c Cursor, limit int) ([]Event, error) {
+func (s *PgStore) EventsAfter(ctx context.Context, f EventFilter, after int64, limit int) ([]Event, error) {
 	var w sqlWhere
 	f.apply(&w, FacetNone)
-	w.add("(occurred_at, id) > (" + w.arg(c.At) + ", " + w.arg(c.Key) + "::uuid)")
+	w.add("seq > " + w.arg(after))
 	sql := "SELECT " + eventColumns + " FROM audit_events" + w.String() +
-		" ORDER BY occurred_at ASC, id ASC LIMIT " + w.arg(limit)
+		" ORDER BY seq ASC LIMIT " + w.arg(limit)
 	return s.queryEvents(ctx, sql, w.args)
 }
 
@@ -180,7 +184,7 @@ func scanEvent(row pgx.CollectableRow) (Event, error) {
 		form               []byte
 	)
 	if err := row.Scan(&e.ID, &e.SessionID, &kind, &occurred, &received, &e.URL,
-		&e.Host, &e.Path, &e.PathPattern, &e.IsSensitive, &form); err != nil {
+		&e.Host, &e.Path, &e.PathPattern, &e.IsSensitive, &form, &e.Seq); err != nil {
 		return Event{}, err
 	}
 	e.Kind = Kind(kind)

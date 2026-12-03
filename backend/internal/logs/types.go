@@ -50,6 +50,8 @@ type Event struct {
 	PathPattern string             `json:"path_pattern"`
 	IsSensitive bool               `json:"is_sensitive"`
 	Form        *Form              `json:"form,omitempty"`
+	// Seq is the stream position. It is not part of the event JSON.
+	Seq int64 `json:"-"`
 }
 
 // Form mirrors the ingest form; slices do not share types (AGENTS.md).

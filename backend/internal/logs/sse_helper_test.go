@@ -80,6 +80,12 @@ func readSSE(body io.Reader, out chan<- sseMessage) {
 
 // next returns up to n non-comment messages, or fewer when timeout passes first.
 func (s *sseStream) next(n int, timeout time.Duration) []sseMessage {
+	return s.nextMatching(n, timeout, func(sseMessage) bool { return true })
+}
+
+// nextMatching is next for the messages keep accepts. Test packages share one
+// database, so a stream also sees the rows and session changes of other tests.
+func (s *sseStream) nextMatching(n int, timeout time.Duration, keep func(sseMessage) bool) []sseMessage {
 	var got []sseMessage
 	deadline := time.After(timeout)
 	for len(got) < n {
@@ -88,7 +94,7 @@ func (s *sseStream) next(n int, timeout time.Duration) []sseMessage {
 			if !ok {
 				return got
 			}
-			if !m.Comment {
+			if !m.Comment && keep(m) {
 				got = append(got, m)
 			}
 		case <-deadline:

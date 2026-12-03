@@ -65,7 +65,7 @@ func (h *Hub) Unsubscribe(s *Subscription) {
 func (h *Hub) OnEvent(ctx context.Context, id string) {
 	e, err := h.store.Event(ctx, id)
 	if err != nil {
-		h.logReadError(id, "event", err)
+		h.readFailed(id, "event", err)
 		return
 	}
 	msg, err := eventMessage(e)
@@ -81,7 +81,7 @@ func (h *Hub) OnEvent(ctx context.Context, id string) {
 func (h *Hub) OnSession(ctx context.Context, id string) {
 	sess, err := h.store.Session(ctx, id)
 	if err != nil {
-		h.logReadError(id, "session", err)
+		h.readFailed(id, "session", err)
 		return
 	}
 	data, err := json.Marshal(sess)
@@ -90,6 +90,17 @@ func (h *Hub) OnSession(ctx context.Context, id string) {
 		return
 	}
 	h.publish(Message{Event: "session", Data: data}, func(*Subscription) bool { return true })
+}
+
+// DropAll closes every open stream. Each browser reconnects with
+// Last-Event-ID, and the backlog sends what the hub could not.
+func (h *Hub) DropAll() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s := range h.subs {
+		delete(h.subs, s)
+		s.drop()
+	}
 }
 
 func (h *Hub) publish(msg Message, match func(*Subscription) bool) {
@@ -108,10 +119,13 @@ func (h *Hub) publish(msg Message, match func(*Subscription) bool) {
 	}
 }
 
-func (h *Hub) logReadError(id, what string, err error) {
+// readFailed drops every stream unless the row is gone: the row exists, so a
+// stream that went on would miss it.
+func (h *Hub) readFailed(id, what string, err error) {
 	if errors.Is(err, ErrNotFound) {
 		h.log.Warn("notify for missing row", slog.String("what", what))
 		return
 	}
 	h.log.Error("read notified row", slog.String("what", what), slog.String("id", id), slog.String("error", err.Error()))
+	h.DropAll()
 }

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/mdijkstra-oss/nosey/backend/internal/logs"
 	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
 	"github.com/mdijkstra-oss/nosey/backend/internal/platform/pgtest"
@@ -135,28 +137,37 @@ func TestEventsKeysetPagination(t *testing.T) {
 }
 
 func TestEventsPageHeadCursor(t *testing.T) {
-	// 📦 Given two events of one session
+	// 📦 Given two events of one session, and a session with no events
 	db := pgtest.Open(t)
+	ctx := context.Background()
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	session := seedSession(t, db, "s-head-", base)
+	empty := seedSession(t, db, "s-head-empty-", base)
 	ids := seedEvents(t, db, session, base, fiveEvents[:2])
+	newest := seqOf(t, db, ids[1])
 	store := logs.NewPgStore(db.App)
 
-	// ⚡ When the newest page is read
-	page, err := store.Events(context.Background(), logs.EventQuery{
+	// ⚡ When the newest page of each is read
+	page, err := store.Events(ctx, logs.EventQuery{
 		Filter: logs.EventFilter{SessionIDs: []string{session}}, Order: logs.OrderDesc, Limit: 100,
 	})
-	var head logs.Cursor
+	emptyPage, emptyErr := store.Events(ctx, logs.EventQuery{
+		Filter: logs.EventFilter{SessionIDs: []string{empty}}, Order: logs.OrderDesc, Limit: 100,
+	})
+	var head, emptyHead int64
 	if err == nil && page.HeadCursor != nil {
-		head, err = logs.DecodeCursor(*page.HeadCursor)
+		head, err = logs.DecodeSeqCursor(*page.HeadCursor)
+	}
+	if emptyErr == nil && emptyPage.HeadCursor != nil {
+		emptyHead, emptyErr = logs.DecodeSeqCursor(*emptyPage.HeadCursor)
 	}
 
-	// ✅ Then head_cursor points at the newest row and there is no next page
-	if err != nil || page.HeadCursor == nil {
-		t.Fatalf("head cursor %v, err %v", page.HeadCursor, err)
+	// ✅ Then both head cursors are stream positions at or past the newest row, and there is no next page
+	if err != nil || emptyErr != nil || page.HeadCursor == nil || emptyPage.HeadCursor == nil {
+		t.Fatalf("head cursors %v, %v; errors %v, %v", page.HeadCursor, emptyPage.HeadCursor, err, emptyErr)
 	}
-	if head.Key != ids[1] || page.NextCursor != nil {
-		t.Errorf("head %+v, want key %s; next %v", head, ids[1], page.NextCursor)
+	if head < newest || emptyHead < newest || page.NextCursor != nil {
+		t.Errorf("heads %d, %d, want at least %d; next %v", head, emptyHead, newest, page.NextCursor)
 	}
 }
 
@@ -274,7 +285,7 @@ func TestStreamReceivesNotifiedRows(t *testing.T) {
 	seedEvents(t, db, other, base, fiveEvents[:1])
 	ids := seedEvents(t, db, session, base, fiveEvents[1:2])
 	db.MustExec(t, "SELECT pg_notify('nosey_sessions', $1)", session)
-	got := stream.next(2, 5*time.Second)
+	got := stream.nextMatching(2, 5*time.Second, func(m sseMessage) bool { return strings.Contains(m.Data, session) })
 
 	// ✅ Then the stream gets this session's row with its cursor as id, then the session message
 	if len(got) != 2 {
@@ -286,4 +297,107 @@ func TestStreamReceivesNotifiedRows(t *testing.T) {
 	if got[1].Event != "session" || !strings.Contains(got[1].Data, session) || got[1].ID != "" {
 		t.Errorf("second message = %+v", got[1])
 	}
+}
+
+func TestStreamResumesFromHeadCursor(t *testing.T) {
+	// 📦 Given one row read by a REST page, and a stream server
+	db := pgtest.Open(t)
+	store := logs.NewPgStore(db.App)
+	hub := logs.NewHub(store, quietLog())
+	srv := streamServer(logs.NewAPI(store, hub, quietLog()))
+	t.Cleanup(srv.Close)
+	base := time.Now().UTC().Truncate(time.Millisecond)
+	session := seedSession(t, db, "s-head-", base)
+	filter := logs.EventFilter{SessionIDs: []string{session}}
+	seen := seedEvents(t, db, session, base, fiveEvents[:1])
+	head := headCursor(t, store, filter)
+
+	// ⚡ When two rows commit before the stream opens from head_cursor
+	missed := seedEvents(t, db, session, base, fiveEvents[1:3])
+	stream := openStream(t, srv, url.Values{"session_id": {session}, "after": {head}}.Encode(), nil)
+	got := stream.next(3, 5*time.Second)
+	var ids []string
+	for _, m := range got {
+		for _, id := range append(seen, missed...) {
+			if strings.Contains(m.Data, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+
+	// ✅ Then the backlog sends the row already seen (the overlap) and both missed rows, in commit order
+	if !sameOrder(ids, append(seen, missed...)) {
+		t.Errorf("ids = %v, want %v", ids, append(seen, missed...))
+	}
+}
+
+func TestStreamResumeSendsARowThatCommittedOutOfSeqOrder(t *testing.T) {
+	// 📦 Given a row whose transaction draws a seq first but has not committed yet
+	db := pgtest.Open(t)
+	ctx := context.Background()
+	store := logs.NewPgStore(db.App)
+	hub := logs.NewHub(store, quietLog())
+	srv := streamServer(logs.NewAPI(store, hub, quietLog()))
+	t.Cleanup(srv.Close)
+	base := time.Now().UTC().Truncate(time.Millisecond)
+	session := seedSession(t, db, "s-order-", base)
+	slow, lateID := beginInsert(t, db, session, base)
+
+	// ⚡ When a later row commits, the client takes its cursor, the first row commits, and the client resumes
+	fast := seedEvents(t, db, session, base, fiveEvents[:1])
+	page, pageErr := store.Events(ctx, logs.EventQuery{Filter: logs.EventFilter{SessionIDs: []string{session}}, Order: logs.OrderDesc, Limit: 10})
+	commitErr := slow.Commit(ctx)
+	after := ""
+	if page.HeadCursor != nil {
+		after = *page.HeadCursor
+	}
+	stream := openStream(t, srv, url.Values{"session_id": {session}, "after": {after}}.Encode(), nil)
+	got := stream.next(2, 5*time.Second)
+
+	// ✅ Then the client saw only the later row, and the resumed stream still sends the row that committed late
+	if pageErr != nil || commitErr != nil {
+		t.Fatalf("page: %v, commit: %v", pageErr, commitErr)
+	}
+	if len(page.Items) != 1 || page.Items[0].ID != fast[0] {
+		t.Fatalf("page = %+v", page.Items)
+	}
+	if len(got) != 2 || !strings.Contains(got[0].Data, lateID) || !strings.Contains(got[1].Data, fast[0]) {
+		t.Errorf("messages = %+v", got)
+	}
+}
+
+func seqOf(t *testing.T, db *pgtest.DB, id string) int64 {
+	t.Helper()
+	var seq int64
+	if err := db.Owner.QueryRow(context.Background(), "SELECT seq FROM audit_events WHERE id = $1", id).Scan(&seq); err != nil {
+		t.Fatalf("seq of %s: %v", id, err)
+	}
+	return seq
+}
+
+func headCursor(t *testing.T, store *logs.PgStore, f logs.EventFilter) string {
+	t.Helper()
+	page, err := store.Events(context.Background(), logs.EventQuery{Filter: f, Order: logs.OrderDesc, Limit: 1})
+	if err != nil || page.HeadCursor == nil {
+		t.Fatalf("head cursor: %+v, %v", page, err)
+	}
+	return *page.HeadCursor
+}
+
+// beginInsert inserts one row in a transaction it leaves open, so the row holds
+// a seq but is not visible yet. Cleanup rolls it back if the test did not commit.
+func beginInsert(t *testing.T, db *pgtest.DB, session string, at time.Time) (pgx.Tx, string) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := db.Owner.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(ctx) })
+	var id string
+	if err := tx.QueryRow(ctx, insertEventSQL, session, "navigation", at, "shop.example.com", "/late", false,
+		`{"url":"https://shop.example.com/late"}`).Scan(&id, new(string)); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	return tx, id
 }
