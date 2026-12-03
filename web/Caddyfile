@@ -1,0 +1,20 @@
+{
+	auto_https off
+	admin off
+}
+
+:{$PORT:8080} {
+	handle /healthz {
+		respond 200
+	}
+	handle /v1/* {
+		reverse_proxy {$BACKEND_PUBLIC_URL} {
+			header_up Host {upstream_hostport}
+		}
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
