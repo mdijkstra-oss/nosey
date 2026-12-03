@@ -1,0 +1,29 @@
+{
+  "name": "@nosey/extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "test": "vitest run",
+    "lint": "eslint . && depcruise src --config .dependency-cruiser.cjs && shellcheck scripts/deploy.sh",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.app.json",
+    "deploy": "scripts/deploy.sh"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@nosey/eslint-rules": "workspace:*",
+    "@types/node": "^26.6.11",
+    "dependency-cruiser": "^18.9.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "fflate": "^0.8.3",
+    "happy-dom": "^21.0.4",
+    "typescript": "~6.0.0",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}
