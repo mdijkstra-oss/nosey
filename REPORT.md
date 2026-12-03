@@ -45,3 +45,24 @@
   - The 500 ms poll sends only URLs that changed.
   - Statuses the docs do not name (403, 404) are dropped, not retried.
 - Open: the Webfuse docs do not say if the URLs in the sandbox and in `tabs.onUpdated` are the original or the proxied URLs. Check this in the first real session.
+
+### Track B: web and ESLint rule (merged)
+
+- One-page Vue dashboard: sessions, facets, events (SSE), replay. Elm-style slices, `app/` composition root, Zod API schemas, Caddy container, deploy script.
+- `@nosey/eslint-rules` with the `given-when-then` rule (17 tests).
+- Checks:
+  - typecheck, lint (ESLint and depcruise), 102 tests and the build pass.
+  - The Docker image was built and run against a mock backend: health, SPA fallback, `Authorization` passed through, upstream `Host`, SSE not buffered.
+  - Checked in Chrome through the container: live rows, facet toggles, replay at 8×, scrub, exit with filters restored.
+  - Seen failing: `given-when-then` (in the rule package and in web), every depcruise rule, the purity lint and the contract test.
+- Deviations:
+  - The `scw` flags are `image=` and `container redeploy`. `INFRA.md` named flags that do not exist, so the doc is corrected.
+  - New folder `shared/elm/` for the store and the `Update` type.
+  - An ESLint purity rule bans timers, `fetch` and `Date.now` in `update.ts`.
+  - TypeScript is 6.0, because typescript-eslint does not support 7.
+
+### After merging B, C and D on `main`
+
+- `pnpm install --frozen-lockfile` passes.
+- `pnpm -r typecheck`, `lint` and `test` are green: contract 4, eslint-rules 17, web 102, extension 75.
+- The extension and web builds pass.

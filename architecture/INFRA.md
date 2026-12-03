@@ -150,7 +150,7 @@ One workflow per part. A path filter starts it. `packages/contract/**` starts th
 | `infra.yml` | `infra/**` | `fmt`, `validate` | same |
 | `repo.yml` | all | `gitleaks`, Markdown link check | same |
 
-- Deploy: `scw registry login`, `docker buildx build --platform linux/amd64 --push`, then `scw container container update <id> registry-image=<image>`. If the update does not start a new deploy, the script also runs `scw container container deploy <id>`. Check the flags with `scw container container update --help` when you write the script.
+- Deploy: `scw registry login`, `docker buildx build --platform linux/amd64 --push`, then `scw container container update <id> image=<image>`. If the image did not change, the script runs `scw container container redeploy <id>` (flags checked with `scw container container update --help`).
 - If `SCW_*_CONTAINER_ID` is empty, the deploy script pushes the image and exits 0. The first CI run then does not fail.
 - The deploy scripts live in each part (`backend/scripts/deploy.sh`, `web/scripts/deploy.sh`, `extension/scripts/deploy.sh`). The same script runs locally and in CI. Only the source of the values differs.
 
