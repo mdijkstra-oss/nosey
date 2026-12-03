@@ -4,44 +4,47 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+
+	"github.com/rs/cors"
 )
 
 // maxLoggedOrigins bounds the memory a client can fill with made-up Origin values.
 const maxLoggedOrigins = 100
 
-// CORS sets the ingest CORS headers (BACKEND.md, CORS) and logs each new Origin
+// CORS applies the ingest CORS policy (BACKEND.md, CORS) and logs each new Origin
 // once per instance, so the real extension origin can be put in the config.
-// It sends no credentials header: ingest authenticates with X-Session-Id.
+// It allows no credentials: ingest authenticates with X-Session-Id.
 type CORS struct {
 	origin string
+	policy *cors.Cors
 	log    *slog.Logger
 
 	mu   sync.Mutex
 	seen map[string]struct{}
 }
 
+// NewCORS takes one allowed origin, or "*".
 func NewCORS(origin string, log *slog.Logger) *CORS {
-	return &CORS{origin: origin, log: log, seen: make(map[string]struct{})}
+	return &CORS{
+		origin: origin,
+		policy: cors.New(cors.Options{
+			AllowedOrigins: []string{origin},
+			AllowedMethods: []string{http.MethodPost},
+			AllowedHeaders: []string{"Content-Type", "X-Session-Id"},
+			MaxAge:         600,
+		}),
+		log:  log,
+		seen: make(map[string]struct{}),
+	}
 }
 
+// Wrap answers a preflight with 204 itself and passes every other request to next.
 func (c *CORS) Wrap(next http.Handler) http.Handler {
+	h := c.policy.Handler(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c.logOrigin(r)
-		h := w.Header()
-		h.Set("Access-Control-Allow-Origin", c.origin)
-		h.Set("Access-Control-Allow-Methods", "POST")
-		h.Set("Access-Control-Allow-Headers", "Content-Type, X-Session-Id")
-		h.Set("Access-Control-Max-Age", "600")
-		if c.origin != "*" {
-			h.Add("Vary", "Origin")
-		}
-		next.ServeHTTP(w, r)
+		h.ServeHTTP(w, r)
 	})
-}
-
-// Preflight answers OPTIONS with 204; Wrap adds the headers.
-func Preflight(w http.ResponseWriter, _ *http.Request) {
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (c *CORS) logOrigin(r *http.Request) {
