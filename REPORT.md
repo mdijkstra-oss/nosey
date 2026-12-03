@@ -97,6 +97,8 @@ Fixed (two fix agents, see below):
 - Docs MAJOR: some rules had working checks but were still marked ⚠️. Each check is now seen failing once, then moved.
 - Many MINOR items: backlog paging, hub read errors, a time limit on 401 retries in the extension, the `form.action` scheme, a 24 h session limit for ingest, key-only query tokens, Caddy security headers, a non-root web container, GET-only `/v1` proxy, stale docs, and a flaky stream test.
 
+Gate result after the fixes: Go 211 tests (0 skip, run twice with `-race`), Vitest 201, typecheck, lint and builds clean. The local stack was rebuilt: goose applied 00002, the live stream works on the new sequence cursor, the CSP causes no console errors, and a POST through the web proxy returns 405. New fixture `invalid/ingest.form_submitted.bad_action_scheme.json`.
+
 Not fixed, by decision:
 - The backend holds the owner password, so code running in the app could change audit rows. This is the chosen trade-off ("migration at start"). It is listed in README "Decisions to discuss".
 - CORS stays `*` until the real extension origin shows in the logs.
