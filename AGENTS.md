@@ -59,6 +59,9 @@ Architecture and decisions live in `architecture/`:
 
 ## Wire contract
 
+**✅ Enforced**
+- Fixtures are named `valid/<boundary>.<variant>.json` and `invalid/<boundary>.<variant>.<case>.json`. Each variant has at least one valid and one invalid fixture. 🧪 `pnpm --filter @nosey/contract test`
+
 **⚠️ Not enforced**
 - Go accepts every valid fixture, rejects every invalid fixture, and round-trips valid fixtures unchanged. Target: 🧪 `go test ./...` (`contract_test.go` per slice)
 - TypeScript applies the same three checks. Target: 🧪 `pnpm -r test`
@@ -67,7 +70,6 @@ Architecture and decisions live in `architecture/`:
 - A wire format change starts with a fixture change. 📝
 - TypeScript wire types come from the Zod schemas (`z.infer`), not from separate type declarations. Target: 🔒 `tsc`
 - The `kind` values in the SQL `CHECK` match the Go `kind` constants. Target: 🧪 Go test that reads the migration file
-- Fixtures are named `valid/<boundary>.<variant>.json` and `invalid/<boundary>.<case>.json`. Each variant has at least one valid and one invalid fixture. Target: 🧪 Go test that lists the fixtures folder
 
 ## Audit log
 

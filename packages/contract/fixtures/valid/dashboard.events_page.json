@@ -1,0 +1,37 @@
+{
+  "items": [
+    {
+      "id": "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
+      "session_id": "sZQM9askvSCqSa2I2cJfQJujA",
+      "kind": "form_submitted",
+      "occurred_at": "2026-12-03T12:00:05.120Z",
+      "received_at": "2026-12-03T12:00:05.300Z",
+      "url": "https://shop.example.com/checkout",
+      "host": "shop.example.com",
+      "path": "/checkout",
+      "path_pattern": "/checkout",
+      "is_sensitive": true,
+      "form": {
+        "id": "checkout",
+        "name": "checkout",
+        "action": "https://shop.example.com/pay",
+        "method": "post",
+        "field_count": 7
+      }
+    },
+    {
+      "id": "2c1f0e3a-9b7d-4f5e-8a6c-1d2e3f4a5b6c",
+      "session_id": "sZQM9askvSCqSa2I2cJfQJujA",
+      "kind": "navigation",
+      "occurred_at": "2026-12-03T12:00:00.000Z",
+      "received_at": "2026-12-03T12:00:00.150Z",
+      "url": "https://shop.example.com/checkout?step",
+      "host": "shop.example.com",
+      "path": "/checkout",
+      "path_pattern": "/checkout",
+      "is_sensitive": true
+    }
+  ],
+  "head_cursor": "MjAyNi0xMi0wM1QxMjowMDowNS4xMjBafDFiOWQ2YmNkLWJiZmQtNGIyZC05YjVkLWFiOGRmYmJkNGJlZA",
+  "next_cursor": "MjAyNi0xMi0wM1QxMjowMDowMC4wMDBafDJjMWYwZTNhLTliN2QtNGY1ZS04YTZjLTFkMmUzZjRhNWI2Yw"
+}

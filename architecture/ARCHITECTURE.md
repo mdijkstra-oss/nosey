@@ -205,7 +205,7 @@ Two kinds of types stay outside the shared contract:
 ```
 packages/contract/fixtures/
   valid/<boundary>.<variant>.json
-  invalid/<boundary>.<case>.json
+  invalid/<boundary>.<variant>.<case>.json
 ```
 
 - Each boundary has at least one valid and one invalid fixture per variant.
