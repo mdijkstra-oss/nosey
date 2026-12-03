@@ -20,8 +20,9 @@ type Record struct {
 
 // Store is what the handler needs from the database.
 type Store interface {
-	// SessionLive reports if the session came from a signed webhook and has not ended.
-	SessionLive(ctx context.Context, sessionID string) (bool, error)
+	// LiveSession returns the start time of a session that came from a signed
+	// webhook and has not ended. ok is false for any other session.
+	LiveSession(ctx context.Context, sessionID string) (startedAt time.Time, ok bool, err error)
 	// Insert stores the record. A repeat of (session, client event id) is not an error.
 	Insert(ctx context.Context, rec Record) error
 }
@@ -31,15 +32,15 @@ type PgStore struct{ pool *pgxpool.Pool }
 
 func NewPgStore(pool *pgxpool.Pool) *PgStore { return &PgStore{pool: pool} }
 
-func (s *PgStore) SessionLive(ctx context.Context, sessionID string) (bool, error) {
-	var live bool
+func (s *PgStore) LiveSession(ctx context.Context, sessionID string) (time.Time, bool, error) {
+	var started time.Time
 	err := s.pool.QueryRow(ctx,
-		"SELECT ended_at IS NULL FROM sessions WHERE session_id = $1", sessionID,
-	).Scan(&live)
+		"SELECT started_at FROM sessions WHERE session_id = $1 AND ended_at IS NULL", sessionID,
+	).Scan(&started)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+		return time.Time{}, false, nil
 	}
-	return live, err
+	return started, err == nil, err
 }
 
 // insertEvent notifies in the same statement, so the NOTIFY is sent exactly

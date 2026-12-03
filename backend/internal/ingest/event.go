@@ -74,7 +74,7 @@ func (e Event) Validate() error {
 	if e.At.IsZero() {
 		return fmt.Errorf("%w: at is missing", ErrInvalid)
 	}
-	if err := validateURL(e.URL, true); err != nil {
+	if err := validateURL(e.URL, false); err != nil {
 		return fmt.Errorf("%w: url: %v", ErrInvalid, err)
 	}
 	switch e.Kind {
@@ -103,7 +103,7 @@ func (f Form) validate() error {
 		return errors.New("name too long")
 	}
 	if f.Action != nil {
-		if err := validateURL(*f.Action, false); err != nil {
+		if err := validateURL(*f.Action, true); err != nil {
 			return fmt.Errorf("action: %w", err)
 		}
 	}
@@ -118,7 +118,9 @@ func (f Form) validate() error {
 	return nil
 }
 
-func validateURL(raw string, requireHTTP bool) error {
+// validateURL accepts an absolute http or https URL, and a relative reference
+// (no scheme) when allowRelative is set. Any other scheme, such as javascript:, fails.
+func validateURL(raw string, allowRelative bool) error {
 	if len(raw) > maxURLLength {
 		return fmt.Errorf("longer than %d characters", maxURLLength)
 	}
@@ -126,7 +128,10 @@ func validateURL(raw string, requireHTTP bool) error {
 	if err != nil {
 		return errors.New("not a URL")
 	}
-	if requireHTTP && ((u.Scheme != "http" && u.Scheme != "https") || u.Host == "") {
+	if allowRelative && u.Scheme == "" {
+		return nil
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return errors.New("not an absolute http or https URL")
 	}
 	return nil

@@ -40,7 +40,11 @@ var (
 	tokenLike  = regexp.MustCompile(`^[A-Za-z0-9_-]{16,}$`)
 	hasLetter  = regexp.MustCompile(`[A-Za-z]`)
 	hasDigit   = regexp.MustCompile(`[0-9]`)
+	plainKey   = regexp.MustCompile(`^[A-Za-z0-9_.\-\[\]]+$`)
 )
+
+// maxPlainKeyLength: a key without "=" that is longer than this is treated as a token.
+const maxPlainKeyLength = 32
 
 // PathPattern replaces id-like segments with ":id", so /user/123 and /user/456 group together.
 func PathPattern(p string) string {
@@ -77,7 +81,9 @@ func IsSensitive(p string, prefixes []string) bool {
 }
 
 // Redact keeps the query keys and drops their values, the fragment and any
-// user info. The audit log is append-only, so a stored token could never be removed.
+// user info. A part without "=" can itself be a value (?<token>), so it is
+// dropped when it looks like one. The audit log is append-only, so a stored
+// token could never be removed.
 func Redact(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -87,12 +93,17 @@ func Redact(raw string) (string, error) {
 	u.Fragment, u.RawFragment = "", ""
 	var keys []string
 	for pair := range strings.SplitSeq(u.RawQuery, "&") {
-		key, _, _ := strings.Cut(pair, "=")
-		if key != "" {
-			keys = append(keys, key)
+		key, _, hasValue := strings.Cut(pair, "=")
+		if key == "" || (!hasValue && looksLikeToken(key)) {
+			continue
 		}
+		keys = append(keys, key)
 	}
 	u.RawQuery = strings.Join(keys, "&")
 	u.ForceQuery = false
 	return u.String(), nil
+}
+
+func looksLikeToken(key string) bool {
+	return len(key) > maxPlainKeyLength || !plainKey.MatchString(key)
 }

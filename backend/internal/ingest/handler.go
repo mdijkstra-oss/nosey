@@ -16,6 +16,9 @@ const (
 	MaxBodyBytes       = 16 << 10
 	MaxClockSkew       = 5 * time.Minute
 	maxSessionIDLength = 256
+	// MaxSessionAge bounds how long a session id that never got an ended
+	// webhook can write events. A lost ended webhook otherwise leaves it open for good.
+	MaxSessionAge = 24 * time.Hour
 )
 
 // Handler serves POST /v1/events.
@@ -73,12 +76,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		platform.WriteError(w, http.StatusUnauthorized, "unknown_session")
 		return
 	}
-	live, err := h.store.SessionLive(r.Context(), sessionID)
+	started, live, err := h.store.LiveSession(r.Context(), sessionID)
 	if err != nil {
 		h.fail(r.Context(), w, "session lookup", err)
 		return
 	}
-	if !live {
+	if !live || h.now().Sub(started) > MaxSessionAge {
 		platform.WriteError(w, http.StatusUnauthorized, "unknown_session")
 		return
 	}

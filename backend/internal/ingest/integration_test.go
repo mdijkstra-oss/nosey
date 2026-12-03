@@ -76,3 +76,21 @@ func TestIngestRefusesEndedSession(t *testing.T) {
 		t.Errorf("status %d", rec.Code)
 	}
 }
+
+func TestIngestRefusesSessionOlderThanMaxSessionAge(t *testing.T) {
+	// 📦 Given a session without an ended webhook that started more than MaxSessionAge ago
+	db := pgtest.Open(t)
+	session := pgtest.UniqueID("s-old-")
+	db.MustExec(t, "INSERT INTO sessions (session_id, space_id, started_at) VALUES ($1, '23', $2)",
+		session, now.Add(-ingest.MaxSessionAge-time.Minute))
+	h := ingest.NewHandler(ingest.NewPgStore(db.App), sensitive, platform.NewLogger(io.Discard),
+		ingest.WithClock(func() time.Time { return now }))
+
+	// ⚡ When an event is posted for it
+	rec := serve(h, ingestRequest(navigation, session))
+
+	// ✅ Then it gets 401 unknown_session
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("status %d", rec.Code)
+	}
+}

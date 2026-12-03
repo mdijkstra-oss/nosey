@@ -15,10 +15,20 @@ import (
 
 type fakeStore struct {
 	live     map[string]bool
+	started  map[string]time.Time
 	inserted []ingest.Record
 }
 
-func (f *fakeStore) SessionLive(_ context.Context, id string) (bool, error) { return f.live[id], nil }
+// LiveSession gives a live session a start one minute before now unless started sets one.
+func (f *fakeStore) LiveSession(_ context.Context, id string) (time.Time, bool, error) {
+	if !f.live[id] {
+		return time.Time{}, false, nil
+	}
+	if s, ok := f.started[id]; ok {
+		return s, true, nil
+	}
+	return now.Add(-time.Minute), true, nil
+}
 
 func (f *fakeStore) Insert(_ context.Context, rec ingest.Record) error {
 	f.inserted = append(f.inserted, rec)
@@ -106,6 +116,9 @@ func TestHandlerRefusals(t *testing.T) {
 		{"no session header", navigation, "", "application/json", http.StatusUnauthorized, "unknown_session"},
 		{"unknown session", navigation, "sNope", "application/json", http.StatusUnauthorized, "unknown_session"},
 		{"ended session", navigation, "sEnded", "application/json", http.StatusUnauthorized, "unknown_session"},
+		{"session older than MaxSessionAge", navigation, "sOld", "application/json", http.StatusUnauthorized, "unknown_session"},
+		{"javascript form action", strings.Replace(formSubmitted, "https://shop.example.com/pay?card=4111#x", "javascript:alert(1)", 1), "sLive", "application/json", http.StatusBadRequest, "invalid_body"},
+		{"data form action", strings.Replace(formSubmitted, "https://shop.example.com/pay?card=4111#x", "data:text/html,x", 1), "sLive", "application/json", http.StatusBadRequest, "invalid_body"},
 		{"text/plain body", navigation, "sLive", "text/plain", http.StatusUnsupportedMediaType, "unsupported_media_type"},
 		{"invalid body", `{"kind":"click"}`, "sLive", "application/json", http.StatusBadRequest, "invalid_body"},
 		{"too large", `{"pad":"` + strings.Repeat("a", ingest.MaxBodyBytes) + `"}`, "sLive", "application/json", http.StatusRequestEntityTooLarge, "body_too_large"},
@@ -113,8 +126,11 @@ func TestHandlerRefusals(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// 📦 Given one live and one ended session
-			store := &fakeStore{live: map[string]bool{"sLive": true, "sEnded": false}}
+			// 📦 Given a live session, an ended one, and a live one that started more than MaxSessionAge ago
+			store := &fakeStore{
+				live:    map[string]bool{"sLive": true, "sEnded": false, "sOld": true},
+				started: map[string]time.Time{"sOld": now.Add(-ingest.MaxSessionAge - time.Second)},
+			}
 			h := newHandler(store)
 			req := ingestRequest(tc.body, tc.session)
 			req.Header.Set("Content-Type", tc.contentType)
@@ -164,5 +180,41 @@ func TestHandlerRateLimitsPerSession(t *testing.T) {
 	// ✅ Then the second is refused with 429
 	if codes[0] != http.StatusCreated || codes[1] != http.StatusTooManyRequests {
 		t.Errorf("codes = %v", codes)
+	}
+}
+
+func TestHandlerAcceptsHTTPAndRelativeFormActions(t *testing.T) {
+	for _, action := range []string{"http://shop.example.com/pay", "/pay?card=4111", "pay", "//shop.example.com/pay"} {
+		t.Run(action, func(t *testing.T) {
+			// 📦 Given a live session and a form submit with this action
+			store := &fakeStore{live: map[string]bool{"sLive": true}}
+			h := newHandler(store)
+			body := strings.Replace(formSubmitted, "https://shop.example.com/pay?card=4111#x", action, 1)
+
+			// ⚡ When it is posted
+			rec := serve(h, ingestRequest(body, "sLive"))
+
+			// ✅ Then it is stored
+			if rec.Code != http.StatusCreated || len(store.inserted) != 1 {
+				t.Errorf("status %d, inserted %d", rec.Code, len(store.inserted))
+			}
+		})
+	}
+}
+
+func TestHandlerAcceptsASessionJustUnderMaxSessionAge(t *testing.T) {
+	// 📦 Given a live session that started just under MaxSessionAge ago
+	store := &fakeStore{
+		live:    map[string]bool{"sLive": true},
+		started: map[string]time.Time{"sLive": now.Add(-ingest.MaxSessionAge + time.Second)},
+	}
+	h := newHandler(store)
+
+	// ⚡ When an event is posted
+	rec := serve(h, ingestRequest(navigation, "sLive"))
+
+	// ✅ Then it is stored
+	if rec.Code != http.StatusCreated {
+		t.Errorf("status %d", rec.Code)
 	}
 }

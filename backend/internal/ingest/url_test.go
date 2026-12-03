@@ -1,6 +1,7 @@
 package ingest_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
@@ -66,12 +67,18 @@ func TestIsSensitive(t *testing.T) {
 
 func TestRedact(t *testing.T) {
 	cases := map[string]string{
-		"https://a.example/reset?token=abc&email=x%40y.z#top": "https://a.example/reset?token&email",
-		"https://shop.example.com/checkout?step=2":            "https://shop.example.com/checkout?step",
-		"https://user:pw@a.example/p":                         "https://a.example/p",
-		"https://a.example/p?":                                "https://a.example/p",
-		"https://a.example/p#only-fragment":                   "https://a.example/p",
-		"https://a.example:8443/p?flag":                       "https://a.example:8443/p?flag",
+		"https://a.example/reset?token=abc&email=x%40y.z#top":             "https://a.example/reset?token&email",
+		"https://shop.example.com/checkout?step=2":                        "https://shop.example.com/checkout?step",
+		"https://user:pw@a.example/p":                                     "https://a.example/p",
+		"https://a.example/p?":                                            "https://a.example/p",
+		"https://a.example/p#only-fragment":                               "https://a.example/p",
+		"https://a.example:8443/p?flag":                                   "https://a.example:8443/p?flag",
+		"https://a.example/p?items[]=1&a.b_c-d":                           "https://a.example/p?items[]&a.b_c-d",
+		"https://a.example/p?eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0&page=2": "https://a.example/p?page",
+		"https://a.example/p?abc%2Fdef&flag":                              "https://a.example/p?flag",
+		"https://a.example/p?" + strings.Repeat("a", 33):                  "https://a.example/p",
+		"https://a.example/p?" + strings.Repeat("a", 32):                  "https://a.example/p?" + strings.Repeat("a", 32),
+		"https://a.example/p?" + strings.Repeat("a", 33) + "=1":           "https://a.example/p?" + strings.Repeat("a", 33),
 	}
 	for in, want := range cases {
 		t.Run(in, func(t *testing.T) {
