@@ -20,6 +20,7 @@ const forwarder = createForwarder({
   }),
   store: storageQueueStore(browser.sessionStorage),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now: () => Date.now(),
   log: (message, event) => {
     console.warn(`nosey: ${message}`, event?.kind ?? '', event?.id ?? '')
   },

@@ -53,7 +53,7 @@ describe('backend client', () => {
 
   it.each([
     [201, 'sent'],
-    [401, 'retry'],
+    [401, 'unknown-session'],
     [429, 'retry'],
     [500, 'retry'],
     [503, 'retry'],

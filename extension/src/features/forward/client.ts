@@ -1,6 +1,6 @@
 import type { KeyEvent } from '../../shared/contract/ingest.ts'
 
-export type SendOutcome = 'sent' | 'retry' | 'drop'
+export type SendOutcome = 'sent' | 'retry' | 'unknown-session' | 'drop'
 
 export type BackendClientDeps = {
   readonly backendUrl: string
@@ -12,7 +12,8 @@ export type BackendClientDeps = {
 // 400 and 413: the body itself is wrong, so a retry cannot succeed.
 export function outcomeForStatus(status: number): SendOutcome {
   if (status >= 200 && status < 300) return 'sent'
-  if (status === 401 || status === 429 || status >= 500) return 'retry'
+  if (status === 401) return 'unknown-session'
+  if (status === 429 || status >= 500) return 'retry'
   return 'drop'
 }
 

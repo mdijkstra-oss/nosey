@@ -3,10 +3,15 @@ import { backoffDelay } from './backoff.ts'
 import type { SendOutcome } from './client.ts'
 import { append, MAX_QUEUE_SIZE, type Queue, type QueueStore } from './queue.ts'
 
+// The backend rejects an `occurred_at` more than 5 minutes from its clock (architecture/BACKEND.md), so a
+// session that is still unknown after 4 minutes is unlikely to become useful, and the event would block the queue.
+export const UNKNOWN_SESSION_RETRY_MS = 4 * 60_000
+
 export type ForwarderDeps = {
   readonly send: (event: KeyEvent) => Promise<SendOutcome>
   readonly store: QueueStore
   readonly sleep: (ms: number) => Promise<void>
+  readonly now: () => number
   readonly log: (message: string, event?: KeyEvent) => void
   readonly maxSize?: number
 }
@@ -25,6 +30,8 @@ export function createForwarder(deps: ForwarderDeps): Forwarder {
   const maxSize = deps.maxSize ?? MAX_QUEUE_SIZE
   let queue: Queue = []
   let loop: Promise<void> | null = null
+  // A restored event starts a new deadline: the first attempt of an earlier service worker is not stored.
+  const firstAttempt = new Map<string, number>()
 
   const replace = (next: Queue): void => {
     queue = next
@@ -53,14 +60,18 @@ export function createForwarder(deps: ForwarderDeps): Forwarder {
   const drain = async (): Promise<void> => {
     let attempt = 0
     for (let head = queue[0]; head !== undefined; head = queue[0]) {
+      if (!firstAttempt.has(head.id)) firstAttempt.set(head.id, deps.now())
       const outcome = await deps.send(head)
-      if (outcome === 'retry') {
+      const expired = deps.now() - (firstAttempt.get(head.id) ?? 0) >= UNKNOWN_SESSION_RETRY_MS
+      if (outcome === 'retry' || (outcome === 'unknown-session' && !expired)) {
         await deps.sleep(backoffDelay(attempt))
         attempt += 1
         continue
       }
       attempt = 0
       if (outcome === 'drop') deps.log('forward: backend rejected the event, dropped it', head)
+      if (outcome === 'unknown-session') deps.log('forward: session still unknown to the backend, dropped the event', head)
+      firstAttempt.delete(head.id)
       // The head can already be gone: an overflow during the send drops the oldest event.
       const sent = head
       replace(queue.filter((event) => event !== sent))

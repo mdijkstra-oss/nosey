@@ -39,6 +39,18 @@ export default defineConfig(
     files: ['**/*.cjs'],
     languageOptions: { sourceType: 'commonjs', globals: { module: 'writable' } },
   },
+  {
+    // update.ts stays pure (architecture/ARCHITECTURE.md, Elm-style components): time and I/O come in as messages.
+    files: ['src/**/update.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame',
+          'fetch', 'XMLHttpRequest', 'WebSocket', 'Date', 'performance', 'crypto', 'window', 'document', 'browser', 'chrome',
+          'localStorage', 'sessionStorage'].map((name) => ({ name, message: 'update.ts is pure: run side effects in the caller.' })),
+      ],
+    },
+  },
   gwt === null
     ? {}
     : {

@@ -107,10 +107,22 @@ type ActivityEvent = {
 
 - The background reads `sessionId` once from `browser.webfuseSession.getSessionInfo()`.
 - It sends each key event with `POST {backendUrl}/v1/events` and `X-Session-Id`.
-- On `401`, `429`, `5xx` or a network error, it keeps the event in a queue and retries with backoff: 1 s, doubling, at most 30 s.
+- The background sends one event at a time from one queue. A retry holds back the events behind it.
+- A retry waits with backoff: 1 s, doubling, at most 30 s.
+- The background handles each response as follows:
+
+| Response | Action |
+|---|---|
+| `2xx` | Remove the event from the queue. |
+| `401` (session not yet known) | Retry, for at most 4 minutes after the first attempt of the event. Then drop and log the event. 4 minutes is below the 5-minute `occurred_at` skew limit of the backend (`BACKEND.md`). |
+| `429` | Retry, with no time limit. |
+| `5xx` | Retry, with no time limit. |
+| Network error | Retry, with no time limit. |
+| All other statuses (for example `400`, `413`) | Drop and log the event. A retry cannot fix it. |
+
+- The 4-minute limit starts again for an event that a new service worker restores, because the queue does not store the time of the first attempt.
 - The queue holds at most 500 events. When it is full, the oldest event is dropped.
 - The queue is copied to `storage.session`, so a restart of the service worker does not lose it.
-- On `400` or `413`, the event is dropped and logged. A retry cannot fix it.
 - Events stay in order per tab.
 
 ## Overlay
