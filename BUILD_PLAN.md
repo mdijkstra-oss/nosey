@@ -12,7 +12,7 @@ Goal: build every part from `architecture/`, test it locally, deploy it, and lea
 - When a step is blocked, write it in `REPORT.md` and continue with work that does not depend on it.
 - Commit after each verified step, on `main`. Push only in phase 5.
 
-## Phase 0: setup (sequential, about 20 min)
+## Phase 0: setup (sequential)
 
 | Step | Verify |
 |---|---|
@@ -21,7 +21,7 @@ Goal: build every part from `architecture/`, test it locally, deploy it, and lea
 | Root scaffold: pnpm workspace, `packageManager`, Go module, `.githooks/pre-commit` with gitleaks, `.env.example` per app | `pnpm install` and `go build ./...` pass. A test commit with a fake key is refused by the hook, then removed |
 | gitleaks over the full history (Docker image) | no findings |
 
-## Phase 1: contract (sequential, about 30 min)
+## Phase 1: contract (sequential)
 
 The wire shapes come first, because all three apps depend on them.
 
@@ -29,7 +29,7 @@ The wire shapes come first, because all three apps depend on them.
 |---|---|
 | `packages/contract/fixtures`: valid and invalid fixtures for every variant in `ARCHITECTURE.md` (Fixtures) | every file parses as JSON. The layout test (names, valid and invalid per variant) passes, and fails once when one fixture is renamed |
 
-## Phase 2: parallel tracks (subagents, each in its own git worktree, about 2 to 3 h)
+## Phase 2: parallel tracks (subagents, each in its own git worktree)
 
 Each track gets the docs, the fixtures and `AGENTS.md`. Each track runs its own tests and returns a branch. Tracks touch only their own folder.
 
@@ -46,7 +46,7 @@ Rules for every track:
 
 Merge order: A, then B and C, then D. After each merge, the full test suite runs on `main`.
 
-## Phase 3: local integration (sequential, about 1 h)
+## Phase 3: local integration (sequential)
 
 | Step | Verify |
 |---|---|
@@ -55,13 +55,13 @@ Merge order: A, then B and C, then D. After each merge, the full test suite runs
 | Dashboard in the browser (chrome-devtools) through Caddy | basic auth prompt. Sessions list, log list, facet counts. A new fake event appears live without a reload. Replay plays, pauses, changes speed and scrubs. Screenshots go in the report |
 | Extension bundle in a test page with a stub `browser` API | the overlay shows events. `pushState` and `popstate` give one `navigation` each. A submit gives `form_submitted`. The forward queue retries on `401` |
 
-## Phase 4: review gate before deploy (about 45 min)
+## Phase 4: review gate before deploy
 
 - Three review subagents on the full code: correctness, security, and rules (`AGENTS.md` and docs compared with code).
 - Fix every BLOCKER and MAJOR finding. Run all tests again.
 - Gate: all tests green, no open BLOCKER.
 
-## Phase 5: deploy (sequential, `INFRA.md` First deploy order, about 1 h)
+## Phase 5: deploy (sequential, `INFRA.md` First deploy order)
 
 | Step | Verify |
 |---|---|
