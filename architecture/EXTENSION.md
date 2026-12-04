@@ -66,6 +66,7 @@ URL sources ───────────── url candidate ────�
 Single-page apps change the URL with `history.pushState` and `history.replaceState`, and these fire no event. So no single browser event finds every navigation. The detector takes URL candidates from many sources and decides in one place.
 
 - **Candidates.** A candidate is `{ tabKey, url, at }`. Any source can send one. A source does not decide if the URL changed.
+- **Same URL, other key.** `tabs.onUpdated` can report a page under the tab id before the first content message switches all sources to the single key. So the detector drops a URL that was emitted under another key in the last 2 s (seen in a real session on 2026-12-04).
 - **Tab key.** From `tabs.onUpdated`, it is `tabId`. From the content script, the background uses the message sender's tab id. The Webfuse docs do not say if `sender.tab` is set. If it is not, the background uses one key for all tabs. A Solo Space session usually has one tab, so this is acceptable.
 - **Decision.** The detector keeps the last URL per tab. It emits a `navigation` key event only when the candidate URL differs from that URL. A repeat from a second source is dropped. The fragment is ignored in the compare.
 - **Location.** The detector runs in the background, so all sources meet in one place and a full page load does not reset it.

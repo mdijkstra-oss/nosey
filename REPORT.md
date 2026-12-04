@@ -135,7 +135,7 @@ Check on the live platform:
    - Stored from a real session: `/checkout` and `/billing` as sensitive, with the original URLs and no query values. `form_submitted` on httpbin.org, with 12 fields and no values.
    - The real session replays on the production dashboard.
    - CORS: the extension calls come from `https://extensions.surfly.online`. `backend_cors_origin` is now that origin. Another origin gets no CORS header.
-   - Found: one page load gave two `navigation` rows. `tabs.onUpdated` reported the page under the tab id before the first content message switched all sources to the single tab key. Fixed: the detector drops the same URL from another key within 2 s.
+   - Found: one page load gave two `navigation` rows. `tabs.onUpdated` reported the page under the tab id before the first content message switched all sources to the single tab key. Fixed: the detector drops the same URL from another key within 2 s. Checked in a new real session (`s20z71oQ…`): one page load gave one row.
    - Webhook signature: all 12 production deliveries, including 6 real ones (`sequence_id` 3615–3620), matched the hex HMAC of the gunzipped body. `Verify` now accepts only that. Fixtures from the documented payloads are in `backend/internal/webhook/testdata/`.
 
 Local DNS on this machine still had a negative answer for the new names. Tests used DNS-over-HTTPS (1.1.1.1). Public resolvers answer correctly.
