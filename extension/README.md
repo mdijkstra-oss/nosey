@@ -16,7 +16,7 @@ From the repository root:
 
 ## Deploy
 
-A push to `main` that changes the extension deploys it with GitHub Actions (`.github/workflows/extension.yml`). To deploy by hand:
+A tag `v*` deploys the extension with the other parts (`.github/workflows/deploy.yml`). To deploy by hand:
 
 1. `pnpm --filter @nosey/extension deploy`. `DRY_RUN=1` prints the requests and sends nothing.
 2. After the first deploy, put the printed `WEBFUSE_EXTENSION_ID` in `extension/.env`, and set `webfuse_extension_id` in `infra/terraform.tfvars`, then `cd infra && make apply` so CI gets it.

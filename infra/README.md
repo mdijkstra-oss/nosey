@@ -37,6 +37,7 @@ The deployment today: the domains are on the backend and web containers, both pu
 2. From the branch, before the merge: push the backend and gateway images with one tag. Leave `SCW_*_CONTAINER_ID` unset, so the script pushes only: `scripts/deploy-container.sh backend <tag>` and `scripts/deploy-container.sh gateway <tag>`.
 3. Set `gateway_image_tag = "<tag>"` in `terraform.tfvars`. This change already removed `web_image_tag`. `make plan`. The plan must show:
    - the web bucket, its website configuration and its policy created
+   - the deployment policy of the `production` Environment replaced: the branch `main` goes, the tag `v*` comes
    - the `nosey-ci` IAM policy updated, the GitHub variable `WEB_BUCKET` created and `SCW_WEB_CONTAINER_ID` destroyed
    - the gateway container created
    - the backend updated in place: private endpoint on, public endpoint off, environment changed
@@ -50,7 +51,7 @@ The deployment today: the domains are on the backend and web containers, both pu
    - The old backend image needs `BACKEND_BASIC_AUTH_*`. The apply removes it, so the old image does not start. If the apply waits on the backend, run the backend command in a second terminal.
    - If the apply fails because the old image does not start, run the backend command, then `make plan` and `make apply` again. That plan must show only what the failed apply did not finish. It must show no change to the backend or the database.
 5. Check as in First deploy order, step 6. A domain binding that is still in `error` after 3 minutes failed its HTTP-01 check ([custom-domain-in-error-status](https://github.com/scaleway/docs-content/blob/main/pages/serverless-containers/troubleshooting/custom-domain-in-error-status.mdx)).
-6. Merge to `main`. CI deploys the backend, the gateway and the web files from `main`. The new Object Storage permission of `nosey-ci` can take up to 5 minutes to apply. A `web.yml` deploy that fails with `AccessDenied` in that time can run again.
+6. Merge to `main`, then push a tag `v*`. `deploy.yml` runs every check and then deploys the backend, the gateway, the web files and the extension. A tag before the apply of step 4 cannot deploy: the Environment still allows only `main`. The new Object Storage permission of `nosey-ci` can take up to 5 minutes to apply. A `deploy-web` job that fails with `AccessDenied` in that time can run again.
 
 - Why the backend image changes last: the new backend has no login. It must not run while it has a public endpoint or a domain.
 - Why one apply moves both domains: a binding is replaced, and the replace destroys the old binding before it creates the new one. The Scaleway docs do not say if one host can be bound to two containers.

@@ -19,6 +19,6 @@ gateway/scripts/test.sh
 
 ## Deploy
 
-- A push to `main` that changes `gateway/` deploys it (`.github/workflows/gateway.yml`).
+- A tag `v*` deploys the gateway with the other parts (`.github/workflows/deploy.yml`).
 - Manual deploy: `scripts/deploy-container.sh gateway`.
 - Dashboard password: `make -C infra get KEY=basic_auth_password`.

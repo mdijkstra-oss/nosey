@@ -13,6 +13,6 @@ Needs Docker and Go.
 
 ## Before a push
 
-1. Once: `make -C .. hooks`. The pre-push hook then runs the CI checks.
+1. Once: `make -C .. hooks`. The pre-push hook then runs the checks for the changed files.
 2. After a route or type change: `make openapi`, then commit `openapi.json`.
 

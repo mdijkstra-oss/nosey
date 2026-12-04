@@ -15,7 +15,9 @@ The slice rules are in `../AGENTS.md` and in the linter configs (`backend/.go-ar
 
 The brief asks for key events. The extension sends two kinds: `form_submitted` and `navigation`. A navigation includes the URL changes a single-page app makes with `history.pushState` (`EXTENSION.md`, Navigation).
 
-- The backend, not the extension, marks a navigation as sensitive when its path matches a prefix in `BACKEND_SENSITIVE_PATHS`. This flag is the "sensitive URL visited" event from the brief.
+- The brief asks for a "sensitive URL visited" event. Here the extension sends every page visit. The backend marks an event as sensitive when a word in `BACKEND_SENSITIVE_PATHS` is one full segment of its path, at any place. So the mark is a filter in the backend, not an event of its own.
+- Why: the dashboard lists and replays every navigation, and a change of the list needs no extension deploy.
+- The privacy cost: the origin and the path pattern of every page that a participant opens go to the Webfuse audit log and to the backend, not only those of a sensitive page.
 - Session start and end come from Webfuse webhooks, not from the extension.
 
 ## Security
@@ -23,7 +25,9 @@ The brief asks for key events. The extension sends two kinds: `form_submitted` a
 - The extension code is public. It holds no secrets.
 - The backend binds each event to a session that a signed webhook created, not to a user (`BACKEND.md`, Events from the audit log).
 - The webhook signing secret stays on the server. The Webfuse Space API key stays in CI (extension deploy) and in `infra/.env`. No backend flow calls the Webfuse REST API, so the backend does not hold it.
-- The backend removes query values and fragments from URLs before it stores them, because the audit log is append-only.
+- Only the origin and the path of an address leave the page, with `:id` in place of each id-like path segment. The query string and the fragment stay in the page, so the Webfuse audit log does not get them. The backend makes the same cut before the insert, as a second layer for an entry that the extension did not write. Why: the audit log is append-only, so a stored secret can never be removed.
+- `packages/api/url-cases.json` holds the cases (address in, address out). The extension test and the Go test both read it, so the two rules cannot drift.
+- Known limit: a path segment counts as id-like when it is digits, a UUID, 8 or more hex characters, or 16 or more token characters with a letter and a digit. A token of letters only stays in the stored path.
 - The gateway is the only entry. The backend has no public endpoint. The web bucket website endpoint is public, but holds only the built files (`WEB.md`, Hosting).
 - The gateway asks for basic auth on the dashboard and the dashboard API (`GATEWAY.md`). The webhook has its own check, the signature, so it does not need it.
 
@@ -35,7 +39,7 @@ Each value is stored in one place. OpenTofu creates the stores and distributes t
 - A value has the same name in every place (GitHub, Scaleway, `.env`). The OpenTofu variable is the same words in `lower_snake_case`.
 - CI values live in the GitHub Environment (`production`). Variables go in GitHub variables, secrets in GitHub secrets.
 - Runtime secrets of the backend and gateway live in container secret environment variables, set by OpenTofu.
-- Local values live in a gitignored `.env` per app. The committed `.env.example` holds names only. `infra/terraform.tfvars` holds only values that are not secret (`INFRA.md`, Values).
+- Local values live in a gitignored `.env` per app. The committed `.env.example` holds the names, and a value only when it is for local use. `infra/terraform.tfvars` holds only values that are not secret (`INFRA.md`, Values).
 - The OpenTofu state holds everything OpenTofu manages, so the state is a secret.
 - A new environment is a new GitHub Environment and a new Webfuse Space with the same names. Code does not change.
 
@@ -63,4 +67,9 @@ The Go types are the one source of the wire format. Huma builds `backend/openapi
 - The Webfuse webhook envelope stays outside, because Webfuse owns that schema. Their types live in the backend webhook slice. Messages inside the extension stay outside too, because both ends are in one package.
 - Times are RFC 3339, UTC, with milliseconds (`backend/internal/wiretime`).
 - `@nosey/api` holds types only. No code from it goes into a bundle.
-- Each app's deploy job needs its `check` job, so a failed test stops the deploy. One person works on this repository, so there are no pull requests and no branch protection. The pre-push hook (`scripts/check.sh`) stops a push when a check fails (`AGENTS.md`, Enforcement tiers).
+
+## Checks and deploy
+
+- The pre-push hook (`scripts/check.sh`) is the gate for a push. No workflow runs on a push or on a pull request. Why: one person works on this repository, so there are no pull requests and no branch protection, and a workflow on a push would only run the same checks a second time (`../AGENTS.md`, Enforcement tiers).
+- A tag `v*` starts the one workflow, `.github/workflows/deploy.yml`. It deploys the four parts: backend, gateway, web and extension. So a push deploys nothing, and a deploy is a deliberate step.
+- The workflow runs every check one time before the deploy jobs. Why: `git push --no-verify` skips the hook, and the hook runs the checks for the changed files only. Without the checks in the workflow, such a push could reach production unchecked.

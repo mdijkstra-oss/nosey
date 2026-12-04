@@ -4,7 +4,7 @@
 hooks:
 	git config core.hooksPath .githooks
 
-# Every CI check on this machine. The pre-push hook runs the ones for the changed files.
+# The pre-push hook runs only the checks for the changed files. This runs all of them, as the tag pipeline does.
 check:
 	CHECK_ALL=1 scripts/check.sh
 

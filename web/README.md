@@ -12,8 +12,8 @@ Vite forwards `/v1` to `WEB_DEV_BACKEND_URL` (default `http://localhost:8080`, s
 
 ## Check
 
-`make check` in the repository root runs the CI checks.
+`make check` in the repository root runs every check.
 
 ## Deploy
 
-A push to `main` that changes `web/` deploys it (`.github/workflows/web.yml`).
+A tag `v*` deploys the dashboard with the other parts (`.github/workflows/deploy.yml`).

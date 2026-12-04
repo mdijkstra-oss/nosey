@@ -9,11 +9,11 @@ Real-time activity analyzer for Webfuse sessions.
 ## What it does
 
 - A Webfuse extension runs inside each session. It captures activity in the page and shows the last event in a small box on the page.
-- The extension sends every navigation and every form submit to the backend. A URL check in the page also finds navigations in single-page apps.
-- The backend groups URLs by host and path pattern (`/user/:id`) and marks sensitive paths (for example `/checkout`, `/billing`, `/settings`). It removes query values before it stores a URL.
+- The extension sends every navigation and every form submit to the backend, through the Webfuse audit log. It also finds navigations in single-page apps.
+- Only the origin and the path of an address leave the page, with `:id` for each id-like segment (`/user/:id`). The backend groups events by host and path pattern and marks sensitive paths (for example `/checkout`, `/billing`, `/settings`).
 - A Go backend stores these events in an append-only audit log in PostgreSQL. It learns about session start and end from signed Webfuse webhooks.
 - A Caddy gateway is the only public entry. It asks for the dashboard login and forwards to the backend and the dashboard, which have no public endpoint.
-- A Vue dashboard lists sessions and their events, live. After a session ends, it replays the events in their original order and pace, with play, pause, speed and a timeline you can drag.
+- A Vue dashboard lists sessions and their events, live. After a session ends, or 24 hours after its start when no end arrived, it replays the events in their original order and pace, with play, pause, speed and a timeline you can drag.
 
 ## Repository
 
@@ -31,12 +31,12 @@ Real-time activity analyzer for Webfuse sessions.
 
 Needs Docker, Go, Node (version in `.node-version`), pnpm and gitleaks.
 
-1. `make hooks`: secret scan before a commit, the CI checks before a push.
+1. `make hooks`: secret scan before a commit, the checks before a push.
 2. Backend and database: [`backend/README.md`](backend/README.md).
 3. Dashboard: [`web/README.md`](web/README.md).
 4. The whole stack behind the gateway, as in production: [`gateway/README.md`](gateway/README.md) (Local stack).
 
-All CI checks: `make check`.
+All checks: `make check`.
 
 ## Deploy
 
@@ -52,7 +52,7 @@ The first deploy is in [`infra/README.md`](infra/README.md) (First deploy order)
 
 After that:
 
-- A push to `main` deploys the part that changed (`backend`, `web`, `gateway`, `extension`) with GitHub Actions.
+- A tag `v*` deploys all four parts (`backend`, `web`, `gateway`, `extension`) with GitHub Actions, after it ran every check (`.github/workflows/deploy.yml`): `git tag v1.0.0`, then `git push origin v1.0.0`. A push without a tag deploys nothing.
 - After a change to a Go wire type: `make api`, then commit `backend/openapi.json` and `packages/api/openapi.d.ts`.
 - Infrastructure changes: `cd infra && make plan && make apply`.
 - The extension upload does not reload running sessions. Start a new session to get the new version.
@@ -60,12 +60,13 @@ After that:
 ## Decisions to discuss
 
 - **The audit log is append-only for every request, but the backend container holds the owner password.** The backend runs the schema migration at start as the table owner, then serves all requests as an app role that has no `DELETE` and no `UPDATE` on audit rows. An attacker who takes control of the container could use the owner password to delete audit rows. Production fix: a separate migration job that alone holds that password. Details: `architecture/INFRA.md` (Database migrations).
-- **Key events go through the Webfuse audit log.** The extension writes each event with `log()`, and Webfuse sends it to the backend as a signed webhook. Webfuse retries a failed delivery for up to 7 days, so a backend outage loses no event. The extension calls no backend and holds no queue. The event time is the Webfuse server time of the log entry (`architecture/BACKEND.md`, Events from the audit log).
-- **The participant writes the entry.** The backend stores an entry only for a session it learned about from a signed webhook, until 24 hours after its start. A participant can still forge events for their own session.
-- **Query values are removed before storage.** The log is append-only, so a token in a query string could never be deleted. The stored URL keeps only the query keys.
-- **Navigation in single-page apps.** `history.pushState` fires no event. The content script checks the URL on `popstate` and every 500 ms while the page is visible. It sends a `navigation` only when the URL without its fragment changed.
+- **Key events go through the Webfuse audit log.** The extension writes each event with `log()`, and Webfuse sends it to the backend as a signed webhook. Webfuse retries a failed delivery for up to 7 days, so a shorter backend outage loses no event of a session that the backend knows. An entry for a session that the backend does not know is retried for 1 hour, then dropped. The extension calls no backend and holds no queue. Each event has two times: the Webfuse server time of the log entry is the time in the lists, and the browser time gives the order and the pace of the replay (`architecture/BACKEND.md`, Events from the audit log).
+- **The backend cannot check who wrote an entry.** It stores an entry only for a session it learned about from a signed webhook, until 24 hours after its start. A participant can still forge events for each such session, not only for their own.
+- **The extension sends every page visit, not only sensitive ones.** The backend marks a visit as sensitive, so the mark is a filter. The cost: the origin and path pattern of every page go to the Webfuse audit log and the backend (`architecture/ARCHITECTURE.md`, Events).
+- **Only origin and path are stored.** The log is append-only, so a stored token could never be deleted. The query string and the fragment do not leave the page, and an id-like path segment becomes `:id`. Known limit: a token of letters only in the path stays (`architecture/ARCHITECTURE.md`, Security).
+- **Navigation in single-page apps.** `history.pushState` fires no event of its own. The content script uses the Navigation API where the browser has it, and checks the URL every 500 ms where not. It sends a `navigation` only when the URL without its fragment changed (`architecture/EXTENSION.md`, Navigation).
 - **Webhook signature encoding.** The Webfuse docs do not state if the signature is hex or base64, or if it covers the gzipped body. Every real delivery up to 2026-12-04 matched hex HMAC-SHA256 over the gunzipped body, so the backend accepts only that (`architecture/BACKEND.md`, Signature check).
-- **Forms sent by script are not captured.** A form that a script sends without a `submit` event is not seen as `form_submitted`.
+- **"Form submitted" means that the browser fired a `submit` event.** A submit that the page cancels still counts. A form that is sent without that event, or a form in a shadow root or an iframe, is not seen (`architecture/EXTENSION.md`, Capture).
 
 ## Documentation
 
