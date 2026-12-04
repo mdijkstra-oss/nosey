@@ -12,26 +12,6 @@
 	handle /healthz {
 		respond 200
 	}
-	# The backend holds the dashboard credentials, so Caddy asks it before it serves anything.
-	@gated not path /healthz
-	forward_auth @gated {$BACKEND_PUBLIC_URL} {
-		uri /v1/auth
-		header_up Host {upstream_hostport}
-	}
-	@read_api {
-		path /v1/*
-		method GET HEAD
-	}
-	# Ingest goes to the backend directly, not through the dashboard origin.
-	handle @read_api {
-		reverse_proxy {$BACKEND_PUBLIC_URL} {
-			header_up Host {upstream_hostport}
-		}
-	}
-	handle /v1/* {
-		header Allow "GET, HEAD"
-		respond 405
-	}
 	handle {
 		root * /srv
 		try_files {path} /index.html

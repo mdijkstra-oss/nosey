@@ -65,7 +65,6 @@ jobs:
       SCW_REGISTRY_ENDPOINT: ${{ vars.SCW_REGISTRY_ENDPOINT }}
       IMAGE_TAG: ${{ github.sha }}
       SCW_WEB_CONTAINER_ID: ${{ vars.SCW_WEB_CONTAINER_ID }}
-      BACKEND_PUBLIC_URL: ${{ vars.BACKEND_PUBLIC_URL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
