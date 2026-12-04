@@ -1,5 +1,5 @@
 # The one source of the backend import rules (AGENTS.md, Backend structure).
-# - A slice imports only the shared packages wiretime and, in tests, pgtest.
+# - A slice imports only the shared packages event and wiretime and, in tests, pgtest.
 # - Slices do not import each other.
 # - Shared packages import no slice.
 # - Only cmd and migrations import postgres (start-up connections).
@@ -21,6 +21,7 @@ components:
   events:        { in: internal/events/** }
   dashboard:     { in: internal/dashboard/** }
   health:        { in: internal/health }
+  event:         { in: internal/event }
   wiretime:      { in: internal/wiretime }
   migrations:    { in: internal/migrations }
   postgres:      { in: internal/postgres }
@@ -31,15 +32,17 @@ components:
 # A component lists itself so its external test package (package x_test) may import it.
 deps:
   cmd:
-    mayDependOn: [webhook, events, dashboard, health, migrations, postgres, pgtest]
+    mayDependOn: [webhook, events, dashboard, health, event, migrations, postgres, pgtest]
   webhook:
     mayDependOn: [webhook, pgtest]
   events:
-    mayDependOn: [events, wiretime, pgtest]
+    mayDependOn: [events, event, wiretime, pgtest]
   dashboard:
-    mayDependOn: [dashboard, wiretime, pgtest]
+    mayDependOn: [dashboard, event, wiretime, pgtest]
   health:
     mayDependOn: [health]
+  event:
+    mayDependOn: [event, wiretime]
   wiretime:
     mayDependOn: [wiretime]
   migrations:

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2/sse"
+
+	"github.com/mdijkstra-oss/nosey/backend/internal/event"
 )
 
 // Live updates (BACKEND.md): each stream polls the database. It needs no
@@ -63,9 +65,13 @@ func (h *Handler) sessionCursor(ctx context.Context) (*cursor, error) {
 // change, each one once.
 func (h *Handler) sendChanges(ctx context.Context, send sse.Sender, f EventFilter, events, sessions *cursor) error {
 	err := sendNew(events, h.cfg.Page,
-		func(after int64, limit int) ([]Event, error) { return h.store.EventsAfter(ctx, f, after, limit) },
-		func(e Event) (string, int64) { return e.ID, e.Seq },
-		func(e Event) error { return send(sse.Message{IDString: strconv.FormatInt(e.Seq, 10), Data: e}) })
+		func(after int64, limit int) ([]event.AuditEvent, error) {
+			return h.store.EventsAfter(ctx, f, after, limit)
+		},
+		func(e event.AuditEvent) (string, int64) { return e.ID, e.Seq },
+		func(e event.AuditEvent) error {
+			return send(sse.Message{IDString: strconv.FormatInt(e.Seq, 10), Data: e})
+		})
 	if err != nil {
 		return err
 	}

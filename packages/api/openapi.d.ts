@@ -125,7 +125,7 @@ export interface components {
         "dashboard.EventsPage": {
             /** Format: int64 */
             head_cursor: number;
-            items: (components["schemas"]["dashboard.NavigationEvent"] | components["schemas"]["dashboard.FormSubmittedEvent"])[];
+            items: (components["schemas"]["event.AuditNavigationEvent"] | components["schemas"]["event.AuditFormSubmittedEvent"])[];
             /** Format: int64 */
             next_cursor: number | null;
         };
@@ -146,17 +146,23 @@ export interface components {
             path_pattern: components["schemas"]["dashboard.FacetValueString"][];
             session_id: components["schemas"]["dashboard.FacetValueString"][];
         };
-        "dashboard.Form": {
-            action?: string;
-            /** Format: int64 */
-            field_count: number | null;
-            id?: string;
+        "dashboard.Session": {
+            /** Format: date-time */
+            ended_at: string | null;
+            session_id: string;
+            space_id: string;
+            /** Format: date-time */
+            started_at: string;
             /** @enum {string} */
-            method: "get" | "post" | "dialog";
-            name?: string;
+            status: "live" | "ended";
         };
-        "dashboard.FormSubmittedEvent": {
-            form: components["schemas"]["dashboard.Form"];
+        "dashboard.SessionsPage": {
+            items: components["schemas"]["dashboard.Session"][];
+            /** Format: int64 */
+            next_cursor: number | null;
+        };
+        "event.AuditFormSubmittedEvent": {
+            form: components["schemas"]["event.Form"];
             host: string;
             id: string;
             is_sensitive: boolean;
@@ -174,7 +180,7 @@ export interface components {
             session_id: string;
             url: string;
         };
-        "dashboard.NavigationEvent": {
+        "event.AuditNavigationEvent": {
             host: string;
             id: string;
             is_sensitive: boolean;
@@ -192,23 +198,8 @@ export interface components {
             session_id: string;
             url: string;
         };
-        "dashboard.Session": {
-            /** Format: date-time */
-            ended_at: string | null;
-            session_id: string;
-            space_id: string;
-            /** Format: date-time */
-            started_at: string;
-            /** @enum {string} */
-            status: "live" | "ended";
-        };
-        "dashboard.SessionsPage": {
-            items: components["schemas"]["dashboard.Session"][];
-            /** Format: int64 */
-            next_cursor: number | null;
-        };
-        "events.Event": components["schemas"]["events.NavigationEvent"] | components["schemas"]["events.FormSubmittedEvent"];
-        "events.Form": {
+        "event.Event": components["schemas"]["event.NavigationEvent"] | components["schemas"]["event.FormSubmittedEvent"];
+        "event.Form": {
             action?: string;
             /** Format: int64 */
             field_count: number;
@@ -217,10 +208,10 @@ export interface components {
             method: "get" | "post" | "dialog";
             name?: string;
         };
-        "events.FormSubmittedEvent": {
+        "event.FormSubmittedEvent": {
             /** Format: date-time */
             at: string;
-            form: components["schemas"]["events.Form"];
+            form: components["schemas"]["event.Form"];
             /** Format: uuid */
             id: string;
             /**
@@ -230,7 +221,7 @@ export interface components {
             kind: "form_submitted";
             url: string;
         };
-        "events.NavigationEvent": {
+        "event.NavigationEvent": {
             /** Format: date-time */
             at: string;
             /** Format: uuid */
@@ -419,7 +410,7 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": ({
-                        data: components["schemas"]["dashboard.NavigationEvent"] | components["schemas"]["dashboard.FormSubmittedEvent"];
+                        data: components["schemas"]["event.AuditNavigationEvent"] | components["schemas"]["event.AuditFormSubmittedEvent"];
                         /**
                          * @description The event name.
                          * @constant
@@ -529,7 +520,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["events.Event"];
+                "application/json": components["schemas"]["event.Event"];
             };
         };
         responses: {

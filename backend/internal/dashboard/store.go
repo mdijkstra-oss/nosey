@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/mdijkstra-oss/nosey/backend/internal/event"
 	"github.com/mdijkstra-oss/nosey/backend/internal/wiretime"
 )
 
@@ -21,7 +22,7 @@ type Store interface {
 	Events(ctx context.Context, q EventQuery) (EventsPage, error)
 	Facets(ctx context.Context, f EventFilter) (Facets, error)
 	// EventsAfter returns the rows with seq greater than after, in seq order.
-	EventsAfter(ctx context.Context, f EventFilter, after int64, limit int) ([]Event, error)
+	EventsAfter(ctx context.Context, f EventFilter, after int64, limit int) ([]event.AuditEvent, error)
 	// SessionChangesAfter returns the sessions with change_seq greater than after, in change_seq order.
 	SessionChangesAfter(ctx context.Context, after int64, limit int) ([]Session, error)
 	// LatestSessionChanges returns the limit sessions that changed last.
@@ -100,7 +101,7 @@ func (s *pgStore) Events(ctx context.Context, q EventQuery) (EventsPage, error) 
 		return EventsPage{}, err
 	}
 	page := EventsPage{HeadCursor: head}
-	page.Items, page.NextCursor = trimPage(items, q.Limit, func(e Event) int64 { return e.Seq })
+	page.Items, page.NextCursor = trimPage(items, q.Limit, func(e event.AuditEvent) int64 { return e.Seq })
 	return page, nil
 }
 
@@ -115,36 +116,36 @@ func trimPage[T any](items []T, limit int, seqOf func(T) int64) ([]T, *int64) {
 	return items, &next
 }
 
-func (s *pgStore) EventsAfter(ctx context.Context, f EventFilter, after int64, limit int) ([]Event, error) {
+func (s *pgStore) EventsAfter(ctx context.Context, f EventFilter, after int64, limit int) ([]event.AuditEvent, error) {
 	return s.queryEvents(ctx, psql.Select(eventColumns).From("audit_events").
 		Where(f.where(FacetNone)).Where(sq.Gt{"seq": after}).
 		OrderBy("seq ASC").Limit(uint64(limit)))
 }
 
-func scanEvent(row pgx.CollectableRow) (Event, error) {
+func scanEvent(row pgx.CollectableRow) (event.AuditEvent, error) {
 	var (
-		e                  Event
+		e                  event.AuditEvent
 		kind               string
 		occurred, received time.Time
 		form               []byte
 	)
 	if err := row.Scan(&e.ID, &e.SessionID, &kind, &occurred, &received, &e.URL,
 		&e.Host, &e.Path, &e.PathPattern, &e.IsSensitive, &form, &e.Seq); err != nil {
-		return Event{}, err
+		return event.AuditEvent{}, err
 	}
 	e.OccurredAt = wiretime.New(occurred)
 	e.ReceivedAt = wiretime.New(received)
-	switch Kind(kind) {
-	case KindNavigation:
-		e.Detail = Navigation{}
-	case KindFormSubmitted:
-		var d FormSubmitted
+	switch event.Kind(kind) {
+	case event.KindNavigation:
+		e.Detail = event.Navigation{}
+	case event.KindFormSubmitted:
+		var d event.FormSubmitted
 		if err := json.Unmarshal(form, &d.Form); err != nil {
-			return Event{}, fmt.Errorf("form of event %s: %w", e.ID, err)
+			return event.AuditEvent{}, fmt.Errorf("form of event %s: %w", e.ID, err)
 		}
 		e.Detail = d
 	default:
-		return Event{}, fmt.Errorf("event %s has kind %q", e.ID, kind)
+		return event.AuditEvent{}, fmt.Errorf("event %s has kind %q", e.ID, kind)
 	}
 	return e, nil
 }
@@ -220,7 +221,7 @@ func (s *pgStore) querySessions(ctx context.Context, sel sq.SelectBuilder) ([]Se
 	return pgx.CollectRows(rows, scanSession)
 }
 
-func (s *pgStore) queryEvents(ctx context.Context, sel sq.SelectBuilder) ([]Event, error) {
+func (s *pgStore) queryEvents(ctx context.Context, sel sq.SelectBuilder) ([]event.AuditEvent, error) {
 	sql, args, err := sel.ToSql()
 	if err != nil {
 		return nil, err

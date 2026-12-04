@@ -3,20 +3,19 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"maps"
 	"os"
 	"regexp"
 	"slices"
 	"testing"
 
+	"github.com/mdijkstra-oss/nosey/backend/internal/event"
 	"github.com/mdijkstra-oss/nosey/backend/internal/pgtest"
 )
 
-// The kind values live in the SQL CHECK, in each event union and in each kind
-// filter. The spec holds all of them, so one comparison covers them all.
+// SQL cannot share a Go type, so the CHECK repeats event.Kinds. The kind
+// filters repeat them in a struct tag, which the spec shows.
 func TestEveryKindEnumMatchesTheDatabaseCheck(t *testing.T) {
-	// 📦 Given the migrated database and the committed OpenAPI document
+	// 📦 Given the migrated database, the committed OpenAPI document and the Go kinds
 	db := pgtest.Open(t)
 	var check string
 	err := db.Owner.QueryRow(context.Background(), `
@@ -29,67 +28,50 @@ func TestEveryKindEnumMatchesTheDatabaseCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var spec any
+	var spec struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct {
+				Name   string
+				Schema struct{ Items struct{ Enum []string } }
+			}
+		}
+	}
 	if err := json.Unmarshal(raw, &spec); err != nil {
 		t.Fatal(err)
 	}
+	var want []string
+	for _, k := range event.Kinds {
+		want = append(want, string(k))
+	}
+	slices.Sort(want)
 
-	// ⚡ When the kinds of the check, of every event union and of every kind filter are collected
+	// ⚡ When the kinds of the check and of every kind filter are collected
 	var sqlKinds []string
 	for _, m := range regexp.MustCompile(`'([^']+)'::text`).FindAllStringSubmatch(check, -1) {
 		sqlKinds = append(sqlKinds, m[1])
 	}
 	slices.Sort(sqlKinds)
-	enums := map[string][]string{}
-	collectKindEnums(spec, "", enums)
-
-	// ✅ Then each lists exactly the kinds of the check
-	if len(sqlKinds) == 0 || len(enums) == 0 {
-		t.Fatalf("check %q, %d enums", check, len(enums))
-	}
-	for where, kinds := range enums {
-		if !slices.Equal(kinds, sqlKinds) {
-			t.Errorf("%s = %v, the database allows %v", where, kinds, sqlKinds)
-		}
-	}
-}
-
-// collectKindEnums finds the mapping of each union on kind, and the enum of
-// each kind parameter.
-func collectKindEnums(node any, path string, out map[string][]string) {
-	switch n := node.(type) {
-	case map[string]any:
-		if d, ok := n["discriminator"].(map[string]any); ok && d["propertyName"] == "kind" {
-			mapping, _ := d["mapping"].(map[string]any)
-			kinds := slices.Sorted(maps.Keys(mapping))
-			out[path+"/discriminator"] = kinds
-		}
-		if schema, ok := n["schema"].(map[string]any); ok && n["name"] == "kind" {
-			if e := enumOf(schema); e != nil {
-				out[path] = e
+	filters := map[string][]string{}
+	for path, methods := range spec.Paths {
+		for _, op := range methods {
+			for _, p := range op.Parameters {
+				if p.Name == "kind" {
+					filters[path] = slices.Sorted(slices.Values(p.Schema.Items.Enum))
+				}
 			}
 		}
-		for key, v := range n {
-			collectKindEnums(v, path+"/"+key, out)
-		}
-	case []any:
-		for i, v := range n {
-			collectKindEnums(v, fmt.Sprintf("%s/%d", path, i), out)
-		}
 	}
-}
 
-func enumOf(schema map[string]any) []string {
-	if items, ok := schema["items"].(map[string]any); ok {
-		schema = items
+	// ✅ Then the check and each filter list exactly the Go kinds
+	if !slices.Equal(sqlKinds, want) {
+		t.Errorf("the database allows %v, Go has %v", sqlKinds, want)
 	}
-	values, _ := schema["enum"].([]any)
-	var out []string
-	for _, v := range values {
-		if s, ok := v.(string); ok {
-			out = append(out, s)
+	if len(filters) == 0 {
+		t.Error("no kind filter in the spec")
+	}
+	for path, kinds := range filters {
+		if !slices.Equal(kinds, want) {
+			t.Errorf("%s kind = %v, Go has %v", path, kinds, want)
 		}
 	}
-	slices.Sort(out)
-	return out
 }

@@ -12,17 +12,17 @@
             "items": {
               "discriminator": {
                 "mapping": {
-                  "form_submitted": "#/components/schemas/dashboard.FormSubmittedEvent",
-                  "navigation": "#/components/schemas/dashboard.NavigationEvent"
+                  "form_submitted": "#/components/schemas/event.AuditFormSubmittedEvent",
+                  "navigation": "#/components/schemas/event.AuditNavigationEvent"
                 },
                 "propertyName": "kind"
               },
               "oneOf": [
                 {
-                  "$ref": "#/components/schemas/dashboard.NavigationEvent"
+                  "$ref": "#/components/schemas/event.AuditNavigationEvent"
                 },
                 {
-                  "$ref": "#/components/schemas/dashboard.FormSubmittedEvent"
+                  "$ref": "#/components/schemas/event.AuditFormSubmittedEvent"
                 }
               ]
             },
@@ -120,154 +120,6 @@
         ],
         "type": "object"
       },
-      "dashboard.Form": {
-        "additionalProperties": false,
-        "properties": {
-          "action": {
-            "type": "string"
-          },
-          "field_count": {
-            "format": "int64",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "method": {
-            "enum": [
-              "get",
-              "post",
-              "dialog"
-            ],
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "method",
-          "field_count"
-        ],
-        "type": "object"
-      },
-      "dashboard.FormSubmittedEvent": {
-        "additionalProperties": false,
-        "properties": {
-          "form": {
-            "$ref": "#/components/schemas/dashboard.Form"
-          },
-          "host": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "is_sensitive": {
-            "type": "boolean"
-          },
-          "kind": {
-            "enum": [
-              "form_submitted"
-            ],
-            "type": "string"
-          },
-          "occurred_at": {
-            "format": "date-time",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
-            "type": "string"
-          },
-          "path": {
-            "type": "string"
-          },
-          "path_pattern": {
-            "type": "string"
-          },
-          "received_at": {
-            "format": "date-time",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "id",
-          "session_id",
-          "occurred_at",
-          "received_at",
-          "url",
-          "host",
-          "path",
-          "path_pattern",
-          "is_sensitive",
-          "form"
-        ],
-        "type": "object"
-      },
-      "dashboard.NavigationEvent": {
-        "additionalProperties": false,
-        "properties": {
-          "host": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "is_sensitive": {
-            "type": "boolean"
-          },
-          "kind": {
-            "enum": [
-              "navigation"
-            ],
-            "type": "string"
-          },
-          "occurred_at": {
-            "format": "date-time",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
-            "type": "string"
-          },
-          "path": {
-            "type": "string"
-          },
-          "path_pattern": {
-            "type": "string"
-          },
-          "received_at": {
-            "format": "date-time",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "id",
-          "session_id",
-          "occurred_at",
-          "received_at",
-          "url",
-          "host",
-          "path",
-          "path_pattern",
-          "is_sensitive"
-        ],
-        "type": "object"
-      },
       "dashboard.Session": {
         "additionalProperties": false,
         "properties": {
@@ -330,24 +182,138 @@
         ],
         "type": "object"
       },
-      "events.Event": {
+      "event.AuditFormSubmittedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "form": {
+            "$ref": "#/components/schemas/event.Form"
+          },
+          "host": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_sensitive": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "form_submitted"
+            ],
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "path_pattern": {
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "session_id",
+          "occurred_at",
+          "received_at",
+          "url",
+          "host",
+          "path",
+          "path_pattern",
+          "is_sensitive",
+          "form"
+        ],
+        "type": "object"
+      },
+      "event.AuditNavigationEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_sensitive": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "navigation"
+            ],
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "path_pattern": {
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "session_id",
+          "occurred_at",
+          "received_at",
+          "url",
+          "host",
+          "path",
+          "path_pattern",
+          "is_sensitive"
+        ],
+        "type": "object"
+      },
+      "event.Event": {
         "discriminator": {
           "mapping": {
-            "form_submitted": "#/components/schemas/events.FormSubmittedEvent",
-            "navigation": "#/components/schemas/events.NavigationEvent"
+            "form_submitted": "#/components/schemas/event.FormSubmittedEvent",
+            "navigation": "#/components/schemas/event.NavigationEvent"
           },
           "propertyName": "kind"
         },
         "oneOf": [
           {
-            "$ref": "#/components/schemas/events.NavigationEvent"
+            "$ref": "#/components/schemas/event.NavigationEvent"
           },
           {
-            "$ref": "#/components/schemas/events.FormSubmittedEvent"
+            "$ref": "#/components/schemas/event.FormSubmittedEvent"
           }
         ]
       },
-      "events.Form": {
+      "event.Form": {
         "additionalProperties": false,
         "properties": {
           "action": {
@@ -383,7 +349,7 @@
         ],
         "type": "object"
       },
-      "events.FormSubmittedEvent": {
+      "event.FormSubmittedEvent": {
         "additionalProperties": false,
         "properties": {
           "at": {
@@ -392,7 +358,7 @@
             "type": "string"
           },
           "form": {
-            "$ref": "#/components/schemas/events.Form"
+            "$ref": "#/components/schemas/event.Form"
           },
           "id": {
             "format": "uuid",
@@ -418,7 +384,7 @@
         ],
         "type": "object"
       },
-      "events.NavigationEvent": {
+      "event.NavigationEvent": {
         "additionalProperties": false,
         "properties": {
           "at": {
@@ -918,17 +884,17 @@
                           "data": {
                             "discriminator": {
                               "mapping": {
-                                "form_submitted": "#/components/schemas/dashboard.FormSubmittedEvent",
-                                "navigation": "#/components/schemas/dashboard.NavigationEvent"
+                                "form_submitted": "#/components/schemas/event.AuditFormSubmittedEvent",
+                                "navigation": "#/components/schemas/event.AuditNavigationEvent"
                               },
                               "propertyName": "kind"
                             },
                             "oneOf": [
                               {
-                                "$ref": "#/components/schemas/dashboard.NavigationEvent"
+                                "$ref": "#/components/schemas/event.AuditNavigationEvent"
                               },
                               {
-                                "$ref": "#/components/schemas/dashboard.FormSubmittedEvent"
+                                "$ref": "#/components/schemas/event.AuditFormSubmittedEvent"
                               }
                             ]
                           },
@@ -1118,7 +1084,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/events.Event"
+                "$ref": "#/components/schemas/event.Event"
               }
             }
           },

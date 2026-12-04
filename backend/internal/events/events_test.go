@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mdijkstra-oss/nosey/backend/internal/event"
 	"github.com/mdijkstra-oss/nosey/backend/internal/events"
 )
 
@@ -62,7 +63,7 @@ func TestRecordRedactsTheFormAction(t *testing.T) {
 	if err != nil || len(store.inserted) != 1 {
 		t.Fatalf("err %v, stored %d", err, len(store.inserted))
 	}
-	if f, _ := store.inserted[0].Payload.Detail.(events.FormSubmitted); f.Form.Action == nil || *f.Form.Action != "https://shop.example.com/pay" {
+	if f, _ := store.inserted[0].Payload.Detail.(event.FormSubmitted); f.Form.Action == nil || *f.Form.Action != "https://shop.example.com/pay" {
 		t.Errorf("detail = %+v", store.inserted[0].Payload.Detail)
 	}
 }

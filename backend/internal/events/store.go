@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/mdijkstra-oss/nosey/backend/internal/event"
 )
 
 // Record is one row for audit_events, already redacted.
@@ -16,7 +18,7 @@ type Record struct {
 	OccurredAt time.Time
 	ReceivedAt time.Time
 	Location   Location
-	Payload    Event
+	Payload    event.Event
 }
 
 // Store is what the recorder needs from the database.
@@ -52,7 +54,7 @@ func (s *pgStore) Insert(ctx context.Context, rec Record) error {
 		return err
 	}
 	_, err = s.pool.Exec(ctx, insertEvent,
-		rec.SessionID, rec.Payload.ID, string(rec.Payload.Detail.kind()), rec.OccurredAt, rec.ReceivedAt,
+		rec.SessionID, rec.Payload.ID, string(rec.Payload.Detail.EventKind()), rec.OccurredAt, rec.ReceivedAt,
 		rec.Location.Host, rec.Location.Path, rec.Location.PathPattern, rec.Location.Sensitive,
 		string(payload),
 	)

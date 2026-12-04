@@ -1,6 +1,7 @@
 package events
 
 import (
+	"errors"
 	"net/url"
 	"path"
 	"regexp"
@@ -133,4 +134,20 @@ func origin(u *url.URL) string {
 		host = strings.TrimSuffix(host, ":443")
 	}
 	return u.Scheme + "://" + host
+}
+
+// checkURL accepts an absolute http or https URL, and a relative reference
+// (no scheme) when relative is set. Any other scheme, such as javascript:, fails.
+func checkURL(raw string, relative bool) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return errors.New("not a URL")
+	}
+	if relative && u.Scheme == "" {
+		return nil
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("not an absolute http or https URL")
+	}
+	return nil
 }

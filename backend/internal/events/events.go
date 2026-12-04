@@ -14,6 +14,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/mdijkstra-oss/nosey/backend/internal/event"
 )
 
 const (
@@ -96,17 +98,17 @@ var entryExtras = []string{"session_id", "space_id"}
 // wire contract.
 var entryRegistry, entrySchema = func() (huma.Registry, *huma.Schema) {
 	r := huma.NewMapRegistry("#/components/schemas/", huma.DefaultSchemaNamer)
-	return r, r.Schema(reflect.TypeFor[Event](), true, "")
+	return r, r.Schema(reflect.TypeFor[event.Event](), true, "")
 }()
 
-func decodeEntry(entry []byte) (string, Event, error) {
+func decodeEntry(entry []byte) (string, event.Event, error) {
 	var raw map[string]any
 	if err := json.Unmarshal(entry, &raw); err != nil {
-		return "", Event{}, &InvalidError{"entry", "not a JSON object"}
+		return "", event.Event{}, &InvalidError{"entry", "not a JSON object"}
 	}
 	sessionID, _ := raw["session_id"].(string)
 	if sessionID == "" || len(sessionID) > maxSessionIDLength {
-		return "", Event{}, &InvalidError{"session_id", "missing, or longer than 256 characters"}
+		return "", event.Event{}, &InvalidError{"session_id", "missing, or longer than 256 characters"}
 	}
 	for _, k := range entryExtras {
 		delete(raw, k)
@@ -116,31 +118,31 @@ func decodeEntry(entry []byte) (string, Event, error) {
 	if len(res.Errors) > 0 {
 		var d *huma.ErrorDetail
 		if errors.As(res.Errors[0], &d) {
-			return "", Event{}, &InvalidError{d.Location, d.Message}
+			return "", event.Event{}, &InvalidError{d.Location, d.Message}
 		}
-		return "", Event{}, &InvalidError{"entry", res.Errors[0].Error()}
+		return "", event.Event{}, &InvalidError{"entry", res.Errors[0].Error()}
 	}
-	var e Event
+	var e event.Event
 	b, err := json.Marshal(raw)
 	if err == nil {
 		err = json.NewDecoder(bytes.NewReader(b)).Decode(&e)
 	}
 	if err != nil {
-		return "", Event{}, &InvalidError{"entry", err.Error()}
+		return "", event.Event{}, &InvalidError{"entry", err.Error()}
 	}
 	if err := checkURL(e.URL, false); err != nil {
-		return "", Event{}, &InvalidError{"url", err.Error()}
+		return "", event.Event{}, &InvalidError{"url", err.Error()}
 	}
-	if f, ok := e.Detail.(FormSubmitted); ok && f.Form.Action != nil {
+	if f, ok := e.Detail.(event.FormSubmitted); ok && f.Form.Action != nil {
 		if err := checkURL(*f.Form.Action, true); err != nil {
-			return "", Event{}, &InvalidError{"form.action", err.Error()}
+			return "", event.Event{}, &InvalidError{"form.action", err.Error()}
 		}
 	}
 	return sessionID, e, nil
 }
 
 // redact runs before the insert: the audit log is append-only.
-func (r *Recorder) redact(sessionID string, occurred time.Time, e Event) (Record, error) {
+func (r *Recorder) redact(sessionID string, occurred time.Time, e event.Event) (Record, error) {
 	var err error
 	if e.URL, err = Redact(e.URL); err != nil {
 		return Record{}, &InvalidError{"url", err.Error()}
@@ -150,7 +152,7 @@ func (r *Recorder) redact(sessionID string, occurred time.Time, e Event) (Record
 	if err != nil {
 		return Record{}, &InvalidError{"url", err.Error()}
 	}
-	if f, ok := e.Detail.(FormSubmitted); ok && f.Form.Action != nil {
+	if f, ok := e.Detail.(event.FormSubmitted); ok && f.Form.Action != nil {
 		action, err := Redact(*f.Form.Action)
 		if err != nil {
 			return Record{}, &InvalidError{"form.action", err.Error()}

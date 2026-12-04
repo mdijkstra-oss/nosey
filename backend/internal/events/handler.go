@@ -4,10 +4,12 @@ import (
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/mdijkstra-oss/nosey/backend/internal/event"
 )
 
 // EventSchemaName is the name of the key event in the OpenAPI document.
-const EventSchemaName = "events.Event"
+const EventSchemaName = "event.Event"
 
 // Register puts the event schema in the OpenAPI document, so the extension
 // takes its KeyEvent type from the Go types (ARCHITECTURE.md, Wire contract).
@@ -16,7 +18,7 @@ const EventSchemaName = "events.Event"
 func (r *Recorder) Register(api huma.API) {
 	doc := api.OpenAPI()
 	reg := doc.Components.Schemas
-	reg.Map()[EventSchemaName] = reg.Schema(reflect.TypeFor[Event](), true, "")
+	reg.Map()[EventSchemaName] = reg.Schema(reflect.TypeFor[event.Event](), true, "")
 	if doc.Webhooks == nil {
 		doc.Webhooks = map[string]*huma.PathItem{}
 	}

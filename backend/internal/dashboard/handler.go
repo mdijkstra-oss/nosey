@@ -10,6 +10,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/sse"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/mdijkstra-oss/nosey/backend/internal/event"
 )
 
 // Config sets the dashboard handler. A zero Ping, Poll or Page means the default.
@@ -78,7 +80,7 @@ func (h *Handler) Register(api huma.API) {
 		Path:        "/v1/events/stream",
 		Middlewares: huma.Middlewares{prepareStream},
 	}, map[string]any{
-		"audit_event": Event{},
+		"audit_event": event.AuditEvent{},
 		"session":     Session{},
 	}, h.stream)
 }

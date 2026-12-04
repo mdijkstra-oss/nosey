@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
+	"github.com/mdijkstra-oss/nosey/backend/internal/event"
 	"github.com/mdijkstra-oss/nosey/backend/internal/wiretime"
 )
 
@@ -20,16 +21,16 @@ import (
 type fakeStore struct {
 	dashboard.Store
 	mu       sync.Mutex
-	events   []dashboard.Event
+	events   []event.AuditEvent
 	sessions []dashboard.Session
 	afters   []int64
 }
 
-func (f *fakeStore) EventsAfter(_ context.Context, filter dashboard.EventFilter, after int64, limit int) ([]dashboard.Event, error) {
+func (f *fakeStore) EventsAfter(_ context.Context, filter dashboard.EventFilter, after int64, limit int) ([]event.AuditEvent, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.afters = append(f.afters, after)
-	var out []dashboard.Event
+	var out []event.AuditEvent
 	for _, e := range f.events {
 		inFilter := len(filter.SessionIDs) == 0 || slices.Contains(filter.SessionIDs, e.SessionID)
 		if e.Seq > after && inFilter && len(out) < limit {
@@ -74,12 +75,12 @@ func (f *fakeStore) latest() []dashboard.Session {
 
 var at = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 
-func event(n int, session string, seq int64) dashboard.Event {
-	return dashboard.Event{Base: dashboard.Base{
+func auditEvent(n int, session string, seq int64) event.AuditEvent {
+	return event.AuditEvent{AuditBase: event.AuditBase{
 		ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", n), Seq: seq, SessionID: session,
 		OccurredAt: wiretime.New(at), ReceivedAt: wiretime.New(at),
 		URL: "https://shop.example.com/cart", Host: "shop.example.com", Path: "/cart", PathPattern: "/cart",
-	}, Detail: dashboard.Navigation{}}
+	}, Detail: event.Navigation{}}
 }
 
 func session(id string, changeSeq int64, ended bool) dashboard.Session {
@@ -102,14 +103,14 @@ func dataOf(messages []sseMessage) []string {
 func TestStreamSendsEachNewRowOnce(t *testing.T) {
 	// 📦 Given one row before the cursor, and a stream filtered on session s1
 	store := &fakeStore{}
-	store.addEvents(event(1, "s1", 10))
+	store.addEvents(auditEvent(1, "s1", 10))
 	srv := streamServer(store, dashboard.Config{})
 	t.Cleanup(srv.Close)
 	stream := openStream(t, srv, url.Values{"session_id": {"s1"}, "after": {"205"}}.Encode(), nil)
 	first := stream.next(1, time.Second)
 
 	// ⚡ When a row of another session and a row of s1 commit, and the stream polls a few times
-	store.addEvents(event(2, "s2", 211), event(3, "s1", 212))
+	store.addEvents(auditEvent(2, "s2", 211), auditEvent(3, "s1", 212))
 	live := stream.next(1, time.Second)
 	extra := stream.next(1, 200*time.Millisecond)
 
@@ -125,14 +126,14 @@ func TestStreamSendsEachNewRowOnce(t *testing.T) {
 func TestStreamSendsARowThatCommitsBelowTheNewestSeq(t *testing.T) {
 	// 📦 Given a stream that sent seq 10 and 12, while seq 11 was not committed yet
 	store := &fakeStore{}
-	store.addEvents(event(1, "s1", 10), event(3, "s1", 12))
+	store.addEvents(auditEvent(1, "s1", 10), auditEvent(3, "s1", 12))
 	srv := streamServer(store, dashboard.Config{})
 	t.Cleanup(srv.Close)
 	stream := openStream(t, srv, url.Values{"after": {"0"}}.Encode(), nil)
 	sent := stream.next(2, time.Second)
 
 	// ⚡ When seq 11 commits
-	store.addEvents(event(2, "s1", 11))
+	store.addEvents(auditEvent(2, "s1", 11))
 	late := stream.next(1, time.Second)
 	extra := stream.next(1, 200*time.Millisecond)
 
@@ -184,7 +185,7 @@ func TestStreamReadsInPagesUntilCaughtUp(t *testing.T) {
 	// 📦 Given five rows, a page size of two and a stream from the start
 	store := &fakeStore{}
 	for i := range 5 {
-		store.addEvents(event(i, "s1", int64(i+1)))
+		store.addEvents(auditEvent(i, "s1", int64(i+1)))
 	}
 	srv := streamServer(store, dashboard.Config{Page: 2})
 	t.Cleanup(srv.Close)
@@ -265,11 +266,11 @@ func endsWithin(s *sseStream, timeout time.Duration) bool {
 	}
 }
 
-func (f *fakeStore) addEvents(events ...dashboard.Event) {
+func (f *fakeStore) addEvents(events ...event.AuditEvent) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.events = append(f.events, events...)
-	slices.SortFunc(f.events, func(a, b dashboard.Event) int { return int(a.Seq - b.Seq) })
+	slices.SortFunc(f.events, func(a, b event.AuditEvent) int { return int(a.Seq - b.Seq) })
 }
 
 func (f *fakeStore) addSessions(sessions ...dashboard.Session) {

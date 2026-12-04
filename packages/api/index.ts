@@ -13,8 +13,8 @@ export type EventsPage = Schemas['dashboard.EventsPage']
 export type Facets = Schemas['dashboard.Facets']
 export type Problem = Schemas['v2.ErrorModel']
 
-export type KeyEvent = Schemas['events.Event']
-export type KeyEventForm = Schemas['events.Form']
+export type KeyEvent = Schemas['event.Event']
+export type KeyEventForm = Schemas['event.Form']
 
 type StreamMessage = operations['stream-events']['responses'][200]['content']['text/event-stream'][number]
 /** The data of a GET /v1/events/stream message, by SSE event name. */
