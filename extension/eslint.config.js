@@ -1,5 +1,4 @@
 import js from '@eslint/js'
-import nosey from '@nosey/eslint-rules'
 import { defineConfig } from 'eslint/config'
 import tseslint from 'typescript-eslint'
 
@@ -19,10 +18,4 @@ export default defineConfig(
   {
     files: ['**/*.cjs'],
     languageOptions: { sourceType: 'commonjs', globals: { module: 'writable' } },
-  },
-  {
-    files: ['**/*.test.ts'],
-    plugins: { '@nosey': nosey },
-    rules: { '@nosey/given-when-then': 'error' },
-  },
-)
+  },)

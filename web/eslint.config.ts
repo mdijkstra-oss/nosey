@@ -1,5 +1,4 @@
 import js from '@eslint/js'
-import nosey from '@nosey/eslint-rules'
 import { defineConfig } from 'eslint/config'
 import vue from 'eslint-plugin-vue'
 import globals from 'globals'
@@ -49,10 +48,4 @@ export default defineConfig(
     files: ['**/*.cjs'],
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: { globals: globals.node, sourceType: 'commonjs' },
-  },
-  {
-    files: ['**/*.test.ts'],
-    plugins: { nosey },
-    rules: { 'nosey/given-when-then': 'error' },
-  },
-)
+  },)

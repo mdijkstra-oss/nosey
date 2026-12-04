@@ -36,7 +36,6 @@ One monorepo:
 /gateway              Caddy gateway
 /scripts              deploy-container.sh (backend, gateway), deploy-web.sh
 /packages/api         TypeScript types generated from backend/openapi.json
-/packages/eslint-rules custom ESLint rule given-when-then
 /infra                OpenTofu
 ```
 
@@ -181,15 +180,10 @@ Every test body has three sections, marked with comments, in this order:
 
 - Each marker has a description on the same line and at least one statement under it.
 - No code comes before `📦 Given`.
-
-| | Go | TypeScript (Vitest) |
-|---|---|---|
-| Assertion | `t.Error*`, `t.Fatal*`, or `if … { t.Fatal…(…) }` | `expect(…)` statement |
-| Errors and rejections | The When section stores the returned `err`. The Then section checks it. | `expect(…).toThrow()` or `await expect(…).rejects` under Then |
-| Table-driven tests | The markers go in the `t.Run` closure. The check applies to the innermost function that has markers. | The markers go in the `it` / `test` callback. |
-| Check | custom `go/analysis` analyzer (`go/ast` and the comment map) | custom ESLint rule |
-
-Each check has its own tests.
+- In table-driven tests, the markers go in the `t.Run` closure or the `it` callback.
+- Then holds the checks of the behaviour. A setup or I/O error stops the test at once with `t.Fatal`, in any section.
+- To narrow a type in Then, use Vitest `assert(…)`, not a conditional inside `expect(…)`.
+- No check enforces this convention. Reviewers do.
 
 ## Wire contract between Go and TypeScript
 

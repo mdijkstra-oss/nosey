@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { assert, describe, expect, it } from 'vitest'
 import { makeEvent, makePage, makeSession } from '../../testing/builders'
 import type { ReadyReplay, ReplayModel } from './model'
 import { init, update } from './update'
@@ -11,12 +11,12 @@ function ready(): ReadyReplay {
   const [loading] = update(init()[0], { type: 'Started', session })
   const page = makePage([makeEvent(at(1000)), makeEvent(at(4000)), makeEvent(at(9000))])
   const [model] = update(loading, { type: 'PageLoaded', generation: 1, page })
-  if (model.phase !== 'ready') throw new Error('replay did not load')
+  assert(model.phase === 'ready', 'replay did not load')
   return model
 }
 
 function playerOf(model: ReplayModel) {
-  if (model.phase !== 'ready') throw new Error(`expected ready, got ${model.phase}`)
+  assert(model.phase === 'ready', `expected ready, got ${model.phase}`)
   return model.player
 }
 
@@ -50,8 +50,8 @@ describe('replay loading', () => {
     // ✅ Then it asked for the next page once and then became ready with both events
     expect(firstEffects).toEqual([{ type: 'FetchPage', generation: 1, sessionId: 's1', cursor: 17 }])
     expect(secondEffects).toEqual([])
-    expect(afterSecond.phase).toBe('ready')
-    expect(afterSecond.phase === 'ready' ? afterSecond.items.length : 0).toBe(2)
+    assert(afterSecond.phase === 'ready')
+    expect(afterSecond.items).toHaveLength(2)
   })
 
   it('becomes ready paused at the start of the track', () => {
@@ -75,7 +75,8 @@ describe('replay loading', () => {
     const [model] = update(loading, { type: 'PageLoaded', generation: 1, page })
 
     // ✅ Then the player gets ascending times
-    expect(model.phase === 'ready' ? model.times : []).toEqual([T0 + 1000, T0 + 4000, T0 + 6000])
+    assert(model.phase === 'ready')
+    expect(model.times).toEqual([T0 + 1000, T0 + 4000, T0 + 6000])
   })
 
   it('ignores a page that arrives after the user left the replay', () => {

@@ -20,10 +20,6 @@ backend/
     migrations/        embedded goose migrations (00001_init.sql to 00004_session_change_seq.sql), grants.sql, Run
     postgres/          Connect: a pool, after a wait with backoff until the database answers
     pgtest/            test helper: a migrated test database per role, or a skip
-  analyzers/
-    cmd/noseyvet/      vet tool that runs givenwhenthen and nooffset (make vet)
-    givenwhenthen/     go/analysis analyzer
-    nooffset/          go/analysis analyzer
   scripts/             fake-session.sh
   Dockerfile
   .go-arch-lint.yml
@@ -414,7 +410,7 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 
 ### Query rules
 
-- Pagination is keyset, never `OFFSET`. The `nooffset` analyzer reports `OFFSET` in SQL strings and squirrel `Offset` calls. An offset query reads and discards every skipped row, so it gets slower with depth. A keyset query starts at the index position, so each page costs the same. New rows do not shift the pages.
+- Pagination is keyset on `seq`, never `OFFSET`. An offset query reads and discards every skipped row, so it gets slower with depth. A keyset query starts at the index position, so each page costs the same. New rows do not shift the pages.
 - Facet filters and `from`/`to` use no index of their own. A query reads through `audit_events_by_seq` (`audit_events_by_session_and_seq` with a `session_id` filter) and skips rows that do not match. A new index is added only when `EXPLAIN` shows a slow query.
 - `seq` is unique, so it needs no tie-break.
 - A late event (older `occurred_at`, inserted later) gets a new `seq`. It appears at its insert position, not at its `occurred_at`.

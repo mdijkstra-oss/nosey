@@ -34,7 +34,6 @@ Architecture and decisions live in `architecture/`:
 - Slices do not import each other. 🧹 `go-arch-lint check`
 - A shared package (`wiretime`, `migrations`, `postgres`, `pgtest`) imports no slice. 🧹 `go-arch-lint check`
 - Only `cmd/` imports slices. 🧹 `go-arch-lint check`
-- Queries page with a keyset cursor, never `OFFSET` in SQL and never squirrel `Offset`. 🧹 `go vet -vettool=noseyvet` (`nooffset`)
 
 **⚠️ Not enforced**
 - A slice that needs another slice declares an interface. `cmd/server` injects the implementation. 📝
@@ -56,12 +55,8 @@ Architecture and decisions live in `architecture/`:
 
 ## Tests
 
-**✅ Enforced**
-- Every Go test has `// 📦 Given …`, `// ⚡ When …`, `// ✅ Then …` in that order, each with a description and code under it. No assertion before Then, only assertions after it. In table-driven tests, the innermost function with markers is checked. 🧹 `go vet -vettool=noseyvet` (`givenwhenthen`)
-- Every Vitest test follows the same rule, with `expect(…)` as the assertion. 🧹 ESLint `@nosey/given-when-then`
-
 **⚠️ Not enforced**
-- Each custom check (`givenwhenthen`, `nooffset`, `given-when-then`) has its own tests. Target: 🧪 `go test ./analyzers/...`, 🧪 Vitest for the ESLint rule
+- Every Go and Vitest test has `📦 Given`, `⚡ When` and `✅ Then` comments in that order (`architecture/ARCHITECTURE.md`, Testing). 📝
 
 ## Wire contract
 

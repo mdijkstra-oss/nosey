@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math/rand/v2"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -98,29 +99,21 @@ func TestEventsKeysetPagination(t *testing.T) {
 			store := dashboard.NewPgStore(db.App)
 
 			// ⚡ When the pages of two are followed to the end, and the same rows are read as one page
-			got, pages, pageErr := allPages(ctx, store, dashboard.EventQuery{
-				EventFilter: dashboard.EventFilter{SessionIDs: []string{session}}, Order: order, Limit: 2,
-			})
-			everything, oneErr := store.Events(ctx, dashboard.EventQuery{EventFilter: dashboard.EventFilter{SessionIDs: []string{session}}, Order: order, Limit: 10})
-			var want []string
-			for _, e := range everything.Items {
-				want = append(want, e.ID)
+			filter := dashboard.EventFilter{SessionIDs: []string{session}}
+			got, pages, err := allPages(ctx, store, dashboard.EventQuery{EventFilter: filter, Order: order, Limit: 2})
+			if err != nil {
+				t.Fatalf("pages: %v", err)
 			}
-			ascending := true
-			for i := 1; i < len(everything.Items); i++ {
-				if everything.Items[i].Seq < everything.Items[i-1].Seq {
-					ascending = false
-				}
+			want, _, err := allPages(ctx, store, dashboard.EventQuery{EventFilter: filter, Order: order, Limit: 10})
+			if err != nil {
+				t.Fatalf("one page: %v", err)
 			}
 
 			// ✅ Then three pages hold every row once, in the same order as one big page
-			if pageErr != nil || oneErr != nil {
-				t.Fatalf("pages: %v, one page: %v", pageErr, oneErr)
-			}
 			if pages != 3 || len(got) != 5 || !sameOrder(got, want) {
 				t.Errorf("pages %d, got %v, want %v", pages, got, want)
 			}
-			if ascending != (order == dashboard.OrderAsc) {
+			if ascending := slices.IsSorted(seqsOf(t, db, got)); ascending != (order == dashboard.OrderAsc) {
 				t.Errorf("order %s, ascending %v", order, ascending)
 			}
 		})
@@ -142,14 +135,17 @@ func TestEventsPageHeadCursor(t *testing.T) {
 	page, err := store.Events(ctx, dashboard.EventQuery{
 		EventFilter: dashboard.EventFilter{SessionIDs: []string{session}}, Order: dashboard.OrderDesc, Limit: 100,
 	})
-	emptyPage, emptyErr := store.Events(ctx, dashboard.EventQuery{
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	emptyPage, err := store.Events(ctx, dashboard.EventQuery{
 		EventFilter: dashboard.EventFilter{SessionIDs: []string{empty}}, Order: dashboard.OrderDesc, Limit: 100,
 	})
+	if err != nil {
+		t.Fatalf("empty page: %v", err)
+	}
 
 	// ✅ Then both head cursors are at or past the newest row, there is no next page, and the empty page holds an empty list
-	if err != nil || emptyErr != nil {
-		t.Fatalf("errors %v, %v", err, emptyErr)
-	}
 	if emptyPage.Items == nil || len(emptyPage.Items) != 0 {
 		t.Errorf("empty page items = %#v", emptyPage.Items)
 	}
@@ -325,16 +321,18 @@ func TestStreamResumeSendsARowThatCommittedOutOfSeqOrder(t *testing.T) {
 
 	// ⚡ When a later row commits, the client takes its cursor, the first row commits, and the client resumes
 	fast := seedEvents(t, db, session, base, fiveEvents[:1])
-	page, pageErr := store.Events(ctx, dashboard.EventQuery{EventFilter: dashboard.EventFilter{SessionIDs: []string{session}}, Order: dashboard.OrderDesc, Limit: 10})
-	commitErr := slow.Commit(ctx)
+	page, err := store.Events(ctx, dashboard.EventQuery{EventFilter: dashboard.EventFilter{SessionIDs: []string{session}}, Order: dashboard.OrderDesc, Limit: 10})
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	if err := slow.Commit(ctx); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
 	after := strconv.FormatInt(page.HeadCursor, 10)
 	stream := openStream(t, srv, url.Values{"session_id": {session}, "after": {after}}.Encode(), nil)
 	got := stream.next(2, 5*time.Second)
 
 	// ✅ Then the client saw only the later row, and the resumed stream still sends the row that committed late
-	if pageErr != nil || commitErr != nil {
-		t.Fatalf("page: %v, commit: %v", pageErr, commitErr)
-	}
 	if len(page.Items) != 1 || page.Items[0].ID != fast[0] {
 		t.Fatalf("page = %+v", page.Items)
 	}
@@ -350,6 +348,15 @@ func seqOf(t *testing.T, db *pgtest.DB, id string) int64 {
 		t.Fatalf("seq of %s: %v", id, err)
 	}
 	return seq
+}
+
+func seqsOf(t *testing.T, db *pgtest.DB, ids []string) []int64 {
+	t.Helper()
+	seqs := make([]int64, len(ids))
+	for i, id := range ids {
+		seqs[i] = seqOf(t, db, id)
+	}
+	return seqs
 }
 
 func headCursor(t *testing.T, store dashboard.Store, f dashboard.EventFilter) string {

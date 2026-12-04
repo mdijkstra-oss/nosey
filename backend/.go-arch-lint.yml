@@ -11,10 +11,6 @@ workdir: .
 allow:
   depOnAnyVendor: true
 
-# Analyzer fixtures are not part of the module build.
-excludeFiles:
-  - "^.*/testdata/.*$"
-
 components:
   cmd:           { in: cmd/** }
   webhook:       { in: internal/webhook/** }
@@ -25,8 +21,6 @@ components:
   migrations:    { in: internal/migrations }
   postgres:      { in: internal/postgres }
   pgtest:        { in: internal/pgtest }
-  analyzers:     { in: [analyzers/givenwhenthen, analyzers/nooffset] }
-  vettool:       { in: analyzers/cmd/** }
 
 # A component lists itself so its external test package (package x_test) may import it.
 deps:
@@ -48,7 +42,3 @@ deps:
     mayDependOn: [postgres]
   pgtest:
     mayDependOn: [migrations]
-  analyzers:
-    mayDependOn: [analyzers]
-  vettool:
-    mayDependOn: [analyzers]

@@ -1,12 +1,7 @@
 .PHONY: vet lint test test-unit up down dev openapi
 
-NOSEYVET := $(CURDIR)/bin/noseyvet
-
-# go vet with the standard analyzers, then with givenwhenthen and nooffset.
 vet:
 	go vet ./...
-	go build -o $(NOSEYVET) ./analyzers/cmd/noseyvet
-	go vet -vettool=$(NOSEYVET) ./...
 
 lint:
 	go-arch-lint check

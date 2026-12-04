@@ -6,7 +6,7 @@ tmp_dir = "tmp"
   cmd = "go build -o ./tmp/server ./cmd/server"
   entrypoint = ["./tmp/server"]
   include_ext = ["go", "sql"]
-  exclude_dir = ["tmp", "bin", "scripts", "analyzers"]
+  exclude_dir = ["tmp", "bin", "scripts"]
   exclude_regex = ["_test\\.go$"]
   # Gives the old process time for a graceful shutdown before the new one binds the port.
   send_interrupt = true

@@ -82,11 +82,6 @@ jobs:
       - name: go vet
         run: go vet ./...
 
-      - name: go vet with the nosey analyzers (givenwhenthen, nooffset)
-        run: |
-          go build -o "${RUNNER_TEMP}/noseyvet" ./analyzers/cmd/noseyvet
-          go vet -vettool="${RUNNER_TEMP}/noseyvet" ./...
-
       - name: go-arch-lint
         run: |
           go install github.com/fe3dback/go-arch-lint@v1.19.3

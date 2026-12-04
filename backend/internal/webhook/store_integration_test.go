@@ -15,12 +15,16 @@ type sessionRow struct {
 	Ended   *time.Time
 }
 
-func readSession(ctx context.Context, db *pgtest.DB, id string) (sessionRow, error) {
+func readSession(t *testing.T, db *pgtest.DB, id string) sessionRow {
+	t.Helper()
 	var r sessionRow
-	err := db.Owner.QueryRow(ctx,
+	err := db.Owner.QueryRow(context.Background(),
 		"SELECT space_id, started_at, ended_at FROM sessions WHERE session_id = $1", id,
 	).Scan(&r.SpaceID, &r.Started, &r.Ended)
-	return r, err
+	if err != nil {
+		t.Fatalf("read session %s: %v", id, err)
+	}
+	return r
 }
 
 func TestPgStoreAnyOrderAndRepeatsEndInTheSameState(t *testing.T) {
@@ -46,18 +50,14 @@ func TestPgStoreAnyOrderAndRepeatsEndInTheSameState(t *testing.T) {
 			}
 
 			// ⚡ When they are applied in this order
-			var applyErr error
 			for _, key := range order {
 				if _, err := store.Apply(ctx, deliveries[key]); err != nil {
-					applyErr = err
+					t.Fatalf("apply %s: %v", key, err)
 				}
 			}
-			row, readErr := readSession(ctx, db, id)
 
 			// ✅ Then the session has the start and the first end time
-			if applyErr != nil || readErr != nil {
-				t.Fatalf("apply: %v, read: %v", applyErr, readErr)
-			}
+			row := readSession(t, db, id)
 			if !row.Started.Equal(started) || row.Ended == nil || !row.Ended.Equal(ended) || row.SpaceID != "23" {
 				t.Errorf("row = %+v", row)
 			}
@@ -65,10 +65,14 @@ func TestPgStoreAnyOrderAndRepeatsEndInTheSameState(t *testing.T) {
 	}
 }
 
-func changeSeq(ctx context.Context, db *pgtest.DB, id string) (int64, error) {
+func changeSeq(t *testing.T, db *pgtest.DB, id string) int64 {
+	t.Helper()
 	var seq int64
-	err := db.Owner.QueryRow(ctx, "SELECT change_seq FROM sessions WHERE session_id = $1", id).Scan(&seq)
-	return seq, err
+	err := db.Owner.QueryRow(context.Background(), "SELECT change_seq FROM sessions WHERE session_id = $1", id).Scan(&seq)
+	if err != nil {
+		t.Fatalf("change_seq of %s: %v", id, err)
+	}
+	return seq
 }
 
 func TestPgStoreEndDrawsANewChangeSeq(t *testing.T) {
@@ -78,18 +82,19 @@ func TestPgStoreEndDrawsANewChangeSeq(t *testing.T) {
 	store := webhook.NewPgStore(db.App)
 	id := pgtest.UniqueID("s-change-")
 	started := time.Now().UTC()
-	_, startErr := store.Apply(ctx, webhook.Delivery{SequenceID: id + "-1", SessionID: id, SpaceID: "23", StartedAt: started})
-	before, beforeErr := changeSeq(ctx, db, id)
+	if _, err := store.Apply(ctx, webhook.Delivery{SequenceID: id + "-1", SessionID: id, SpaceID: "23", StartedAt: started}); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	before := changeSeq(t, db, id)
 
 	// ⚡ When the session ends
-	_, endErr := store.Apply(ctx, webhook.Delivery{SequenceID: id + "-2", SessionID: id, SpaceID: "23", StartedAt: started, Ended: true, EndedAt: started.Add(time.Minute)})
-	after, afterErr := changeSeq(ctx, db, id)
+	_, err := store.Apply(ctx, webhook.Delivery{SequenceID: id + "-2", SessionID: id, SpaceID: "23", StartedAt: started, Ended: true, EndedAt: started.Add(time.Minute)})
 
 	// ✅ Then its change_seq is higher, so the dashboard streams send the end
-	if startErr != nil || beforeErr != nil || endErr != nil || afterErr != nil {
-		t.Fatalf("errors: %v, %v, %v, %v", startErr, beforeErr, endErr, afterErr)
+	if err != nil {
+		t.Fatalf("end: %v", err)
 	}
-	if after <= before {
+	if after := changeSeq(t, db, id); after <= before {
 		t.Errorf("change_seq %d after the end, %d before", after, before)
 	}
 }
@@ -101,14 +106,17 @@ func TestPgStoreDedupesBySequenceID(t *testing.T) {
 	store := webhook.NewPgStore(db.App)
 	id := pgtest.UniqueID("s-dedupe-")
 	d := webhook.Delivery{SequenceID: id, SessionID: id, SpaceID: "23", StartedAt: time.Now().UTC()}
-	first, firstErr := store.Apply(ctx, d)
+	first, err := store.Apply(ctx, d)
+	if err != nil {
+		t.Fatalf("first apply: %v", err)
+	}
 
 	// ⚡ When the same sequence id arrives again
-	second, secondErr := store.Apply(ctx, d)
+	second, err := store.Apply(ctx, d)
 
 	// ✅ Then the first is applied and the repeat is not
-	if firstErr != nil || secondErr != nil {
-		t.Fatalf("errors: %v, %v", firstErr, secondErr)
+	if err != nil {
+		t.Fatalf("second apply: %v", err)
 	}
 	if !first || second {
 		t.Errorf("applied: first %v, second %v", first, second)
@@ -118,7 +126,6 @@ func TestPgStoreDedupesBySequenceID(t *testing.T) {
 func TestHandlerEndedWithNullEndTimeStoresCreatedAt(t *testing.T) {
 	// 📦 Given the real store and an ended delivery whose end_time was null
 	db := pgtest.Open(t)
-	ctx := context.Background()
 	store := webhook.NewPgStore(db.App)
 	id := pgtest.UniqueID("s-null-end-")
 	createdAt := time.Date(2026, 12, 3, 13, 0, 0, 0, time.UTC)
@@ -128,13 +135,12 @@ func TestHandlerEndedWithNullEndTimeStoresCreatedAt(t *testing.T) {
 
 	// ⚡ When the signed delivery is posted
 	rec := post(h, body, hexSign(body))
-	row, err := readSession(ctx, db, id)
 
 	// ✅ Then the session exists and ended at created_at
-	if rec.Code != 200 || err != nil {
-		t.Fatalf("status %d, read %v", rec.Code, err)
+	if rec.Code != 200 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
-	if row.Ended == nil || !row.Ended.Equal(createdAt) {
+	if row := readSession(t, db, id); row.Ended == nil || !row.Ended.Equal(createdAt) {
 		t.Errorf("ended_at = %v, want %v", row.Ended, createdAt)
 	}
 }
