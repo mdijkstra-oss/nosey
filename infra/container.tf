@@ -1,20 +1,20 @@
 resource "scaleway_container_namespace" "main" {
   name        = local.name_prefix
-  description = "nosey gateway, backend and web dashboard."
+  description = "nosey gateway and backend."
   project_id  = scaleway_account_project.nosey.id
 }
 
 # PORT is not set in environment_variables: Scaleway reserves the name and
 # injects it from `port`.
 #
-# The gateway is the only public entry. Backend and web have no public
-# endpoint and no domain, so only the private network reaches them. A custom
-# domain works with the public endpoint off, so no domain may stay on them
-# (Scaleway docs, serverless-containers/network-and-security/use-private-networks).
+# The gateway is the only public entry. The backend has no public endpoint and
+# no domain, so only the private network reaches it. A custom domain works with
+# the public endpoint off, so no domain may stay on it (Scaleway docs,
+# serverless-containers/network-and-security/use-private-networks).
 #
 # The default timeout (300 s) also cuts SSE streams. The gateway sits in the
 # same request path as the backend, so its timeout must not be lower than the
-# backend's. All three keep the default.
+# backend's. Both keep the default.
 
 resource "scaleway_container" "backend" {
   count = local.backend_enabled ? 1 : 0
@@ -70,41 +70,6 @@ resource "scaleway_container" "backend" {
   ]
 }
 
-resource "scaleway_container" "web" {
-  count = local.web_enabled ? 1 : 0
-
-  name         = "${local.name_prefix}-web"
-  namespace_id = scaleway_container_namespace.main.id
-
-  image = local.web_image
-  port  = 8080
-
-  min_scale = 1
-  max_scale = 2
-
-  memory_limit_bytes = 128 * 1000 * 1000
-  cpu_limit          = 70
-
-  privacy                        = "public"
-  enable_default_public_endpoint = false
-  enable_private_endpoint        = true
-  private_network_id             = scaleway_vpc_private_network.main.id
-
-  liveness_probe {
-    http {
-      path = "/healthz"
-    }
-
-    failure_threshold = 3
-    interval          = "10s"
-    timeout           = "5s"
-  }
-
-  lifecycle {
-    ignore_changes = [image]
-  }
-}
-
 resource "scaleway_container" "gateway" {
   count = local.gateway_enabled ? 1 : 0
 
@@ -125,12 +90,15 @@ resource "scaleway_container" "gateway" {
   privacy                = "public"
   https_connections_only = true
 
-  # Only for the way out to the private endpoints. No private endpoint of its own.
+  # Only for the way out to the backend private endpoint. No private endpoint of
+  # its own. Traffic to the internet, such as the web bucket, still leaves
+  # through the public interface (Scaleway docs,
+  # serverless-containers/network-and-security/containers-private-networks).
   private_network_id = scaleway_vpc_private_network.main.id
 
   environment_variables = {
     BACKEND_PRIVATE_URL     = local.backend_private_url
-    WEB_PRIVATE_URL         = local.web_private_url
+    WEB_BUCKET_URL          = local.web_bucket_url
     GATEWAY_BASIC_AUTH_USER = local.basic_auth_user
   }
 

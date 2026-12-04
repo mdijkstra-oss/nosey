@@ -47,25 +47,25 @@ variable "backend_image_tag" {
   }
 }
 
-variable "web_image_tag" {
-  type        = string
-  default     = ""
-  description = "Tag of nosey-web in the registry that the web container starts with. Empty creates no container. After the first apply, CI owns the image."
-
-  validation {
-    condition     = var.web_image_tag == "" || can(regex(local.image_tag_pattern, var.web_image_tag))
-    error_message = "web_image_tag must be empty, a release tag such as v1.2.3, or a git SHA of 7 to 40 lower-case hex characters."
-  }
-}
-
 variable "gateway_image_tag" {
   type        = string
   default     = ""
-  description = "Tag of nosey-gateway in the registry that the gateway container starts with. The gateway also needs backend_image_tag and web_image_tag. Empty creates no gateway, no DNS record and no domain. After the first apply, CI owns the image."
+  description = "Tag of nosey-gateway in the registry that the gateway container starts with. The gateway also needs backend_image_tag. Empty creates no gateway, no DNS record and no domain. After the first apply, CI owns the image."
 
   validation {
     condition     = var.gateway_image_tag == "" || can(regex(local.image_tag_pattern, var.gateway_image_tag))
     error_message = "gateway_image_tag must be empty, a release tag such as v1.2.3, or a git SHA of 7 to 40 lower-case hex characters."
+  }
+}
+
+variable "operator_access_key" {
+  type        = string
+  default     = ""
+  description = "Access key of the local scw profile that runs tofu. The web bucket policy names its user. The Makefile sets it."
+
+  validation {
+    condition     = can(regex("^SCW[0-9A-Z]{17}$", var.operator_access_key))
+    error_message = "operator_access_key must be a Scaleway access key (SCW and 17 characters). Run tofu through the Makefile, which reads it from the scw profile."
   }
 }
 

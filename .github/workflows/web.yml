@@ -9,7 +9,7 @@ on:
       - "backend/openapi.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/web.yml"
-      - "scripts/deploy-container.sh"
+      - "scripts/deploy-web.sh"
       - ".github/actions/**"
   push:
     branches: [main]
@@ -19,7 +19,7 @@ on:
       - "backend/openapi.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/web.yml"
-      - "scripts/deploy-container.sh"
+      - "scripts/deploy-web.sh"
       - ".github/actions/**"
 
 permissions:
@@ -67,26 +67,31 @@ jobs:
       group: deploy-web
       cancel-in-progress: false
     env:
-      SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
-      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
-      SCW_DEFAULT_PROJECT_ID: ${{ vars.SCW_DEFAULT_PROJECT_ID }}
-      SCW_DEFAULT_ORGANIZATION_ID: ${{ vars.SCW_DEFAULT_ORGANIZATION_ID }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.SCW_ACCESS_KEY }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.SCW_SECRET_KEY }}
       SCW_DEFAULT_REGION: ${{ vars.SCW_DEFAULT_REGION }}
-      SCW_REGISTRY_ENDPOINT: ${{ vars.SCW_REGISTRY_ENDPOINT }}
-      IMAGE_TAG: ${{ github.sha }}
-      SCW_WEB_CONTAINER_ID: ${{ vars.SCW_WEB_CONTAINER_ID }}
+      WEB_BUCKET: ${{ vars.WEB_BUCKET }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: ./.github/actions/setup-pnpm
 
-      - uses: ./.github/actions/install-tool
-        with:
-          name: scw
-          url: https://github.com/scaleway/scaleway-cli/releases/download/v2.68.0/scaleway-cli_2.68.0_linux_amd64
-          sha256: ccae8d0b4701a8e32f0808b72372c5b8a27fd3a87e268b27bed1b3d02ab9cdf7
+      # The runner image has an AWS CLI too, but its version moves with the image.
+      - name: Install AWS CLI 2.43.2
+        env:
+          AWS_CLI_URL: https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.43.2.zip
+          AWS_CLI_SHA256: 2202f3325020120d15bb607616addab35844abc415ed948a325aa8d6b634b705
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --output "${RUNNER_TEMP}/awscli.zip" "${AWS_CLI_URL}"
+          echo "${AWS_CLI_SHA256}  ${RUNNER_TEMP}/awscli.zip" | sha256sum --check --strict
+          unzip -q "${RUNNER_TEMP}/awscli.zip" -d "${RUNNER_TEMP}"
+          "${RUNNER_TEMP}/aws/install" --install-dir "${RUNNER_TEMP}/aws-cli" --bin-dir "${RUNNER_TEMP}/bin"
+          echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
 
-      - name: Build, push and deploy nosey-web
-        run: scripts/deploy-container.sh web
+      - name: build
+        run: pnpm --filter web build
+
+      - name: Upload the dashboard to the web bucket
+        run: scripts/deploy-web.sh

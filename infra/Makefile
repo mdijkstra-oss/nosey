@@ -3,6 +3,9 @@
 export AWS_ACCESS_KEY_ID     := $(shell scw config get access-key 2>/dev/null)
 export AWS_SECRET_ACCESS_KEY := $(shell scw config get secret-key 2>/dev/null)
 
+# The web bucket policy names the user of this key (web.tf).
+export TF_VAR_operator_access_key := $(AWS_ACCESS_KEY_ID)
+
 # The integrations/github provider reads GITHUB_TOKEN.
 export GITHUB_TOKEN := $(shell gh auth token 2>/dev/null)
 

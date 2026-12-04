@@ -2,8 +2,8 @@
 # The project name stays nosey-backend, so the existing local data volume is kept.
 #
 # The profile "stack" adds backend, web and gateway as in production: only the
-# gateway has a host port (8380), so the backend and web are reachable through
-# it only. Start: docker compose -f infra/local/compose.yaml --profile stack up -d --build
+# gateway has a host port (8380), so the backend and the web files are reachable
+# through it only. Build web/dist first (GATEWAY.md, Local stack).
 name: nosey-backend
 
 services:
@@ -34,11 +34,14 @@ services:
       postgres:
         condition: service_healthy
 
+  # Stands in for the web bucket: a plain file server with no rewrite and no
+  # headers of its own, so the gateway does the same work as in production.
   web:
     profiles: [stack]
-    build:
-      context: ../..
-      dockerfile: web/Dockerfile
+    image: caddy:2.11-alpine
+    command: caddy file-server --root /web/dist --listen :8080
+    volumes:
+      - ../../web:/web:ro
 
   gateway:
     profiles: [stack]
@@ -47,7 +50,7 @@ services:
       - "8380:8080"
     environment:
       BACKEND_PRIVATE_URL: http://backend:8080
-      WEB_PRIVATE_URL: http://web:8080
+      WEB_BUCKET_URL: http://web:8080
       GATEWAY_BASIC_AUTH_USER: nosey
       # bcrypt of local-dashboard-pw, local use only. $$ is a literal $ in Compose.
       GATEWAY_BASIC_AUTH_HASH: $$2a$$14$$hd5imuCRg0zpjnxIS6bbN.6jWrwSFD9zsMAdBX270yTxsrjTQ3Cfm

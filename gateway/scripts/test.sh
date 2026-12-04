@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Starts the gateway image between two stub upstreams and checks every route
-# of GATEWAY.md (Routes): who needs the login, where each request goes, which
-# headers reach the upstream, and that SSE is not buffered. Needs Docker and curl.
+# Starts the gateway image between two stub upstreams, the backend and the web
+# bucket, and checks every route of GATEWAY.md (Routes): who needs the login,
+# where each request goes, which headers reach the upstream, which headers the
+# dashboard gets, and that SSE is not buffered. Needs Docker and curl.
 set -euo pipefail
 
 gateway_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,15 +20,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Each stub answers with its name and the request headers the gateway set. The
-# backend stub sends the stream path to an SSE server that sends one event and
-# then holds the connection open.
+# Each stub answers with its name and the request headers the gateway set. It
+# also sends its own Cache-Control and CSP, which the gateway must replace on
+# dashboard files. The backend stub sends the stream path to an SSE server that
+# sends one event and then holds the connection open.
 cat >"$stub_dir/Caddyfile" <<'EOF'
 :80 {
 	handle /v1/events/stream {
 		reverse_proxy localhost:81
 	}
 	handle {
+		header Cache-Control "public, max-age=60"
+		header Content-Security-Policy "default-src *"
 		respond "{env.NAME} {method} {path} xff=[{header.X-Forwarded-For}] client=[{header.X-Nosey-Client-IP}] auth=[{header.Authorization}] host=[{host}]"
 	}
 }
@@ -52,7 +56,7 @@ done
 hash="$(docker run --rm "$image" caddy hash-password --plaintext "$password")"
 docker run --detach --name "$run_id-gateway" --network "$network" --publish 127.0.0.1::8080 \
   --env BACKEND_PRIVATE_URL="http://$run_id-backend" \
-  --env WEB_PRIVATE_URL="http://$run_id-web" \
+  --env WEB_BUCKET_URL="http://$run_id-web" \
   --env GATEWAY_BASIC_AUTH_USER=nosey \
   --env GATEWAY_BASIC_AUTH_HASH="$hash" \
   "$image" >/dev/null
@@ -83,12 +87,30 @@ check() {
   fi
 }
 
+# check_header <name> <header> <value> <curl arguments...>: the response has the
+# header once, with exactly this value.
+check_header() {
+  local name=$1 header=$2 want=$3 got
+  shift 3
+  got="$(curl --silent --show-error --output /dev/null --dump-header - "$@" |
+    tr -d '\r' | grep -i "^$header: " | cut -d' ' -f2- | paste -sd '|' -)" || true
+  if [[ $got == "$want" ]]; then
+    echo "ok   $name"
+  else
+    fail "$name: $header is [$got], want [$want]"
+  fi
+}
+
 login=(--user "nosey:$password")
+csp="default-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 check "health check needs no login" 200 "" "$base/healthz"
 check "dashboard asks for the login" 401 'Www-Authenticate: Basic realm="nosey"' --include "$base/"
 check "dashboard with a wrong password" 401 "" --user nosey:wrong "$base/"
-check "dashboard with the login goes to web" 200 "web GET /" "${login[@]}" "$base/"
+check "dashboard with the login gets index.html from web" 200 "web GET /index.html " "${login[@]}" "$base/"
+check "a deep link gets index.html from web" 200 "web GET /index.html " "${login[@]}" "$base/sessions/abc?kind=nav"
+check "an asset goes to web unchanged" 200 "web GET /assets/index-1a2b3c.js " "${login[@]}" "$base/assets/index-1a2b3c.js"
+check "an asset asks for the login" 401 "" "$base/assets/index-1a2b3c.js"
 check "dashboard API asks for the login" 401 "" "$base/v1/sessions"
 check "dashboard API with the login goes to the backend" 200 "backend GET /v1/sessions" "${login[@]}" "$base/v1/sessions"
 check "API write with the login is refused" 405 "" "${login[@]}" --request DELETE "$base/v1/events"
@@ -101,6 +123,13 @@ check "the client header is the X-Real-IP address, a sent value is overwritten" 
   --header "X-Real-IP: 203.0.113.9" --header "X-Nosey-Client-IP: 192.0.2.66" --request POST "$base/v1/events"
 check "the backend gets no Authorization header" 200 "auth=[]" "${login[@]}" "$base/v1/sessions"
 check "web gets no Authorization header" 200 "auth=[]" "${login[@]}" "$base/"
+check "web gets its own host name" 200 "host=[$run_id-web]" "${login[@]}" "$base/"
+check_header "a page is revalidated on every load" Cache-Control "no-cache" "${login[@]}" "$base/sessions/abc"
+check_header "an asset is cached for a year" Cache-Control "private, max-age=31536000, immutable" "${login[@]}" "$base/assets/index-1a2b3c.js"
+check_header "a page has the gateway CSP" Content-Security-Policy "$csp" "${login[@]}" "$base/"
+check_header "an asset has the gateway CSP" Content-Security-Policy "$csp" "${login[@]}" "$base/assets/index-1a2b3c.js"
+check_header "a page has nosniff" X-Content-Type-Options "nosniff" "${login[@]}" "$base/"
+check_header "a page has no referrer" Referrer-Policy "no-referrer" "${login[@]}" "$base/"
 check "the upstream gets its own host name" 200 "host=[$run_id-backend]" "${login[@]}" "$base/v1/sessions"
 
 # curl exits 28 at --max-time, so the stream was still open when the event arrived.

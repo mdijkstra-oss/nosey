@@ -6,7 +6,8 @@ Desired-state OpenTofu for nosey on Scaleway (`nl-ams`). The design and the reas
 
 - The Scaleway project `nosey`, its registry namespace, VPC and private network.
 - The managed PostgreSQL 17 instance (private network only), the database `nosey`, the users `nosey_owner` and `nosey_app` and their privileges.
-- The containers `nosey-prod-gateway`, `nosey-prod-backend` and `nosey-prod-web`. Both DNS records in `mdijkstra.dev` and both custom domains are on the gateway. Backend and web have a private endpoint only.
+- The containers `nosey-prod-gateway` and `nosey-prod-backend`. Both DNS records in `mdijkstra.dev` and both custom domains are on the gateway. The backend has a private endpoint only.
+- The bucket `nosey-mdijkstra-web` with website hosting and its bucket policy. It holds the built dashboard.
 - The IAM application `nosey-ci` and its API key.
 - The GitHub Environment `production` with the CI variables and secrets.
 
@@ -19,7 +20,7 @@ It does not manage the state bucket, the DNS zone or the Webfuse Space.
 3. `cp .env.example .env` and fill it. `TF_VAR_state_passphrase` needs at least 16 characters. Keep a copy in a password manager: a lost passphrase is a lost state.
 4. `make init`, `make plan`, `make apply`.
 
-The container image tags in `terraform.tfvars` decide if the containers exist. Empty means no container. DNS records and domains exist only with the gateway. The full order is in `INFRA.md` (First deploy order).
+The container image tags in `terraform.tfvars` decide if the containers exist. The web bucket exists in any case. Empty means no container. DNS records and domains exist only with the gateway. The full order is in `INFRA.md` (First deploy order).
 
 ## Make targets
 
@@ -34,4 +35,4 @@ The container image tags in `terraform.tfvars` decide if the containers exist. E
 | `make state` | the resources in the state |
 | `make webhook` | registers the Webfuse webhook once (`scripts/webfuse-webhook.sh`, `DRY_RUN=1` to look only) |
 
-The S3 credentials come from the `scw` profile, `GITHUB_TOKEN` from `gh auth token`, and the secrets from `.env`. Nothing is written to disk.
+The S3 credentials and `TF_VAR_operator_access_key` come from the `scw` profile, `GITHUB_TOKEN` from `gh auth token`, and the secrets from `.env`. Nothing is written to disk.
