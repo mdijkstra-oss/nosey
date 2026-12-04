@@ -15,8 +15,8 @@ Sources: https://dev.webfu.se/extension-structure/, /extension-api/, /extension-
 - The background runs on "a dedicated extensions origin (`extensions.<your-domain>`)". The exact origin is not documented (see `BACKEND.md`, CORS).
 - `runtime.sendMessage` from the content script to the background is supported.
 - The docs say the API is the `browser` namespace, with `chrome` as an alias (https://dev.webfu.se/extension-api/). They do not say if `browser` is a property of `globalThis`. Observed in a real session on 2026-12-04: in the content script it is not, so `globalThis.browser` is undefined. The code reads the bare names `browser`, then `chrome`.
-- Observed on 2026-12-04: the background runs on the origin `https://extensions.surfly.online`, and `location.href` and `tabs.onUpdated` give the original URLs, not the proxied URLs.
-- `tabs.onUpdated` "fires when a tab navigates. Only URL changes are reported": `(tabId, { url }, tab)`. The docs do not say if it fires on `history.pushState`.
+- Observed on 2026-12-04: the background runs on the origin `https://extensions.surfly.online`, and `location.href` gives the original URL, not the proxied URL.
+- "Content scripts are injected into a page as it is served" (https://dev.webfu.se/extension-structure/). The docs do not say what happens on `history.pushState` or on a restore from the back/forward cache.
 - Webfuse has no built-in click, input or submit events for extensions.
 - `browser.storage` is available in all components. `storage.session` is per session and per user, and is cleared when the session ends.
 - "When you have not customized the DOMAIN NAME of the Space or are on the FREE plan than whenever your Extension loads a content script it will require permission from the user to load the script." If the user declines, nothing is captured.
@@ -25,8 +25,8 @@ Sources: https://dev.webfu.se/extension-structure/, /extension-api/, /extension-
 
 | Component | Runs in | Job |
 |---|---|---|
-| `content.js` | the proxied page | capture, normalize, local model, overlay, classify, URL change candidates |
-| `background.js` | the extensions origin | URL change detector, forward key events to the backend |
+| `content.js` | the proxied page | capture, normalize, local model, overlay, classify, navigation |
+| `background.js` | the extensions origin | forward key events to the backend |
 
 All calls to the backend go through the background. The content script follows the page's security context, so the page's CSP can block a `fetch` to our backend. The Webfuse messaging guide also routes requests through the background.
 
@@ -36,8 +36,8 @@ All calls to the backend go through the background. The content script follows t
 content.js                                                     background.js
 DOM listeners → normalize → model ──→ overlay
                               └──→ classify ── form_submitted ──→ forward → fetch(backend)
-URL sources ───────────── url candidate ──────→ change detector ──┘
-                                     tabs.onUpdated ──┘
+navigation ──────────────────────────────── navigation ──────────┘
+     └──→ model
 ```
 
 1. **Capture.** One listener per event type on `document`, in the capture phase, passive. The target is `e.composedPath()[0]`.
@@ -45,7 +45,7 @@ URL sources ───────────── url candidate ────�
 3. **Model.** An Elm-style `update(model, msg)` keeps the last event and the counters.
 4. **Overlay.** Renders the model.
 5. **Classify.** A pure function `ActivityEvent → KeyEvent | null`. It decides which form events go to the backend.
-6. **Change detector.** Turns URL candidates into `navigation` key events (see below).
+6. **Navigation.** Sends a `navigation` key event when the page URL changes (see below).
 7. **Forward.** The background sends each key event to the backend.
 
 ## Capture
@@ -61,25 +61,16 @@ URL sources ───────────── url candidate ────�
 - Listeners ignore events whose `composedPath()` contains the overlay host.
 - A form that a script sends without a `submit` event (for example a `fetch` on a button click) is not captured as `form_submitted`. This is a known limit.
 
-## URL change detector
+## Navigation
 
-Single-page apps change the URL with `history.pushState` and `history.replaceState`, and these fire no event. So no single browser event finds every navigation. The detector takes URL candidates from many sources and decides in one place.
+The content script is the only source of `navigation` events. The background only forwards them.
 
-- **Candidates.** A candidate is `{ tabKey, url, at }`. Any source can send one. A source does not decide if the URL changed.
-- **Same URL, other key.** `tabs.onUpdated` can report a page under the tab id before the first content message switches all sources to the single key. So the detector drops a URL that was emitted under another key in the last 2 s (seen in a real session on 2026-12-04).
-- **Tab key.** From `tabs.onUpdated`, it is `tabId`. From the content script, the background uses the message sender's tab id. The Webfuse docs do not say if `sender.tab` is set. If it is not, the background uses one key for all tabs. A Solo Space session usually has one tab, so this is acceptable.
-- **Decision.** The detector keeps the last URL per tab. It emits a `navigation` key event only when the candidate URL differs from that URL. A repeat from a second source is dropped. The fragment is ignored in the compare.
-- **Location.** The detector runs in the background, so all sources meet in one place and a full page load does not reset it.
-
-| Source | Where |
-|---|---|
-| content script start (full page load) | content |
-| `popstate`, `hashchange` | content |
-| a check after each `click` and `submit` (after 0 ms and after 300 ms) | content |
-| an interval check of `location.href`, every 500 ms, only while the tab is visible | content |
-| `tabs.onUpdated` | background |
-
-A new source is one more function that sends candidates. The detector does not change.
+- **Last URL.** The content script keeps the last URL of the page, without its fragment. A change of the fragment only is not a navigation.
+- **Checks.** It compares `location.href` with the last URL at start, on `popstate`, on `hashchange`, and every 500 ms while the page is visible.
+- **Poll.** `history.pushState` and `history.replaceState` fire no event, so only the poll finds them. A hidden page gets no user input, so the poll stops there.
+- **Send.** On a change, it sends a `navigation` key event with the URL without its fragment. It does not send a URL that is not `http` or `https`.
+- **Reload.** Each page load starts a new content script with no last URL (Platform facts). So a reload of the same URL sends one new `navigation`. A reload is a real page load, so the event is correct.
+- **Tabs.** Each tab has its own content script, so each tab has its own last URL. The background does not need a tab id.
 
 ## Key events
 
@@ -88,9 +79,9 @@ A new source is one more function that sends candidates. The detector does not c
 | Key event | Made by | From |
 |---|---|---|
 | `form_submitted` | classify (content) | `kind === 'submit'`. `form` holds id, name, action, method and the number of fields. Never field values. |
-| `navigation` | change detector (background) | a URL candidate with a new URL |
+| `navigation` | navigation (content) | a new page URL |
 
-`id` is `crypto.randomUUID()` and `at` is the time of the first candidate or the DOM event. The extension sends the full URL. The backend redacts it and decides which URLs are sensitive.
+`id` is `crypto.randomUUID()` and `at` is the time of the check or the DOM event. A `navigation` holds the URL without its fragment. The backend redacts it and decides which URLs are sensitive.
 
 ## Event shape (local)
 
@@ -137,7 +128,7 @@ type ActivityEvent = {
 
 ## State across page loads
 
-Each full navigation starts a new content script, so its model resets. State for the whole session (detector, queue) lives in the background, with the queue copied to `storage.session`.
+Each full navigation starts a new content script, so its model and its last URL reset. State for the whole session (the forward queue) lives in the background, with the queue copied to `storage.session`.
 
 ## Configuration
 
@@ -192,15 +183,15 @@ extension/
     content.ts      composition root (content)
     background.ts   composition root (background)
     features/
-      capture/      DOM listeners, normalize, URL candidate sources
+      capture/      DOM listeners, normalize
       activity/     model, msg, update, store, overlay view
       classify/     ActivityEvent → form_submitted
-      navigation/   URL change detector (background)
+      navigation/   URL change checks, navigation key events
       forward/      queue, retry, backend client (background)
     shared/
       activity.ts   ActivityEvent type
       browser.ts    Webfuse API type, scoped global lookup, session id, env
-      messages.ts   content-to-background message types and their shape check
+      messages.ts   content-to-background message type and its shape check
       url.ts        URL without its fragment, http and https check
 ```
 

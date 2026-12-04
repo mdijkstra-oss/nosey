@@ -4,7 +4,6 @@ import { readEnv, readSessionId, type WebfuseApi } from './browser.ts'
 function fakeApi(sessionInfo: unknown): WebfuseApi {
   return {
     runtime: { sendMessage: () => Promise.resolve(undefined), onMessage: { addListener: () => undefined } },
-    tabs: { onUpdated: { addListener: () => undefined } },
     storage: { session: { get: () => Promise.resolve({}), set: () => Promise.resolve() } },
     webfuseSession: { getSessionInfo: () => Promise.resolve(sessionInfo), env: { backendUrl: 'https://b.example', n: 1 } },
   }

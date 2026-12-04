@@ -1,7 +1,5 @@
 import { createBackendClient } from './features/forward/client.ts'
 import { createForwarder } from './features/forward/forwarder.ts'
-import { detect, emptyDetector, type UrlCandidate } from './features/navigation/detector.ts'
-import { createTabKeys } from './features/navigation/tab-keys.ts'
 import { readEnv, readSessionId, webfuseApi } from './shared/browser.ts'
 import { isContentMessage } from './shared/messages.ts'
 
@@ -16,29 +14,8 @@ const forwarder = createForwarder(
   api.storage.session,
 )
 
-const tabKeys = createTabKeys()
-let detector = emptyDetector
-
-const onCandidate = (candidate: UrlCandidate): void => {
-  const [next, navigation] = detect(detector, candidate, () => crypto.randomUUID())
-  detector = next
-  if (navigation !== null) forwarder.enqueue(navigation)
-}
-
-api.runtime.onMessage.addListener((message, sender) => {
-  if (!isContentMessage(message)) return
-  switch (message.type) {
-    case 'url_candidate':
-      onCandidate({ tabKey: tabKeys.fromSender(sender.tab?.id), url: message.url, at: message.at })
-      break
-    case 'key_event':
-      forwarder.enqueue(message.event)
-      break
-  }
-})
-
-api.tabs.onUpdated.addListener((tabId, { url }) => {
-  if (url !== undefined) onCandidate({ tabKey: tabKeys.fromTabsApi(tabId), url, at: new Date().toISOString() })
+api.runtime.onMessage.addListener((message) => {
+  if (isContentMessage(message)) forwarder.enqueue(message.event)
 })
 
 forwarder.restore().catch(() => {
