@@ -1,33 +1,30 @@
-import { onScopeDispose } from 'vue'
 import { errorMessage, type ApiClient } from '../../shared/api/client'
-import { assertNever } from '../../shared/elm/types'
+import { latestRequest } from '../../shared/elm/request'
 import { createStore } from '../../shared/elm/store'
+import { assertNever } from '../../shared/elm/types'
 import type { SessionsEffect, SessionsMsg } from './msg'
 import { init, update } from './update'
 
 const PAGE_SIZE = 50
 
 export function useSessions(api: ApiClient) {
-  let firstPage: AbortController | null = null
+  const request = latestRequest()
 
   const run = (effect: SessionsEffect, dispatch: (msg: SessionsMsg) => void): void => {
+    const { generation } = effect
     switch (effect.type) {
-      case 'FetchFirstPage': {
-        firstPage?.abort()
-        const request = new AbortController()
-        firstPage = request
-        api.sessions({ limit: PAGE_SIZE }, request.signal).then(
-          (page) => { dispatch({ type: 'FirstPageLoaded', generation: effect.generation, page }) },
-          (error: unknown) => {
-            if (!request.signal.aborted) dispatch({ type: 'FirstPageFailed', generation: effect.generation, error: errorMessage(error) })
-          },
+      case 'FetchFirstPage':
+        request(
+          (signal) => api.sessions({ limit: PAGE_SIZE }, signal),
+          (page) => { dispatch({ type: 'FirstPageLoaded', generation, page }) },
+          (error) => { dispatch({ type: 'FirstPageFailed', generation, error: errorMessage(error) }) },
         )
         return
-      }
       case 'FetchMore':
-        api.sessions({ cursor: effect.cursor, limit: PAGE_SIZE }).then(
-          (page) => { dispatch({ type: 'MorePageLoaded', generation: effect.generation, page }) },
-          (error: unknown) => { dispatch({ type: 'MorePageFailed', generation: effect.generation, error: errorMessage(error) }) },
+        request(
+          (signal) => api.sessions({ cursor: effect.cursor, limit: PAGE_SIZE }, signal),
+          (page) => { dispatch({ type: 'MorePageLoaded', generation, page }) },
+          (error) => { dispatch({ type: 'MorePageFailed', generation, error: errorMessage(error) }) },
         )
         return
       default:
@@ -35,7 +32,5 @@ export function useSessions(api: ApiClient) {
     }
   }
 
-  const store = createStore(init(), update, run)
-  onScopeDispose(() => firstPage?.abort())
-  return store
+  return createStore(init(), update, run)
 }

@@ -37,42 +37,57 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
+export interface MarkerPoint {
+  readonly timeMs: number
+  readonly sensitive: boolean
+}
+
+export function markerPoints(items: readonly AuditEvent[]): readonly MarkerPoint[] {
+  return items.map((item) => ({ timeMs: Date.parse(item.occurred_at), sensitive: item.is_sensitive }))
+}
+
 export interface TimelineMarker {
   /** Position on the track, 0 to 1. */
   readonly offset: number
   readonly count: number
   readonly firstIndex: number
   readonly lastIndex: number
+  /** At least one event in the marker is on a sensitive path. */
+  readonly sensitive: boolean
+}
+
+export interface TrackLayout {
+  readonly widthPx: number
+  /** Markers closer than this merge into one. */
+  readonly minGapPx: number
 }
 
 /**
- * Groups markers that are closer than `minGapPx` on a track `widthPx` wide into one marker with a count.
+ * Groups markers that are closer than `minGapPx` into one marker with a count.
  * A group starts at its first marker, so a long chain of close events does not merge into one group without bound.
  */
 export function clusterMarkers(
-  times: readonly number[],
-  startMs: number,
-  endMs: number,
-  widthPx: number,
-  minGapPx: number,
+  points: readonly MarkerPoint[],
+  bounds: { readonly startMs: number; readonly endMs: number },
+  layout: TrackLayout,
 ): readonly TimelineMarker[] {
-  const span = Math.max(endMs - startMs, 1)
+  const span = Math.max(bounds.endMs - bounds.startMs, 1)
   const markers: TimelineMarker[] = []
-  let group: { firstPx: number; sumOffset: number; firstIndex: number; lastIndex: number } | null = null
+  let group: { firstPx: number; sumOffset: number; firstIndex: number; lastIndex: number; sensitive: boolean } | null = null
   const flush = (): void => {
     if (group === null) return
     const count = group.lastIndex - group.firstIndex + 1
-    markers.push({ offset: group.sumOffset / count, count, firstIndex: group.firstIndex, lastIndex: group.lastIndex })
+    markers.push({ offset: group.sumOffset / count, count, firstIndex: group.firstIndex, lastIndex: group.lastIndex, sensitive: group.sensitive })
   }
-  times.forEach((time, index) => {
-    const offset = clamp((time - startMs) / span, 0, 1)
-    const px = offset * widthPx
-    if (group !== null && px - group.firstPx < minGapPx) {
-      group = { ...group, sumOffset: group.sumOffset + offset, lastIndex: index }
+  points.forEach((point, index) => {
+    const offset = clamp((point.timeMs - bounds.startMs) / span, 0, 1)
+    const px = offset * layout.widthPx
+    if (group !== null && px - group.firstPx < layout.minGapPx) {
+      group = { ...group, sumOffset: group.sumOffset + offset, lastIndex: index, sensitive: group.sensitive || point.sensitive }
       return
     }
     flush()
-    group = { firstPx: px, sumOffset: offset, firstIndex: index, lastIndex: index }
+    group = { firstPx: px, sumOffset: offset, firstIndex: index, lastIndex: index, sensitive: point.sensitive }
   })
   flush()
   return markers

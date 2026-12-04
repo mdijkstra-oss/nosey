@@ -1,12 +1,10 @@
 import type { Session } from '../../shared/api/schemas'
-import { assertNever } from '../../shared/elm/types'
+import { assertNever, isStale } from '../../shared/elm/types'
 import type { Player, ReadyReplay, ReplayModel } from './model'
-import type { ReplayEffect, ReplayMsg } from './msg'
+import type { PlayerMsg, ReplayEffect, ReplayMsg } from './msg'
 import { clamp, eventTimes, timelineBounds } from './timeline'
 
 type Result = readonly [ReplayModel, readonly ReplayEffect[]]
-
-export const PAGE_SIZE = 500
 
 export function init(): Result {
   return [{ phase: 'idle', generation: 0 }, []]
@@ -31,7 +29,7 @@ function withPlayer(model: ReadyReplay, player: Player, effects: readonly Replay
   return [{ ...model, player }, effects]
 }
 
-function updatePlayer(model: ReadyReplay, msg: ReplayMsg): Result {
+function updatePlayer(model: ReadyReplay, msg: PlayerMsg): Result {
   const { player } = model
   const clampPosition = (ms: number): number => clamp(ms, player.startMs, player.endMs)
 
@@ -79,11 +77,13 @@ function updatePlayer(model: ReadyReplay, msg: ReplayMsg): Result {
       if (player.scrub !== null) return [model, []]
       return withPlayer(model, { ...player, positionMs: clampPosition(msg.positionMs), lastTickAt: player.playing ? msg.now : null })
     default:
-      return [model, []]
+      return assertNever(msg)
   }
 }
 
 export function update(model: ReplayModel, msg: ReplayMsg): Result {
+  if (isStale(model, msg)) return [model, []]
+
   switch (msg.type) {
     case 'Started':
       return start(model, msg.session)
@@ -95,7 +95,7 @@ export function update(model: ReplayModel, msg: ReplayMsg): Result {
       return model.phase === 'failed' ? start(model, model.session) : [model, []]
 
     case 'PageLoaded': {
-      if (model.phase !== 'loading' || msg.generation !== model.generation) return [model, []]
+      if (model.phase !== 'loading') return [model, []]
       const items = [...model.items, ...msg.page.items]
       if (msg.page.next_cursor !== null) {
         return [
@@ -110,7 +110,7 @@ export function update(model: ReplayModel, msg: ReplayMsg): Result {
     }
 
     case 'PageFailed':
-      if (model.phase !== 'loading' || msg.generation !== model.generation) return [model, []]
+      if (model.phase !== 'loading') return [model, []]
       return [{ phase: 'failed', generation: model.generation, session: model.session, error: msg.error }, []]
 
     case 'PlayPressed':

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { makeEvent, makePage, makeSession } from '../../testing/builders'
 import type { ReadyReplay, ReplayModel } from './model'
-import { init, PAGE_SIZE, update } from './update'
+import { init, update } from './update'
 
 const T0 = Date.parse('2026-12-03T12:00:00.000Z')
 const at = (ms: number): string => new Date(T0 + ms).toISOString()
@@ -34,9 +34,7 @@ describe('replay loading', () => {
 
     // ✅ Then it loads from the start of the session
     expect(next.phase).toBe('loading')
-    expect(effects).toEqual([{ type: 'StopClock' }, { type: 'FetchPage', generation: 1, sessionId: 's1', cursor: null }])
-    expect(PAGE_SIZE).toBe(500)
-  })
+    expect(effects).toEqual([{ type: 'StopClock' }, { type: 'FetchPage', generation: 1, sessionId: 's1', cursor: null }])  })
 
   it('follows next_cursor until it is null', () => {
     // 📦 Given a loading replay

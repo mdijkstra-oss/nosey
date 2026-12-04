@@ -123,7 +123,7 @@ web/
       replay/       timeline, clock, highlight
     shared/
       api/          ky client, SSE wrapper, Zod schemas for the dashboard API
-      elm/          the store that runs update.ts and its effects
+      elm/          the store that runs update.ts, latestRequest (one request at a time per slice)
       ui/           UI primitives, Intl formats
     testing/        builders for tests. Only *.test.ts files import it (dependency-cruiser rule)
 ```

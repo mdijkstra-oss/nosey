@@ -5,7 +5,7 @@ import { formatCount, formatDateTime, formatElapsed, shortId } from '../../share
 import StatusNotice from '../../shared/ui/StatusNotice.vue'
 import { SPEEDS, type ReplayModel, type Speed } from './model'
 import type { ReplayMsg } from './msg'
-import { clamp, clusterMarkers, currentIndex } from './timeline'
+import { clamp, clusterMarkers, currentIndex, markerPoints } from './timeline'
 
 const props = defineProps<{ model: Exclude<ReplayModel, { phase: 'idle' }> }>()
 const emit = defineEmits<{ msg: [ReplayMsg]; exit: [] }>()
@@ -17,30 +17,27 @@ const { width: trackWidth } = useElementSize(track)
 
 const ready = computed(() => (props.model.phase === 'ready' ? props.model : null))
 
+const points = computed(() => (ready.value === null ? [] : markerPoints(ready.value.items)))
+
 const markers = computed(() => {
   const r = ready.value
   if (r === null || trackWidth.value === 0) return []
-  return clusterMarkers(r.times, r.player.startMs, r.player.endMs, trackWidth.value, MARKER_GAP_PX).map((marker) => ({
-    ...marker,
-    sensitive: r.items.slice(marker.firstIndex, marker.lastIndex + 1).some((event) => event.is_sensitive),
-  }))
+  return clusterMarkers(points.value, r.player, { widthPx: trackWidth.value, minGapPx: MARKER_GAP_PX })
 })
 
 const current = computed(() => (ready.value === null ? -1 : currentIndex(ready.value.times, ready.value.player.positionMs)))
 
-const progress = computed(() => {
-  const r = ready.value
-  if (r === null) return 0
-  const { startMs, endMs, positionMs } = r.player
-  return (positionMs - startMs) / Math.max(endMs - startMs, 1)
-})
+/** Playhead and track length, measured from the start of the track. */
+const elapsedMs = computed(() => (ready.value === null ? 0 : ready.value.player.positionMs - ready.value.player.startMs))
+const spanMs = computed(() => (ready.value === null ? 0 : ready.value.player.endMs - ready.value.player.startMs))
+const progress = computed(() => elapsedMs.value / Math.max(spanMs.value, 1))
 
 function positionAt(clientX: number): number {
   const r = ready.value
   const rect = track.value?.getBoundingClientRect()
   if (r === null || rect === undefined || rect.width === 0) return 0
   const ratio = clamp((clientX - rect.left) / rect.width, 0, 1)
-  return r.player.startMs + ratio * (r.player.endMs - r.player.startMs)
+  return r.player.startMs + ratio * spanMs.value
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -57,14 +54,15 @@ function onPointerUp(event: PointerEvent): void {
   if (ready.value?.player.scrub) emit('msg', { type: 'ScrubEnded', positionMs: positionAt(event.clientX), now: performance.now() })
 }
 
+const KEY_DIRECTIONS: Partial<Record<string, number>> = { ArrowRight: 1, ArrowLeft: -1 }
+
 function onKey(event: KeyboardEvent): void {
   const r = ready.value
-  if (r === null) return
-  const step = event.shiftKey ? 10_000 : 1_000
-  const delta = event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0
-  if (delta === 0) return
+  const direction = KEY_DIRECTIONS[event.key]
+  if (r === null || direction === undefined) return
   event.preventDefault()
-  emit('msg', { type: 'Seeked', positionMs: r.player.positionMs + delta, now: performance.now() })
+  const stepMs = event.shiftKey ? 10_000 : 1_000
+  emit('msg', { type: 'Seeked', positionMs: r.player.positionMs + direction * stepMs, now: performance.now() })
 }
 
 function chooseSpeed(speed: Speed): void {
@@ -108,8 +106,8 @@ function markerTitle(count: number, first: number): string {
           </button>
         </span>
         <span class="clock mono" aria-live="off">
-          {{ formatElapsed(ready.player.positionMs - ready.player.startMs) }}
-          <span class="total">/ {{ formatElapsed(ready.player.endMs - ready.player.startMs) }}</span>
+          {{ formatElapsed(elapsedMs) }}
+          <span class="total">/ {{ formatElapsed(spanMs) }}</span>
         </span>
         <span class="count">{{ formatCount(current + 1) }} / {{ formatCount(ready.items.length) }} events</span>
       </template>
@@ -124,9 +122,9 @@ function markerTitle(count: number, first: number): string {
       tabindex="0"
       aria-label="Playhead"
       :aria-valuemin="0"
-      :aria-valuemax="ready ? ready.player.endMs - ready.player.startMs : 0"
-      :aria-valuenow="ready ? ready.player.positionMs - ready.player.startMs : 0"
-      :aria-valuetext="ready ? formatElapsed(ready.player.positionMs - ready.player.startMs) : undefined"
+      :aria-valuemax="spanMs"
+      :aria-valuenow="elapsedMs"
+      :aria-valuetext="ready ? formatElapsed(elapsedMs) : undefined"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"

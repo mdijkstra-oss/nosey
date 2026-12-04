@@ -1,6 +1,6 @@
 import { filtersEqual, type Filters } from '../../shared/api/filters'
 import type { AuditEvent } from '../../shared/api/schemas'
-import { assertNever } from '../../shared/elm/types'
+import { assertNever, isStale } from '../../shared/elm/types'
 import type { EventsModel } from './model'
 import type { EventsEffect, EventsMsg } from './msg'
 
@@ -50,8 +50,7 @@ function appendPage(items: readonly AuditEvent[], page: readonly AuditEvent[]): 
 }
 
 export function update(model: EventsModel, msg: EventsMsg): Result {
-  const stale = 'generation' in msg && msg.generation !== model.generation
-  if (stale) return [model, []]
+  if (isStale(model, msg)) return [model, []]
 
   switch (msg.type) {
     case 'FiltersChanged':

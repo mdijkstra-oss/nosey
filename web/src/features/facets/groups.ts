@@ -1,4 +1,4 @@
-import { FACET_KEYS, isSelected, type FacetKey, type FacetSelection, type Filters } from '../../shared/api/filters'
+import { FACET_KEYS, isSelected, selectionOf, selectionsOf, type FacetKey, type FacetSelection, type Filters } from '../../shared/api/filters'
 import type { Facets } from '../../shared/api/schemas'
 
 export interface FacetOption {
@@ -34,23 +34,8 @@ function label(selection: FacetSelection): string {
 }
 
 function bucketsOf(facets: Facets | null, key: FacetKey): { selection: FacetSelection; count: number }[] {
-  if (facets === null) return []
-  switch (key) {
-    case 'kind':
-      return facets.kind.map((b) => ({ selection: { facet: key, value: b.value }, count: b.count }))
-    case 'host':
-      return facets.host.map((b) => ({ selection: { facet: key, value: b.value }, count: b.count }))
-    case 'path_pattern':
-      return facets.path_pattern.map((b) => ({ selection: { facet: key, value: b.value }, count: b.count }))
-    case 'is_sensitive':
-      return facets.is_sensitive.map((b) => ({ selection: { facet: key, value: b.value }, count: b.count }))
-    case 'session_id':
-      return facets.session_id.map((b) => ({ selection: { facet: key, value: b.value }, count: b.count }))
-  }
-}
-
-function selectedOf(filters: Filters, key: FacetKey): FacetSelection[] {
-  return (filters[key] as readonly FacetSelection['value'][]).map((value) => ({ facet: key, value }) as FacetSelection)
+  const buckets: readonly { value: FacetSelection['value']; count: number }[] = facets?.[key] ?? []
+  return buckets.map((bucket) => ({ selection: selectionOf(key, bucket.value), count: bucket.count }))
 }
 
 /**
@@ -60,7 +45,7 @@ function selectedOf(filters: Filters, key: FacetKey): FacetSelection[] {
 export function facetGroups(facets: Facets | null, filters: Filters): readonly FacetGroup[] {
   return FACET_KEYS.map((key) => {
     const buckets = bucketsOf(facets, key)
-    const missing = selectedOf(filters, key).filter((s) => !buckets.some((b) => b.selection.value === s.value))
+    const missing = selectionsOf(filters, key).filter((s) => !buckets.some((b) => b.selection.value === s.value))
     const options = [...buckets, ...missing.map((selection) => ({ selection, count: 0 }))].map(({ selection, count }) => ({
       selection,
       label: label(selection),

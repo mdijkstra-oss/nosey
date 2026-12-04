@@ -3,8 +3,9 @@ import { errorMessage, type ApiClient } from '../../shared/api/client'
 import type { Filters } from '../../shared/api/filters'
 import type { Session } from '../../shared/api/schemas'
 import { openStream } from '../../shared/api/stream'
-import { assertNever } from '../../shared/elm/types'
+import { latestRequest } from '../../shared/elm/request'
 import { createStore } from '../../shared/elm/store'
+import { assertNever } from '../../shared/elm/types'
 import type { EventsEffect, EventsMsg } from './msg'
 import { init, update } from './update'
 
@@ -19,26 +20,22 @@ const PAGE_SIZE = 100
 /** The log list. Owns the SSE stream, which also carries the session messages for the sessions panel. */
 export function useEvents(filters: Readonly<Ref<Filters>>, api: ApiClient, hooks: EventsHooks) {
   let closeStream: (() => void) | null = null
-  let pageRequest: AbortController | null = null
+  const request = latestRequest()
 
   const run = (effect: EventsEffect, dispatch: (msg: EventsMsg) => void): void => {
     switch (effect.type) {
-      case 'FetchFirstPage': {
-        pageRequest?.abort()
-        const request = new AbortController()
-        pageRequest = request
-        api.events({ filters: effect.filters, limit: PAGE_SIZE }, request.signal).then(
+      case 'FetchFirstPage':
+        request(
+          (signal) => api.events({ filters: effect.filters, limit: PAGE_SIZE }, signal),
           (page) => { dispatch({ type: 'FirstPageLoaded', generation: effect.generation, page }) },
-          (error: unknown) => {
-            if (!request.signal.aborted) dispatch({ type: 'FirstPageFailed', generation: effect.generation, error: errorMessage(error) })
-          },
+          (error) => { dispatch({ type: 'FirstPageFailed', generation: effect.generation, error: errorMessage(error) }) },
         )
         return
-      }
       case 'FetchMore':
-        api.events({ filters: effect.filters, cursor: effect.cursor, limit: PAGE_SIZE }).then(
+        request(
+          (signal) => api.events({ filters: effect.filters, cursor: effect.cursor, limit: PAGE_SIZE }, signal),
           (page) => { dispatch({ type: 'MorePageLoaded', generation: effect.generation, page }) },
-          (error: unknown) => { dispatch({ type: 'MorePageFailed', generation: effect.generation, error: errorMessage(error) }) },
+          (error) => { dispatch({ type: 'MorePageFailed', generation: effect.generation, error: errorMessage(error) }) },
         )
         return
       case 'OpenStream':
@@ -69,9 +66,6 @@ export function useEvents(filters: Readonly<Ref<Filters>>, api: ApiClient, hooks
 
   const store = createStore(init(filters.value), update, run)
   watch(filters, (next) => { store.dispatch({ type: 'FiltersChanged', filters: next }) })
-  onScopeDispose(() => {
-    pageRequest?.abort()
-    closeStream?.()
-  })
+  onScopeDispose(() => closeStream?.())
   return store
 }

@@ -1,5 +1,5 @@
 import { filtersEqual, type Filters } from '../../shared/api/filters'
-import { assertNever } from '../../shared/elm/types'
+import { assertNever, isStale } from '../../shared/elm/types'
 import type { FacetsModel } from './model'
 import type { FacetsEffect, FacetsMsg } from './msg'
 
@@ -18,16 +18,16 @@ function load(model: FacetsModel): Result {
 }
 
 export function update(model: FacetsModel, msg: FacetsMsg): Result {
+  if (isStale(model, msg)) return [model, []]
+
   switch (msg.type) {
     case 'FiltersChanged':
       return filtersEqual(model.filters, msg.filters) ? [model, []] : load({ ...model, filters: msg.filters })
     case 'RefreshRequested':
       return load(model)
     case 'Loaded':
-      if (msg.generation !== model.generation) return [model, []]
       return [{ ...model, status: 'ready', error: null, facets: msg.facets }, []]
     case 'Failed':
-      if (msg.generation !== model.generation) return [model, []]
       return [{ ...model, status: 'failed', error: msg.error }, []]
     default:
       return assertNever(msg)

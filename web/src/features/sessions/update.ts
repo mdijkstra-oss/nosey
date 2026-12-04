@@ -1,5 +1,5 @@
 import type { Session } from '../../shared/api/schemas'
-import { assertNever } from '../../shared/elm/types'
+import { assertNever, isStale } from '../../shared/elm/types'
 import type { SessionsModel } from './model'
 import type { SessionsEffect, SessionsMsg } from './msg'
 
@@ -23,7 +23,7 @@ function merge(items: readonly Session[], page: readonly Session[]): readonly Se
 }
 
 export function update(model: SessionsModel, msg: SessionsMsg): Result {
-  if ('generation' in msg && msg.generation !== model.generation) return [model, []]
+  if (isStale(model, msg)) return [model, []]
 
   switch (msg.type) {
     case 'ReloadRequested': {

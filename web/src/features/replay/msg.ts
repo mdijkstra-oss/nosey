@@ -16,6 +16,12 @@ export type ReplayMsg =
   | { readonly type: 'ScrubEnded'; readonly positionMs: number; readonly now: number }
   | { readonly type: 'Seeked'; readonly positionMs: number; readonly now: number }
 
+/** The messages of a loaded replay's player. */
+export type PlayerMsg = Extract<
+  ReplayMsg,
+  { readonly type: 'PlayPressed' | 'PausePressed' | 'SpeedChosen' | 'Ticked' | 'ScrubStarted' | 'ScrubMoved' | 'ScrubEnded' | 'Seeked' }
+>
+
 export type ReplayEffect =
   | { readonly type: 'FetchPage'; readonly generation: number; readonly sessionId: string; readonly cursor: string | null }
   | { readonly type: 'StartClock' }

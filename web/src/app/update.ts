@@ -10,7 +10,8 @@ export function init(search: string): Result {
   return [{ filters: filtersFromSearch(search), replay: null }, []]
 }
 
-function setFilters(model: AppModel, filters: Filters, replay: AppModel['replay']): Result {
+/** Moves to a new view: the filters and the replay. A new view gets a history entry, an equal one does not. */
+function navigate(model: AppModel, filters: Filters, replay: AppModel['replay']): Result {
   const next: AppModel = { filters, replay }
   return filtersEqual(model.filters, filters) ? [next, []] : [next, [{ type: 'PushUrl', search: searchFromFilters(filters) }]]
 }
@@ -20,22 +21,22 @@ export function update(model: AppModel, msg: AppMsg): Result {
     case 'FacetToggled':
       // The replay owns the session filter; the sidebar is read-only until the user leaves the replay.
       if (model.replay !== null) return [model, []]
-      return setFilters(model, toggleFilter(model.filters, msg.selection), null)
+      return navigate(model, toggleFilter(model.filters, msg.selection), null)
 
     case 'FiltersCleared':
       if (model.replay !== null) return [model, []]
-      return setFilters(model, emptyFilters, null)
+      return navigate(model, emptyFilters, null)
 
     case 'ReplayRequested': {
       if (msg.session.status !== 'ended') return [model, []]
       // A second replay from inside a replay keeps the filters from before the first one.
       const saved = model.replay?.saved ?? model.filters
-      return setFilters(model, { ...emptyFilters, session_id: [msg.session.session_id] }, { session: msg.session, saved })
+      return navigate(model, { ...emptyFilters, session_id: [msg.session.session_id] }, { session: msg.session, saved })
     }
 
     case 'ReplayExited':
       if (model.replay === null) return [model, []]
-      return setFilters(model, model.replay.saved, null)
+      return navigate(model, model.replay.saved, null)
 
     case 'UrlChanged':
       return [{ filters: filtersFromSearch(msg.search), replay: null }, []]

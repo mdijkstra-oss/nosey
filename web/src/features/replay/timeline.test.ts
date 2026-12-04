@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { makeSession } from '../../testing/builders'
 import { clusterMarkers, currentIndex, timelineBounds } from './timeline'
 
+const points = (times: readonly number[], sensitive: readonly number[] = []) =>
+  times.map((timeMs, index) => ({ timeMs, sensitive: sensitive.includes(index) }))
+
 const T0 = Date.parse('2026-12-03T12:00:00.000Z')
 
 describe('replay timeline', () => {
@@ -75,13 +78,13 @@ describe('replay timeline', () => {
     const times = [100, 110, 130, 900]
 
     // ⚡ When markers are clustered with an 8 px gap
-    const markers = clusterMarkers(times, 0, 1000, 100, 8)
+    const markers = clusterMarkers(points(times), { startMs: 0, endMs: 1000 }, { widthPx: 100, minGapPx: 8 })
 
     // ✅ Then the close ones form one marker with count 3 at their mean position
     expect(markers).toHaveLength(2)
     expect(markers[0]).toMatchObject({ count: 3, firstIndex: 0, lastIndex: 2 })
     expect(markers[0]?.offset).toBeCloseTo(0.1133, 3)
-    expect(markers[1]).toEqual({ offset: 0.9, count: 1, firstIndex: 3, lastIndex: 3 })
+    expect(markers[1]).toEqual({ offset: 0.9, count: 1, firstIndex: 3, lastIndex: 3, sensitive: false })
   })
 
   it('keeps markers apart on a wider track', () => {
@@ -89,7 +92,7 @@ describe('replay timeline', () => {
     const times = [100, 110, 130, 900]
 
     // ⚡ When markers are clustered with an 8 px gap
-    const markers = clusterMarkers(times, 0, 1000, 1000, 8)
+    const markers = clusterMarkers(points(times), { startMs: 0, endMs: 1000 }, { widthPx: 1000, minGapPx: 8 })
 
     // ✅ Then each event has its own marker
     expect(markers.map((m) => m.count)).toEqual([1, 1, 1, 1])
@@ -100,9 +103,20 @@ describe('replay timeline', () => {
     const times = [0, 50, 100, 150]
 
     // ⚡ When markers are clustered with an 8 px gap
-    const markers = clusterMarkers(times, 0, 1000, 100, 8)
+    const markers = clusterMarkers(points(times), { startMs: 0, endMs: 1000 }, { widthPx: 100, minGapPx: 8 })
 
     // ✅ Then the chain splits in pairs instead of one long group
     expect(markers.map((m) => m.count)).toEqual([2, 2])
+  })
+
+  it('flags a marker as sensitive when one of its events is sensitive', () => {
+    // 📦 Given three close events, the middle one sensitive, and one far event that is not
+    const input = points([100, 110, 130, 900], [1])
+
+    // ⚡ When markers are clustered
+    const markers = clusterMarkers(input, { startMs: 0, endMs: 1000 }, { widthPx: 100, minGapPx: 8 })
+
+    // ✅ Then only the group with the sensitive event is flagged
+    expect(markers.map((m) => m.sensitive)).toEqual([true, false])
   })
 })
