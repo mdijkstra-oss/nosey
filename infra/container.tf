@@ -82,7 +82,8 @@ resource "scaleway_container" "gateway" {
   max_scale = 2
 
   # bcrypt runs once per new login and instance. Caddy caches a match.
-  memory_limit_bytes = 128 * 1000 * 1000
+  # Scaleway allows 140 to 560 MB with 140 mvCPU.
+  memory_limit_bytes = 256 * 1000 * 1000
   cpu_limit          = 140
 
   # Webfuse and the dashboard browser call it. It asks for the dashboard login itself.

@@ -7,4 +7,5 @@ webfuse_space_id     = "4933"
 webfuse_extension_id = "2753"
 
 backend_image_tag = "b556081"
+gateway_image_tag = "c1df269"
 
