@@ -12,6 +12,7 @@ import SessionsPanel from '../features/sessions/SessionsPanel.vue'
 import { useSessions } from '../features/sessions/useSessions'
 import { createApiClient } from '../shared/api/client'
 import type { Session } from '../shared/api/schemas'
+import { formatCount } from '../shared/ui/format'
 import FilterBar from './FilterBar.vue'
 import { useApp } from './useApp'
 
@@ -54,7 +55,7 @@ function selectSession(session: Session): void {
         @clear="app.dispatch({ type: 'FiltersCleared' })"
       />
       <template v-if="!replayModel">
-        <span class="loaded mono">{{ events.model.value.items.length.toLocaleString() }} events</span>
+        <span class="loaded mono">{{ formatCount(events.model.value.items.length) }} events</span>
         <StreamStatus :state="events.model.value.stream" @restart="events.dispatch({ type: 'StreamRestartRequested' })" />
       </template>
     </header>

@@ -5,6 +5,7 @@ const clock = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digi
 const dateTime = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'medium' })
 const longDuration = new Intl.DurationFormat(LOCALE, { style: 'narrow' })
 const shortDuration = new Intl.DurationFormat(LOCALE, { style: 'narrow', secondsDisplay: 'always' })
+const count = new Intl.NumberFormat(LOCALE)
 const elapsed = new Intl.DurationFormat(LOCALE, { style: 'digital', hoursDisplay: 'auto', fractionalDigits: 3 })
 
 /** Local wall-clock time with milliseconds, as in a log viewer: 12:01:03.210. */
@@ -34,6 +35,11 @@ export function formatElapsed(ms: number): string {
     seconds: Math.floor(total / 1000) % 60,
     milliseconds: total % 1000,
   })
+}
+
+/** A count with digit groups: 12,345. */
+export function formatCount(value: number): string {
+  return count.format(value)
 }
 
 export function shortId(id: string, length = 8): string {

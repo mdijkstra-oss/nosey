@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useElementSize } from '@vueuse/core'
 import { computed, useTemplateRef } from 'vue'
-import { formatDateTime, formatElapsed, shortId } from '../../shared/ui/format'
+import { formatCount, formatDateTime, formatElapsed, shortId } from '../../shared/ui/format'
 import StatusNotice from '../../shared/ui/StatusNotice.vue'
 import { SPEEDS, type ReplayModel, type Speed } from './model'
 import type { ReplayMsg } from './msg'
@@ -80,7 +80,7 @@ function togglePlay(): void {
 function markerTitle(count: number, first: number): string {
   const event = ready.value?.items[first]
   if (event === undefined) return ''
-  return count > 1 ? `${String(count)} events from ${formatDateTime(event.occurred_at)}` : `${event.kind} ${event.path}`
+  return count > 1 ? `${formatCount(count)} events from ${formatDateTime(event.occurred_at)}` : `${event.kind} ${event.path}`
 }
 </script>
 
@@ -111,7 +111,7 @@ function markerTitle(count: number, first: number): string {
           {{ formatElapsed(ready.player.positionMs - ready.player.startMs) }}
           <span class="total">/ {{ formatElapsed(ready.player.endMs - ready.player.startMs) }}</span>
         </span>
-        <span class="count">{{ current + 1 }} / {{ ready.items.length }} events</span>
+        <span class="count">{{ formatCount(current + 1) }} / {{ formatCount(ready.items.length) }} events</span>
       </template>
       <button type="button" class="btn exit" @click="emit('exit')">Exit replay</button>
     </div>
@@ -148,12 +148,12 @@ function markerTitle(count: number, first: number): string {
         :style="{ left: `${marker.offset * 100}%` }"
         :title="markerTitle(marker.count, marker.firstIndex)"
       >
-        <template v-if="marker.count > 1">{{ marker.count }}</template>
+        <template v-if="marker.count > 1">{{ formatCount(marker.count) }}</template>
       </span>
       <div v-if="ready" class="playhead" :style="{ left: `${progress * 100}%` }" />
     </div>
 
-    <StatusNotice v-if="model.phase === 'loading'">Loading {{ model.items.length }} events…</StatusNotice>
+    <StatusNotice v-if="model.phase === 'loading'">Loading {{ formatCount(model.items.length) }} events…</StatusNotice>
     <StatusNotice v-else-if="model.phase === 'failed'" tone="error" action="Retry" @action="emit('msg', { type: 'RetryRequested' })">
       {{ model.error }}
     </StatusNotice>

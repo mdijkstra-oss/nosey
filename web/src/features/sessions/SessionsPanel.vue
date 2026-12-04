@@ -65,8 +65,11 @@ function duration(session: Session): string {
       {{ model.error }}
     </StatusNotice>
     <StatusNotice v-else-if="model.status === 'ready' && model.items.length === 0">No sessions yet.</StatusNotice>
+    <StatusNotice v-if="model.moreError" tone="error" action="Retry" @action="emit('msg', { type: 'MoreRequested' })">
+      {{ model.moreError }}
+    </StatusNotice>
     <button
-      v-if="model.nextCursor !== null"
+      v-else-if="model.nextCursor !== null"
       type="button"
       class="btn btn-ghost more"
       :disabled="model.loadingMore"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatClock, formatDuration, formatElapsed } from './format'
+import { formatClock, formatCount, formatDuration, formatElapsed } from './format'
 
 describe('format', () => {
   it('formats a time as a log clock with milliseconds', () => {
@@ -11,6 +11,17 @@ describe('format', () => {
 
     // ✅ Then it reads hours, minutes, seconds and milliseconds
     expect(text).toBe('09:01:03.210')
+  })
+
+  it('formats a count with digit groups', () => {
+    // 📦 Given a count over one thousand
+    const value = 1234567
+
+    // ⚡ When it is formatted
+    const text = formatCount(value)
+
+    // ✅ Then it has comma groups
+    expect(text).toBe('1,234,567')
   })
 
   it.each([

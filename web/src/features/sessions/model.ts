@@ -7,6 +7,7 @@ export interface SessionsModel {
   readonly items: readonly Session[]
   readonly nextCursor: string | null
   readonly loadingMore: boolean
+  readonly moreError: string | null
 }
 
 /** Live sessions first, then newest start first (the backend order within each group). */

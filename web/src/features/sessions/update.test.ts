@@ -60,6 +60,24 @@ describe('sessions update', () => {
     expect(next.nextCursor).toBeNull()
   })
 
+  it('shows a failed older page and clears it on retry', () => {
+    // 📦 Given a loaded first page with a cursor and an older page in flight
+    const a = makeSession({ session_id: 'a' })
+    const model = update(init()[0], { type: 'FirstPageLoaded', generation: 1, page: { items: [a], next_cursor: 'n1' } })[0]
+    const [loading] = update(model, { type: 'MoreRequested' })
+
+    // ⚡ When the older page fails and the user retries
+    const [failed] = update(loading, { type: 'MorePageFailed', generation: 1, error: 'down' })
+    const [retrying, effects] = update(failed, { type: 'MoreRequested' })
+
+    // ✅ Then the error shows next to the loaded list, and the retry clears it and fetches again
+    expect(failed.moreError).toBe('down')
+    expect(failed.status).toBe('ready')
+    expect(failed.items).toEqual([a])
+    expect(retrying.moreError).toBeNull()
+    expect(effects).toEqual([{ type: 'FetchMore', generation: 1, cursor: 'n1' }])
+  })
+
   it('orders live sessions first, then by start time, newest first', () => {
     // 📦 Given ended and live sessions in random order
     const old = makeSession({ session_id: 'old', started_at: '2026-12-03T10:00:00.000Z' })

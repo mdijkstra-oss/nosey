@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { FacetSelection, Filters } from '../../shared/api/filters'
+import { formatCount } from '../../shared/ui/format'
 import StatusNotice from '../../shared/ui/StatusNotice.vue'
 import { facetGroups } from './groups'
 import type { FacetsModel } from './model'
@@ -26,7 +27,7 @@ const groups = computed(() => facetGroups(props.model.facets, props.filters))
         <span class="value" :class="{ mono: group.key !== 'kind' && group.key !== 'is_sensitive' }" :title="option.label">
           {{ option.label }}
         </span>
-        <span class="count mono">{{ option.count.toLocaleString() }}</span>
+        <span class="count mono">{{ formatCount(option.count) }}</span>
       </label>
       <p v-if="group.options.length === 0" class="empty">—</p>
     </fieldset>
