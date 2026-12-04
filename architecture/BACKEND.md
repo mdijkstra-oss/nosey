@@ -15,7 +15,7 @@ backend/
     health/            GET /healthz
     webhook/           POST /webhooks/webfuse
     ingest/            POST /v1/events, URL handling
-    dashboard/         basic auth, sessions, events, facets, SSE stream, LISTEN connection
+    dashboard/         sessions, events, facets, SSE stream, LISTEN connection
     wiretime/          the wire time format, shared by ingest and dashboard
     migrations/        embedded goose migrations (00001_init.sql, 00002_audit_event_seq.sql), grants.sql, Run
     postgres/          Connect: a pool, after a wait with backoff until the database answers
@@ -46,7 +46,6 @@ backend/
 | `DATABASE_URL` | app role connection | required |
 | `DATABASE_OWNER_URL` | owner role connection, migration at start only | required |
 | `WEBFUSE_WEBHOOK_SECRET` | webhook signature key | required |
-| `BACKEND_BASIC_AUTH_USER`, `BACKEND_BASIC_AUTH_PASSWORD` | dashboard credentials | required |
 | `BACKEND_CORS_ORIGIN` | allowed origin for ingest | `*` |
 | `BACKEND_SENSITIVE_PATHS` | comma-separated path prefixes | `/checkout,/billing,/settings` |
 | `BACKEND_API_DOCS` | serves `/openapi.json`, `/openapi.yaml` and `/docs`. Local only, production leaves it unset | `false` |
@@ -55,17 +54,18 @@ The backend does not hold `WEBFUSE_SPACE_KEY`. No backend flow calls the Webfuse
 
 ## Endpoints
 
-| Method and path | Caller | Auth | Success |
+| Method and path | Caller | Check | Success |
 |---|---|---|---|
 | `GET /healthz` | Scaleway health check | none | `200` |
 | `POST /webhooks/webfuse` | Webfuse | HMAC signature in `webhook-signature` | `200` |
 | `OPTIONS /v1/events` | browser preflight | none | `204` |
 | `POST /v1/events` | extension background | live session id in `X-Session-Id` | `201` |
-| `GET /v1/auth` | web container (`forward_auth`) | basic auth | `204` |
-| `GET /v1/sessions` | dashboard | basic auth | page of sessions |
-| `GET /v1/events` | dashboard | basic auth | page of events |
-| `GET /v1/events/facets` | dashboard | basic auth | counts per facet value |
-| `GET /v1/events/stream` | dashboard | basic auth | SSE stream |
+| `GET /v1/sessions` | dashboard | basic auth in the gateway | page of sessions |
+| `GET /v1/events` | dashboard | basic auth in the gateway | page of events |
+| `GET /v1/events/facets` | dashboard | basic auth in the gateway | counts per facet value |
+| `GET /v1/events/stream` | dashboard | basic auth in the gateway | SSE stream |
+
+- The backend has no public endpoint. Every request except the Scaleway health check comes through the gateway (`GATEWAY.md`).
 
 - Errors are RFC 9457 problem details (`application/problem+json`), the Huma default: `status`, `title`, `detail` and, for validation, `errors` with `location` (for example `body.url`, `query.cursor`) and `message`.
 - A body or query that breaks a rule gets `422`. A body that is not JSON gets `400`.
@@ -74,11 +74,8 @@ The backend does not hold `WEBFUSE_SPACE_KEY`. No backend flow calls the Webfuse
 
 ## Dashboard authentication
 
-- The dashboard routes (`GET /v1/...`) need basic auth. `/healthz`, the ingest routes and the webhook route do not.
-- The backend checks the credentials against `BACKEND_BASIC_AUTH_USER` and `BACKEND_BASIC_AUTH_PASSWORD` with a constant-time compare.
-- A failed check returns `401` with `WWW-Authenticate: Basic realm="nosey", charset="UTF-8"`, so the browser asks for the password. The check is a Huma operation middleware of the dashboard slice, so it runs before the input is parsed.
-- The backend is public, because the extension and Webfuse call it. So the check must be in the backend, not in a proxy in front of the dashboard.
-- Basic auth sends the password on every request. HTTPS on every route makes this safe.
+- The backend does not check a login. The gateway asks for basic auth before a request reaches a dashboard route (`GATEWAY.md`, Login).
+- The backend has no public endpoint, so the gateway is the only way to the dashboard routes.
 
 ## Webhooks
 
@@ -114,6 +111,8 @@ The docs say: the signature is HMAC-SHA256 with the webhook secret, it is in the
 ## Session authentication
 
 The session id is the credential. The backend accepts an ingest request only for a session it learned about from a signed `space.session.started` webhook and that has not ended.
+
+Each request to the backend passes the gateway. The diagram leaves the gateway out.
 
 ```mermaid
 sequenceDiagram
@@ -174,8 +173,9 @@ sequenceDiagram
 
 The checks before the body is read are Huma operation middlewares, in this order: CORS, per-IP limit, content type, session lookup with the per-session limit. The rate limiters (`tollbooth`, a token bucket per key) are in memory, per instance.
 
-- The per-IP limit keys on the last `X-Forwarded-For` entry, because the Scaleway gateway appends the caller there. A client can forge only the earlier entries.
-- `tollbooth` has no `RemoteAddr` fallback. All requests without `X-Forwarded-For` share one key, so the limit still holds for them. In production the gateway always adds the header. In local development (`go run`, `scripts/fake-session.sh`) all requests share the one bucket of 20 per second, burst 40.
+- The per-IP limit keys on the first `X-Forwarded-For` entry. The gateway replaces the header with the one client address it reads from `X-Real-IP`, which Scaleway sets (`GATEWAY.md`, Client address). The Scaleway docs do not say if the private endpoint appends to the header. A proxy that appends leaves the first entry unchanged. `IndexFromRight: math.MaxInt` selects it, because `tollbooth` clamps an index past the left end to the first entry. 🧪 `TestHandlerRateLimitsOnTheAddressTheGatewayWrote`
+- A client cannot reach the backend directly, so a client cannot write the first entry.
+- `tollbooth` has no `RemoteAddr` fallback. All requests without `X-Forwarded-For` share one key, so the limit still holds for them. The gateway always sets the header. With `go run` and no gateway (`scripts/fake-session.sh` against `:8080`), all requests share the one bucket of 20 per second, burst 40.
 - Ingest responses carry no rate limit headers. With `max_scale` 2, the real limit can be twice the value. This is acceptable for this scale.
 
 ### CORS
@@ -185,7 +185,7 @@ CORS is a browser rule, not a security control here. A client outside a browser 
 - `github.com/rs/cors` applies the policy: origin `BACKEND_CORS_ORIGIN` (`*` allowed), method `POST`, headers `Content-Type` and `X-Session-Id`, max age 600, no credentials. A preflight (`OPTIONS /v1/events` with `Access-Control-Request-Method`) gets `204` without auth and echoes the allowed method and headers it asked for. `POST /v1/events` gets `Access-Control-Allow-Origin`. A request from an origin that is not allowed gets no CORS headers.
 - The Webfuse docs say only that the background runs on "a dedicated extensions origin (`extensions.<your-domain>`)". They do not give the exact value. So `BACKEND_CORS_ORIGIN` starts as `*`.
 - The access log holds the `Origin` of each request. After the first real session, set `BACKEND_CORS_ORIGIN` to the value that ingest requests carry.
-- The dashboard routes send no CORS headers. The dashboard calls them from its own origin through Caddy (see `WEB.md`).
+- The dashboard routes send no CORS headers. The dashboard calls them from its own origin through the gateway (see `GATEWAY.md`).
 
 ## Ingest body
 
@@ -447,4 +447,4 @@ The hub closes streams instead of losing rows. A closed stream makes the browser
 
 - `make up` in `backend/` starts `postgres:17` from `infra/local/compose.yaml` and creates the two roles (`INFRA.md`, Local database).
 - `go run ./cmd/server` with `backend/.env` (copy of `.env.example`). `github.com/joho/godotenv` loads it and does not replace a variable that the environment already holds. A missing file is not an error.
-- `scripts/fake-session.sh` sends a signed `space.session.started` webhook and a few ingest events, so the dashboard has data without Webfuse.
+- `scripts/fake-session.sh` sends a signed `space.session.started` webhook and a few ingest events, so the dashboard has data without Webfuse. `BASE_URL` selects the target: `http://localhost:8080` (default, `go run`) or `http://localhost:8380` (the local stack with the gateway, `GATEWAY.md`).

@@ -1,6 +1,6 @@
 # Architecture
 
-This file holds decisions that apply to more than one part of the monorepo. Decisions for one part only live in that part's file: `BACKEND.md`, `WEB.md`, `EXTENSION.md`, `INFRA.md`.
+This file holds decisions that apply to more than one part of the monorepo. Decisions for one part only live in that part's file: `BACKEND.md`, `WEB.md`, `GATEWAY.md`, `EXTENSION.md`, `INFRA.md`.
 
 Real-time session activity analyzer for Webfuse sessions. It has two parts:
 
@@ -11,7 +11,7 @@ Real-time session activity analyzer for Webfuse sessions. It has two parts:
 
 - Webfuse is a rewriting web proxy. A Space is a configuration with a persistent URL. Opening the Space starts a Session.
 - Webfuse injects the extensions installed in a Space into every session of that Space. End users install nothing.
-- The backend must send CORS headers and must be reachable over public HTTPS.
+- The backend must send CORS headers. Its ingest and webhook routes must be reachable over public HTTPS. The gateway makes them reachable (`GATEWAY.md`).
 
 ## Stack
 
@@ -21,8 +21,9 @@ Real-time session activity analyzer for Webfuse sessions. It has two parts:
 | Frontend (dashboard) | Vue 3, TypeScript |
 | Extension | TypeScript, Manifest V3 |
 | Database | PostgreSQL (Scaleway Managed Database) |
-| Hosting | Scaleway Serverless Containers (backend, web) |
-| Web container | Caddy (static files, forwards `/v1/*` to the backend) |
+| Hosting | Scaleway Serverless Containers (gateway, backend, web) |
+| Gateway container | Caddy (the only public entry: domains, routes, dashboard login) |
+| Web container | Caddy (static files) |
 | Infrastructure as code | OpenTofu with the `scaleway/scaleway` provider |
 
 ## Repository
@@ -33,6 +34,7 @@ One monorepo:
 /backend              Go module
 /web                  Vue dashboard
 /extension            MV3 extension
+/gateway              Caddy gateway
 /packages/contract    shared JSON fixtures for the wire format
 /packages/eslint-rules custom ESLint rule given-when-then
 /infra                OpenTofu
@@ -94,11 +96,22 @@ Session lifecycle (session started, session ended) comes from Webfuse webhooks, 
 - The webhook signing secret stays on the server. The Webfuse Space API key stays in CI (extension deploy) and in `infra/.env`. The backend does not hold it.
 - CORS is not the security control for ingest. The session id is (see `BACKEND.md`, Session authentication).
 - The backend redacts query values and fragments from URLs before it stores them, because the audit log is append-only.
-- The dashboard API needs basic auth. The backend checks it (see `BACKEND.md`). The dashboard static files are public.
+- The gateway is the only public entry. The backend and the web container have no public endpoint.
+- The dashboard and the dashboard API need basic auth. The gateway checks it (see `GATEWAY.md`). Ingest and the webhook do not need it, because they have their own checks.
 
 ## Hosting
 
-The backend and the web dashboard run as Scaleway Serverless Containers at `nosey-api.mdijkstra.dev` and `nosey.mdijkstra.dev`. The extension is a zip uploaded to the Webfuse Space. Details, CI/CD and OpenTofu are in `INFRA.md`.
+The gateway, the backend and the web dashboard run as Scaleway Serverless Containers. Both domains, `nosey-api.mdijkstra.dev` and `nosey.mdijkstra.dev`, point to the gateway. The gateway forwards to the private endpoints of the backend and the web container. The extension is a zip uploaded to the Webfuse Space. Details, CI/CD and OpenTofu are in `INFRA.md`.
+
+```mermaid
+flowchart LR
+    X[Extension] -->|POST /v1/events| G
+    F[Webfuse] -->|POST /webhooks/webfuse| G
+    U[Browser] -->|basic auth| G
+    G[Gateway, public] -->|ingest, webhook, GET /v1/*| B[Backend, private]
+    G -->|other paths| W[Web, private]
+    B --> D[(PostgreSQL, private)]
+```
 
 ## Configuration and secrets
 
@@ -107,7 +120,7 @@ Values are split by kind and stored in one place each. OpenTofu creates the stor
 ### Naming
 
 - `UPPER_SNAKE_CASE`.
-- The prefix names the system the value belongs to: `WEBFUSE_`, `SCW_`, `DATABASE_`, `BACKEND_`. `PORT` is the one exception.
+- The prefix names the system the value belongs to: `WEBFUSE_`, `SCW_`, `DATABASE_`, `BACKEND_`, `WEB_`, `GATEWAY_`. `PORT` is the one exception.
 - The same name is used in every place the value appears (GitHub, Scaleway, `.env`, OpenTofu variable `lower_snake_case` of the same words).
 
 ### Values
@@ -119,24 +132,25 @@ Values are split by kind and stored in one place each. OpenTofu creates the stor
 | `WEBFUSE_EXTENSION_ID` | variable | CI (extension deploy) | Webfuse Studio |
 | `WEBFUSE_SPACE_KEY` | secret | CI (extension deploy), `make webhook` | Webfuse Space settings → API |
 | `WEBFUSE_WEBHOOK_SECRET` | secret | backend (webhook signature check) | Webfuse Space settings → API |
-| `BACKEND_PUBLIC_URL` | variable | extension build (`env` and `host_permissions`), web container (Caddy upstream) | OpenTofu output |
+| `BACKEND_PUBLIC_URL` | variable | extension build (`env` and `host_permissions`), `make webhook` | OpenTofu output (the gateway host `nosey-api`) |
+| `BACKEND_PRIVATE_URL`, `WEB_PRIVATE_URL` | variable | gateway (Caddy upstreams) | OpenTofu (container private endpoints) |
 | `BACKEND_CORS_ORIGIN` | variable | backend (ingest CORS) | `*` first, then the logged extension origin |
 | `BACKEND_SENSITIVE_PATHS` | variable | backend (sensitive flag) | OpenTofu variable |
-| `BACKEND_BASIC_AUTH_USER` | secret | backend (dashboard auth) | OpenTofu (fixed value `nosey`) |
-| `BACKEND_BASIC_AUTH_PASSWORD` | secret | backend (dashboard auth) | OpenTofu (`random_password`) |
+| `GATEWAY_BASIC_AUTH_USER` | variable | gateway (dashboard login) | OpenTofu (fixed value `nosey`) |
+| `GATEWAY_BASIC_AUTH_HASH` | secret | gateway (dashboard login) | OpenTofu (`random_password` `bcrypt_hash`). The plain password is an OpenTofu output only |
 | `DATABASE_URL` | secret | backend (app role, all requests) | OpenTofu (managed database user) |
 | `DATABASE_OWNER_URL` | secret | backend (migration at start only) | OpenTofu (managed database user) |
 | `SCW_ACCESS_KEY`, `SCW_SECRET_KEY` | secret | CI (image push, container deploy) | OpenTofu (`nosey-ci` IAM key) |
 | `SCW_DEFAULT_PROJECT_ID`, `SCW_DEFAULT_ORGANIZATION_ID`, `SCW_DEFAULT_REGION` | variable | CI (container deploy) | OpenTofu |
-| `SCW_REGISTRY_ENDPOINT`, `SCW_BACKEND_CONTAINER_ID`, `SCW_WEB_CONTAINER_ID` | variable | CI (image push, container deploy) | OpenTofu |
-| `PORT` | variable | backend, web container | container setting (8080). The one name without a system prefix, because it is the container convention |
+| `SCW_REGISTRY_ENDPOINT`, `SCW_BACKEND_CONTAINER_ID`, `SCW_WEB_CONTAINER_ID`, `SCW_GATEWAY_CONTAINER_ID` | variable | CI (image push, container deploy) | OpenTofu |
+| `PORT` | variable | backend, web and gateway containers | container setting (8080). The one name without a system prefix, because it is the container convention |
 
 ### Where values live
 
 | Place | Holds |
 |---|---|
 | GitHub Environment (`production`; one per environment) | CI variables and CI secrets |
-| Container secret environment variables (set by OpenTofu) | backend runtime secrets |
+| Container secret environment variables (set by OpenTofu) | backend and gateway runtime secrets |
 | `.env` per app (gitignored), `.env.example` committed | local development values |
 | OpenTofu state | everything OpenTofu manages, so the state is a secret |
 

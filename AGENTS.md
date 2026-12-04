@@ -3,7 +3,7 @@
 Architecture and decisions live in `architecture/`:
 
 - `architecture/ARCHITECTURE.md` holds decisions that apply to more than one part of the monorepo (backend, web, extension, contract, infra).
-- A decision that applies to one part only goes in that part's file: `architecture/BACKEND.md`, `architecture/WEB.md`, `architecture/EXTENSION.md`, `architecture/INFRA.md`.
+- A decision that applies to one part only goes in that part's file: `architecture/BACKEND.md`, `architecture/WEB.md`, `architecture/GATEWAY.md`, `architecture/EXTENSION.md`, `architecture/INFRA.md`.
 - When a decision in `ARCHITECTURE.md` turns out to concern one part only, move it to that part's file. Do not keep a copy in both.
 
 ## Webfuse
@@ -93,7 +93,15 @@ Architecture and decisions live in `architecture/`:
 - The backend validates every ingest request at runtime. Target: 🧪 invalid ingest fixtures against the HTTP handler
 - Ingest sends the CORS headers from `BACKEND_CORS_ORIGIN`, and answers the preflight without auth. Target: 🧪 HTTP handler test
 - A stored URL has no query values and no fragment. Target: 🧪 ingest unit test
-- Dashboard routes return `401` without valid basic auth. Ingest and webhook routes do not ask for it. Target: 🧪 HTTP handler test
+
+## Gateway
+
+**✅ Enforced**
+- Every route returns `401` without valid basic auth, except `/healthz`, ingest (`OPTIONS` and `POST /v1/events`) and the webhook (`POST /webhooks/webfuse`). These do not ask for it. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
+- The backend gets one `X-Forwarded-For` entry, the client from `X-Real-IP`, and no `Authorization` header. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
+
+**⚠️ Not enforced**
+- Backend and web have no public endpoint and no custom domain. Only the gateway is public. Target: 🧪 `tofu test` on `infra/container.tf` and `infra/domains.tf`
 
 ## Configuration
 

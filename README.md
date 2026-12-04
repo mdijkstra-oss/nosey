@@ -3,7 +3,7 @@
 Real-time activity analyzer for Webfuse sessions.
 
 - Dashboard: https://nosey.mdijkstra.dev (basic auth)
-- API: https://nosey-api.mdijkstra.dev
+- API: https://nosey-api.mdijkstra.dev (ingest and webhook. The dashboard API needs basic auth)
 - Webfuse space: https://surfly.online/+nosey/ (members only)
 
 ## What it does
@@ -12,6 +12,7 @@ Real-time activity analyzer for Webfuse sessions.
 - The extension sends every navigation and every form submit to the backend. A URL change detector also finds navigations in single-page apps.
 - The backend groups URLs by host and path pattern (`/user/:id`) and marks sensitive paths (for example `/checkout`, `/billing`, `/settings`). It removes query values before it stores a URL.
 - A Go backend stores these events in an append-only audit log in PostgreSQL. It learns about session start and end from signed Webfuse webhooks.
+- A Caddy gateway is the only public entry. It asks for the dashboard login and forwards to the backend and the dashboard, which have no public endpoint.
 - A Vue dashboard lists sessions and their events, live. After a session ends, it replays the events in their original order and pace, with play, pause, speed and a timeline you can drag.
 
 ## Repository
@@ -20,6 +21,7 @@ Real-time activity analyzer for Webfuse sessions.
 /backend              Go backend
 /web                  Vue dashboard
 /extension            Webfuse extension (Manifest V3)
+/gateway              Caddy gateway, the only public entry
 /packages/contract    shared JSON fixtures for the wire format
 /packages/eslint-rules custom ESLint rule
 /infra                OpenTofu (Scaleway, DNS, GitHub Environment)
@@ -32,8 +34,10 @@ Needs Docker, Go, Node (current LTS) and pnpm.
 1. `cp backend/.env.example backend/.env`, `cp web/.env.example web/.env`.
 2. `make -C backend up` (PostgreSQL 17 with the two roles, from `infra/local/compose.yaml`).
 3. `cd backend && go run ./cmd/server` (runs the migration, listens on `:8080`).
-4. `pnpm install && pnpm --filter web dev`, then open the URL Vite prints. The user and password are in `backend/.env`.
+4. `pnpm install && pnpm --filter web dev`, then open the URL Vite prints. The dev server asks for no login.
 5. `backend/scripts/fake-session.sh` sends a signed session-start webhook and a few events, so you see data without Webfuse.
+
+The whole stack with the gateway in front, as in production: `docker compose -f infra/local/compose.yaml --profile stack up -d --build`, then open http://localhost:8380 (user `nosey`, password `local-dashboard-pw`) and run `BASE_URL=http://localhost:8380 backend/scripts/fake-session.sh`. Only the gateway has a host port.
 
 Tests: `cd backend && go test ./...` and `pnpm -r test`. The backend integration tests need the local Postgres (`make -C backend up`) and the variables `NOSEY_TEST_DATABASE_URL` (owner role) and `NOSEY_TEST_APP_DATABASE_URL` (app role) from `backend/.env.example`. Without them they skip.
 
@@ -41,7 +45,7 @@ Tests: `cd backend && go test ./...` and `pnpm -r test`. The backend integration
 
 The first deploy is in `architecture/INFRA.md` (First deploy order). After that:
 
-- A push to `main` deploys the part that changed (`backend`, `web`, `extension`) with GitHub Actions.
+- A push to `main` deploys the part that changed (`backend`, `web`, `gateway`, `extension`) with GitHub Actions.
 - Infrastructure changes: `cd infra && make plan && make apply`.
 - The extension upload does not reload running sessions. Start a new session to get the new version.
 
@@ -59,7 +63,8 @@ The first deploy is in `architecture/INFRA.md` (First deploy order). After that:
 
 - `architecture/ARCHITECTURE.md`: decisions that apply to more than one part.
 - `architecture/BACKEND.md`: endpoints, API shapes, session authentication, database schema, URL handling, live updates.
-- `architecture/WEB.md`: dashboard layout, replay, authentication, container.
+- `architecture/WEB.md`: dashboard layout, replay, container.
+- `architecture/GATEWAY.md`: routes, dashboard login, client address, security headers.
 - `architecture/EXTENSION.md`: capture, URL change detector, forward, overlay, build and deploy.
 - `architecture/INFRA.md`: Scaleway resources, domains, OpenTofu, CI/CD, first deploy order.
 - `AGENTS.md`: rules for contributors and agents, and how each rule is enforced.
