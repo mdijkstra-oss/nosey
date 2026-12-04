@@ -85,7 +85,7 @@ resource "scaleway_container" "gateway" {
   memory_limit_bytes = 128 * 1000 * 1000
   cpu_limit          = 140
 
-  # Webfuse and the extension call it. It asks for the dashboard login itself.
+  # Webfuse and the dashboard browser call it. It asks for the dashboard login itself.
   privacy                = "public"
   https_connections_only = true
 
