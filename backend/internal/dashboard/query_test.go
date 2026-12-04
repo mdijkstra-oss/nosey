@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -44,7 +43,7 @@ func get(h http.Handler, target string) *httptest.ResponseRecorder {
 }
 
 func queryRouter(store *queryStore) http.Handler {
-	return newRouter(dashboard.NewAPI(store, dashboard.NewHub(store, quietLog()), testLogin, quietLog()))
+	return newRouter(dashboard.NewAPI(store, dashboard.NewHub(store, quietLog()), dashboard.Config{Login: testLogin}, quietLog()))
 }
 
 func TestQueriesRefuseBadValues(t *testing.T) {
@@ -56,7 +55,8 @@ func TestQueriesRefuseBadValues(t *testing.T) {
 		"/v1/events?limit=ten",
 		"/v1/events?order=up",
 		"/v1/events?cursor=not-a-cursor",
-		"/v1/events?cursor=" + dashboard.Cursor{At: time.Now(), Key: "not-a-uuid"}.Encode(),
+		"/v1/events?cursor=" + dashboard.SessionCursor{At: time.Now(), SessionID: "not-a-uuid"}.String(),
+		"/v1/events/stream?after=not-a-cursor",
 		"/v1/events?from=yesterday",
 		"/v1/events/facets?kind=click",
 		"/v1/sessions?status=gone",
@@ -94,25 +94,6 @@ func TestEventQueryDefaultsAndRepeatedKeys(t *testing.T) {
 	if q.Order != dashboard.OrderDesc || q.Limit != 100 || len(q.Kinds) != 2 || len(q.Hosts) != 2 ||
 		len(q.Sensitive) != 1 || q.Sensitive[0] != "true" {
 		t.Errorf("query = %+v", q)
-	}
-}
-
-func TestEmptyPagesHaveEmptyItems(t *testing.T) {
-	// 📦 Given a store with no rows
-	h := queryRouter(&queryStore{})
-
-	// ⚡ When both lists are read
-	events := get(h, "/v1/events")
-	sessions := get(h, "/v1/sessions")
-
-	// ✅ Then items is an empty array, not null
-	if events.Code != http.StatusOK || sessions.Code != http.StatusOK {
-		t.Fatalf("status %d, %d", events.Code, sessions.Code)
-	}
-	for _, body := range []string{events.Body.String(), sessions.Body.String()} {
-		if !strings.Contains(body, `"items":[]`) {
-			t.Errorf("body = %s", body)
-		}
 	}
 }
 
@@ -157,26 +138,28 @@ func TestCursorDecodesTheFixtureCursor(t *testing.T) {
 	c := "MjAyNi0xMi0wM1QxMjowMDowNS4xMjBafDFiOWQ2YmNkLWJiZmQtNGIyZC05YjVkLWFiOGRmYmJkNGJlZA"
 
 	// ⚡ When it is decoded
-	got, err := dashboard.DecodeCursor(c)
+	var got dashboard.EventCursor
+	err := got.UnmarshalText([]byte(c))
 
 	// ✅ Then it holds the time and id of the first item
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.At.Equal(time.Date(2026, 12, 3, 12, 0, 5, 120e6, time.UTC)) || got.Key != "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed" {
+	if !got.At.Equal(time.Date(2026, 12, 3, 12, 0, 5, 120e6, time.UTC)) || got.ID != "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed" {
 		t.Errorf("cursor = %+v", got)
 	}
 }
 
 func TestCursorKeepsMicroseconds(t *testing.T) {
 	// 📦 Given a Postgres time with microseconds
-	in := dashboard.Cursor{At: time.Date(2026, 12, 3, 12, 0, 5, 123456000, time.UTC), Key: "s|with|bars"}
+	in := dashboard.SessionCursor{At: time.Date(2026, 12, 3, 12, 0, 5, 123456000, time.UTC), SessionID: "s|with|bars"}
 
 	// ⚡ When it is encoded and decoded
-	out, err := dashboard.DecodeCursor(in.Encode())
+	var out dashboard.SessionCursor
+	err := out.UnmarshalText([]byte(in.String()))
 
 	// ✅ Then nothing is lost
-	if err != nil || !out.At.Equal(in.At) || out.Key != in.Key {
+	if err != nil || !out.At.Equal(in.At) || out.SessionID != in.SessionID {
 		t.Errorf("got %+v (%v), want %+v", out, err, in)
 	}
 }

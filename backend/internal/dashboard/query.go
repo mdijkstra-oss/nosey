@@ -6,7 +6,6 @@ import (
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
-	"github.com/danielgtaylor/huma/v2"
 )
 
 // EventFilter holds the filters of GET /v1/events, /v1/events/facets and
@@ -33,38 +32,18 @@ const (
 // EventQuery is one page request of GET /v1/events.
 type EventQuery struct {
 	EventFilter
-	Order  Order  `query:"order" enum:"desc,asc" default:"desc"`
-	Cursor string `query:"cursor" doc:"next_cursor of the previous page"`
-	Limit  int    `query:"limit" default:"100" minimum:"1" maximum:"500"`
-}
-
-func (q *EventQuery) Resolve(huma.Context) []error {
-	if q.Cursor == "" {
-		return nil
-	}
-	if _, err := decodeEventCursor(q.Cursor); err != nil {
-		return []error{&huma.ErrorDetail{Location: "query.cursor", Message: err.Error(), Value: q.Cursor}}
-	}
-	return nil
+	Order  Order       `query:"order" enum:"desc,asc" default:"desc"`
+	Cursor EventCursor `query:"cursor" doc:"next_cursor of the previous page"`
+	Limit  int         `query:"limit" default:"100" minimum:"1" maximum:"500"`
 }
 
 // SessionQuery is one page request of GET /v1/sessions.
 type SessionQuery struct {
-	Statuses []Status  `query:"status,explode" enum:"live,ended"`
-	From     time.Time `query:"from" doc:"inclusive, on started_at"`
-	To       time.Time `query:"to" doc:"exclusive, on started_at"`
-	Cursor   string    `query:"cursor" doc:"next_cursor of the previous page"`
-	Limit    int       `query:"limit" default:"100" minimum:"1" maximum:"500"`
-}
-
-func (q *SessionQuery) Resolve(huma.Context) []error {
-	if q.Cursor == "" {
-		return nil
-	}
-	if _, err := DecodeCursor(q.Cursor); err != nil {
-		return []error{&huma.ErrorDetail{Location: "query.cursor", Message: err.Error(), Value: q.Cursor}}
-	}
-	return nil
+	Statuses []Status      `query:"status,explode" enum:"live,ended"`
+	From     time.Time     `query:"from" doc:"inclusive, on started_at"`
+	To       time.Time     `query:"to" doc:"exclusive, on started_at"`
+	Cursor   SessionCursor `query:"cursor" doc:"next_cursor of the previous page"`
+	Limit    int           `query:"limit" default:"100" minimum:"1" maximum:"500"`
 }
 
 // wants reports if the query lists status, or lists none.
@@ -72,36 +51,37 @@ func (q SessionQuery) wants(status Status) bool {
 	return len(q.Statuses) == 0 || slices.Contains(q.Statuses, status)
 }
 
+func (q SessionQuery) where() sq.And {
+	w := sq.And{}
+	switch live, ended := q.wants(StatusLive), q.wants(StatusEnded); {
+	case live && !ended:
+		w = append(w, sq.Eq{"ended_at": nil})
+	case ended && !live:
+		w = append(w, sq.NotEq{"ended_at": nil})
+	}
+	if !q.From.IsZero() {
+		w = append(w, sq.GtOrEq{"started_at": q.From})
+	}
+	if !q.To.IsZero() {
+		w = append(w, sq.Lt{"started_at": q.To})
+	}
+	return w
+}
+
 // StreamQuery opens GET /v1/events/stream.
 type StreamQuery struct {
 	EventFilter
-	After       string `query:"after" doc:"head_cursor of a GET /v1/events page"`
-	LastEventID string `header:"Last-Event-ID"`
+	After       SeqCursor `query:"after" doc:"head_cursor of a GET /v1/events page"`
+	LastEventID SeqCursor `header:"Last-Event-ID"`
 }
 
-func (q *StreamQuery) Resolve(huma.Context) []error {
-	if _, _, err := q.start(); err != nil {
-		location, value := "query.after", q.After
-		if q.LastEventID != "" {
-			location, value = "header.Last-Event-ID", q.LastEventID
-		}
-		return []error{&huma.ErrorDetail{Location: location, Message: err.Error(), Value: value}}
+// start is the stream position to resume after, zero for "now". Last-Event-ID
+// wins over after, because EventSource sends it on every reconnect.
+func (q StreamQuery) start() SeqCursor {
+	if !q.LastEventID.IsZero() {
+		return q.LastEventID
 	}
-	return nil
-}
-
-// start is the stream position to resume after. Last-Event-ID wins over
-// after, because EventSource sends it on every reconnect. ok is false for "now".
-func (q StreamQuery) start() (seq int64, ok bool, err error) {
-	cursor := q.LastEventID
-	if cursor == "" {
-		cursor = q.After
-	}
-	if cursor == "" {
-		return 0, false, nil
-	}
-	seq, err = DecodeSeqCursor(cursor)
-	return seq, err == nil, err
+	return q.After
 }
 
 // Matches applies the filter to one event in memory, for the live stream.
@@ -131,8 +111,6 @@ const (
 	FacetSensitive   Facet = "is_sensitive"
 	FacetSession     Facet = "session_id"
 )
-
-var allFacets = []Facet{FacetKind, FacetHost, FacetPathPattern, FacetSensitive, FacetSession}
 
 // psql builds Postgres statements with $n placeholders.
 var psql = sq.StatementBuilder.PlaceholderFormat(sq.Dollar)

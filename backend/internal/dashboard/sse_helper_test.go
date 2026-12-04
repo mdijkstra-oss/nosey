@@ -32,8 +32,10 @@ func newRouter(api *dashboard.API) http.Handler {
 // streamServer must be closed with t.Cleanup before any stream opens: cleanups
 // run last-in first-out, so the streams end before Close waits for them. The
 // short ping lets openStream see when the stream is live.
-func streamServer(api *dashboard.API) *httptest.Server {
-	return httptest.NewServer(newRouter(api.WithPing(20 * time.Millisecond)))
+func streamServer(store dashboard.Store, hub *dashboard.Hub, cfg dashboard.Config) *httptest.Server {
+	cfg.Login = testLogin
+	cfg.Ping = 20 * time.Millisecond
+	return httptest.NewServer(newRouter(dashboard.NewAPI(store, hub, cfg, quietLog())))
 }
 
 type sseMessage struct {

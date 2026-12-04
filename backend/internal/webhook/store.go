@@ -36,8 +36,11 @@ func (s *PgStore) Apply(ctx context.Context, d Delivery) (bool, error) {
 	applied := false
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, insertDelivery, d.SequenceID)
-		if err != nil || tag.RowsAffected() == 0 {
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil // a repeat delivery: this sequence_id was applied before
 		}
 		applied = true
 		if d.Ended {
@@ -45,8 +48,11 @@ func (s *PgStore) Apply(ctx context.Context, d Delivery) (bool, error) {
 		} else {
 			tag, err = tx.Exec(ctx, insertStarted, d.SessionID, d.SpaceID, d.StartedAt)
 		}
-		if err != nil || tag.RowsAffected() == 0 {
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil // the session already existed or already ended: no change to notify
 		}
 		_, err = tx.Exec(ctx, notifySession, d.SessionID)
 		return err

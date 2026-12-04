@@ -81,7 +81,9 @@ func allPages(ctx context.Context, store *dashboard.PgStore, q dashboard.EventQu
 		if page.NextCursor == nil {
 			return ids, pages, nil
 		}
-		q.Cursor = *page.NextCursor
+		if err := q.Cursor.UnmarshalText([]byte(*page.NextCursor)); err != nil {
+			return nil, pages, err
+		}
 	}
 }
 
@@ -149,20 +151,23 @@ func TestEventsPageHeadCursor(t *testing.T) {
 	emptyPage, emptyErr := store.Events(ctx, dashboard.EventQuery{
 		EventFilter: dashboard.EventFilter{SessionIDs: []string{empty}}, Order: dashboard.OrderDesc, Limit: 100,
 	})
-	var head, emptyHead int64
+	var head, emptyHead dashboard.SeqCursor
 	if err == nil && page.HeadCursor != nil {
-		head, err = dashboard.DecodeSeqCursor(*page.HeadCursor)
+		err = head.UnmarshalText([]byte(*page.HeadCursor))
 	}
 	if emptyErr == nil && emptyPage.HeadCursor != nil {
-		emptyHead, emptyErr = dashboard.DecodeSeqCursor(*emptyPage.HeadCursor)
+		emptyErr = emptyHead.UnmarshalText([]byte(*emptyPage.HeadCursor))
 	}
 
-	// ✅ Then both head cursors are stream positions at or past the newest row, and there is no next page
+	// ✅ Then both head cursors are stream positions at or past the newest row, there is no next page, and the empty page holds an empty list
 	if err != nil || emptyErr != nil || page.HeadCursor == nil || emptyPage.HeadCursor == nil {
 		t.Fatalf("head cursors %v, %v; errors %v, %v", page.HeadCursor, emptyPage.HeadCursor, err, emptyErr)
 	}
-	if head < newest || emptyHead < newest || page.NextCursor != nil {
-		t.Errorf("heads %d, %d, want at least %d; next %v", head, emptyHead, newest, page.NextCursor)
+	if emptyPage.Items == nil || len(emptyPage.Items) != 0 {
+		t.Errorf("empty page items = %#v", emptyPage.Items)
+	}
+	if head.Seq < newest || emptyHead.Seq < newest || page.NextCursor != nil {
+		t.Errorf("heads %d, %d, want at least %d; next %v", head.Seq, emptyHead.Seq, newest, page.NextCursor)
 	}
 }
 
@@ -229,7 +234,10 @@ func TestSessionsPaginationAndStatus(t *testing.T) {
 	var second dashboard.SessionsPage
 	var err2 error
 	if err1 == nil && first.NextCursor != nil {
-		second, err2 = store.Sessions(ctx, dashboard.SessionQuery{From: from, To: to, Cursor: *first.NextCursor, Limit: 2})
+		var c dashboard.SessionCursor
+		if err2 = c.UnmarshalText([]byte(*first.NextCursor)); err2 == nil {
+			second, err2 = store.Sessions(ctx, dashboard.SessionQuery{From: from, To: to, Cursor: c, Limit: 2})
+		}
 	}
 	live, err3 := store.Sessions(ctx, dashboard.SessionQuery{Statuses: []dashboard.Status{dashboard.StatusLive}, From: from, To: to, Limit: 10})
 	var got []string
@@ -302,7 +310,7 @@ func TestStreamReceivesNotifiedRows(t *testing.T) {
 	store := dashboard.NewPgStore(db.App)
 	hub := dashboard.NewHub(store, quietLog())
 	startListener(t, db, hub, pgtest.UniqueID("listen-"))
-	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()))
+	srv := streamServer(store, hub, dashboard.Config{})
 	t.Cleanup(srv.Close)
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	session := seedSession(t, db, "s-sse-", base)
@@ -355,7 +363,7 @@ func TestStreamResumesFromHeadCursor(t *testing.T) {
 	db := pgtest.Open(t)
 	store := dashboard.NewPgStore(db.App)
 	hub := dashboard.NewHub(store, quietLog())
-	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()))
+	srv := streamServer(store, hub, dashboard.Config{})
 	t.Cleanup(srv.Close)
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	session := seedSession(t, db, "s-head-", base)
@@ -388,7 +396,7 @@ func TestStreamResumeSendsARowThatCommittedOutOfSeqOrder(t *testing.T) {
 	ctx := context.Background()
 	store := dashboard.NewPgStore(db.App)
 	hub := dashboard.NewHub(store, quietLog())
-	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()))
+	srv := streamServer(store, hub, dashboard.Config{})
 	t.Cleanup(srv.Close)
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	session := seedSession(t, db, "s-order-", base)

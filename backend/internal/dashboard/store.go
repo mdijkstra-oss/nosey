@@ -43,26 +43,10 @@ func NewPgStore(pool *pgxpool.Pool) *PgStore { return &PgStore{pool: pool} }
 const sessionColumns = "session_id, space_id, started_at, ended_at"
 
 func (s *PgStore) Sessions(ctx context.Context, q SessionQuery) (SessionsPage, error) {
-	sel := psql.Select(sessionColumns).From("sessions").
+	sel := psql.Select(sessionColumns).From("sessions").Where(q.where()).
 		OrderBy("started_at DESC", "session_id DESC").Limit(uint64(q.Limit + 1))
-	switch live, ended := q.wants(StatusLive), q.wants(StatusEnded); {
-	case live && !ended:
-		sel = sel.Where(sq.Eq{"ended_at": nil})
-	case ended && !live:
-		sel = sel.Where(sq.NotEq{"ended_at": nil})
-	}
-	if !q.From.IsZero() {
-		sel = sel.Where(sq.GtOrEq{"started_at": q.From})
-	}
-	if !q.To.IsZero() {
-		sel = sel.Where(sq.Lt{"started_at": q.To})
-	}
-	if q.Cursor != "" {
-		c, err := DecodeCursor(q.Cursor)
-		if err != nil {
-			return SessionsPage{}, err
-		}
-		sel = sel.Where(sq.Expr("(started_at, session_id) < (?, ?)", c.At, c.Key))
+	if c := q.Cursor; !c.IsZero() {
+		sel = sel.Where(sq.Expr("(started_at, session_id) < (?, ?)", c.At, c.SessionID))
 	}
 	sql, args, err := sel.ToSql()
 	if err != nil {
@@ -76,12 +60,8 @@ func (s *PgStore) Sessions(ctx context.Context, q SessionQuery) (SessionsPage, e
 	if err != nil {
 		return SessionsPage{}, err
 	}
-	page := SessionsPage{Items: items}
-	if len(items) > q.Limit {
-		page.Items = items[:q.Limit]
-		next := sessionCursor(page.Items[q.Limit-1])
-		page.NextCursor = &next
-	}
+	page := SessionsPage{}
+	page.Items, page.NextCursor = trimPage(items, q.Limit, sessionCursor)
 	return page, nil
 }
 
@@ -132,25 +112,28 @@ func (s *PgStore) Events(ctx context.Context, q EventQuery) (EventsPage, error) 
 	}
 	sel := psql.Select(eventColumns).From("audit_events").Where(q.where(FacetNone)).
 		OrderBy("occurred_at "+dir, "id "+dir).Limit(uint64(q.Limit + 1))
-	if q.Cursor != "" {
-		c, err := decodeEventCursor(q.Cursor)
-		if err != nil {
-			return EventsPage{}, err
-		}
-		sel = sel.Where(sq.Expr("(occurred_at, id) "+cmp+" (?, ?::uuid)", c.At, c.Key))
+	if c := q.Cursor; !c.IsZero() {
+		sel = sel.Where(sq.Expr("(occurred_at, id) "+cmp+" (?, ?::uuid)", c.At, c.ID))
 	}
 	items, err := s.queryEvents(ctx, sel)
 	if err != nil {
 		return EventsPage{}, err
 	}
-	headCursor := SeqCursor(head)
-	page := EventsPage{Items: items, HeadCursor: &headCursor}
-	if len(items) > q.Limit {
-		page.Items = items[:q.Limit]
-		next := eventCursor(page.Items[q.Limit-1])
-		page.NextCursor = &next
-	}
+	headCursor := NewSeqCursor(head).String()
+	page := EventsPage{HeadCursor: &headCursor}
+	page.Items, page.NextCursor = trimPage(items, q.Limit, eventCursor)
 	return page, nil
+}
+
+// trimPage cuts a page read with limit+1 rows to limit, and returns the cursor
+// of its last row when a next page exists.
+func trimPage[T any](items []T, limit int, cursorOf func(T) string) ([]T, *string) {
+	if len(items) <= limit {
+		return items, nil
+	}
+	items = items[:limit]
+	next := cursorOf(items[limit-1])
+	return items, &next
 }
 
 func (s *PgStore) EventsAfter(ctx context.Context, f EventFilter, after int64, limit int) ([]Event, error) {
@@ -208,13 +191,35 @@ func scanEvent(row pgx.CollectableRow) (Event, error) {
 	return e, nil
 }
 
+// facetQueries lists each facet with the code that reads its result, so the
+// queue order and the read order cannot drift apart.
+var facetQueries = []struct {
+	facet   Facet
+	collect func(pgx.BatchResults, *Facets) error
+}{
+	{FacetKind, func(r pgx.BatchResults, out *Facets) (err error) { out.Kind, err = collectFacet[string](r); return err }},
+	{FacetHost, func(r pgx.BatchResults, out *Facets) (err error) { out.Host, err = collectFacet[string](r); return err }},
+	{FacetPathPattern, func(r pgx.BatchResults, out *Facets) (err error) {
+		out.PathPattern, err = collectFacet[string](r)
+		return err
+	}},
+	{FacetSensitive, func(r pgx.BatchResults, out *Facets) (err error) {
+		out.IsSensitive, err = collectFacet[bool](r)
+		return err
+	}},
+	{FacetSession, func(r pgx.BatchResults, out *Facets) (err error) {
+		out.SessionID, err = collectFacet[string](r)
+		return err
+	}},
+}
+
 // Facets runs one GROUP BY per facet in one round trip. Each facet leaves out
 // its own filter, so a checked value does not hide the other values of its group.
 func (s *PgStore) Facets(ctx context.Context, f EventFilter) (Facets, error) {
 	batch := &pgx.Batch{}
-	for _, facet := range allFacets {
-		col := string(facet)
-		sql, args, err := psql.Select(col, "count(*)").From("audit_events").Where(f.where(facet)).
+	for _, fq := range facetQueries {
+		col := string(fq.facet)
+		sql, args, err := psql.Select(col, "count(*)").From("audit_events").Where(f.where(fq.facet)).
 			GroupBy(col).OrderBy("count(*) DESC", col).Limit(maxFacetValues).ToSql()
 		if err != nil {
 			return Facets{}, err
@@ -224,22 +229,11 @@ func (s *PgStore) Facets(ctx context.Context, f EventFilter) (Facets, error) {
 	results := s.pool.SendBatch(ctx, batch)
 	defer results.Close()
 
-	out := Facets{}
-	var err error
-	if out.Kind, err = collectFacet[string](results); err != nil {
-		return Facets{}, err
-	}
-	if out.Host, err = collectFacet[string](results); err != nil {
-		return Facets{}, err
-	}
-	if out.PathPattern, err = collectFacet[string](results); err != nil {
-		return Facets{}, err
-	}
-	if out.IsSensitive, err = collectFacet[bool](results); err != nil {
-		return Facets{}, err
-	}
-	if out.SessionID, err = collectFacet[string](results); err != nil {
-		return Facets{}, err
+	var out Facets
+	for _, fq := range facetQueries {
+		if err := fq.collect(results, &out); err != nil {
+			return Facets{}, err
+		}
 	}
 	return out, nil
 }
@@ -249,13 +243,9 @@ func collectFacet[T string | bool](results pgx.BatchResults) ([]FacetValue[T], e
 	if err != nil {
 		return nil, err
 	}
-	values, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (FacetValue[T], error) {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (FacetValue[T], error) {
 		var v FacetValue[T]
 		err := row.Scan(&v.Value, &v.Count)
 		return v, err
 	})
-	if values == nil && err == nil {
-		values = []FacetValue[T]{}
-	}
-	return values, err
 }

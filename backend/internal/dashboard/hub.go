@@ -80,7 +80,6 @@ func (h *Hub) OnSession(ctx context.Context, id string) {
 	h.publish(Message{Data: sess}, func(*Subscription) bool { return true })
 }
 
-// DropAll closes every open stream.
 func (h *Hub) DropAll() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -91,7 +90,7 @@ func (h *Hub) DropAll() {
 }
 
 func eventMessage(e Event) Message {
-	return Message{ID: SeqCursor(e.Seq), Data: e}
+	return Message{ID: NewSeqCursor(e.Seq).String(), Data: e}
 }
 
 func (h *Hub) publish(msg Message, match func(*Subscription) bool) {

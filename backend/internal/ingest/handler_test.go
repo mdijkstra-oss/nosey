@@ -46,12 +46,13 @@ func ingestAPI(t *testing.T, store ingest.Store, perIP, perSession ingest.Rate) 
 		CORSOrigin:     "https://extensions.example",
 		PerIP:          perIP,
 		PerSession:     perSession,
+		Now:            func() time.Time { return now },
 	}, quietLog)
 	if err != nil {
 		t.Fatal(err)
 	}
 	api := newTestAPI(t)
-	h.WithClock(func() time.Time { return now }).Register(api)
+	h.Register(api)
 	return api
 }
 
@@ -194,20 +195,35 @@ func TestHandlerRateLimitsOnTheLastForwardedAddress(t *testing.T) {
 	}
 }
 
-func TestHandlerSkipsThePerIPLimitWithoutForwardedFor(t *testing.T) {
-	// 📦 Given a per-IP burst of 1 and a request without X-Forwarded-For, as in local development
+func TestHandlerRequestsWithoutForwardedForShareOneBucket(t *testing.T) {
+	// 📦 Given a per-IP burst of 1 and requests without X-Forwarded-For, as in local development
 	api := ingestAPI(t, &fakeStore{}, ingest.Rate{PerSecond: 0.001, Burst: 1}, generous)
 
-	// ⚡ When it is sent three times
-	var codes []int
-	for range 3 {
-		codes = append(codes, postEvent(api, navigation, "sNope", "X-Forwarded-For: ").Code)
+	// ⚡ When two are sent
+	codes := []int{
+		postEvent(api, navigation, "sNope", "X-Forwarded-For: ").Code,
+		postEvent(api, navigation, "sNope", "X-Forwarded-For: ").Code,
 	}
 
-	// ✅ Then no request is rate limited, and the session check still answers
-	for _, c := range codes {
-		if c != http.StatusUnauthorized {
-			t.Errorf("codes = %v", codes)
+	// ✅ Then they count against one key, so the second is refused
+	if codes[0] != http.StatusUnauthorized || codes[1] != http.StatusTooManyRequests {
+		t.Errorf("codes = %v", codes)
+	}
+}
+
+func TestHandlerSendsNoRateLimitHeaders(t *testing.T) {
+	// 📦 Given a per-IP burst of 1
+	api := ingestAPI(t, &fakeStore{}, ingest.Rate{PerSecond: 0.001, Burst: 1}, generous)
+
+	// ⚡ When one request passes the limit and the next is refused
+	recs := []*httptest.ResponseRecorder{postEvent(api, navigation, "sNope"), postEvent(api, navigation, "sNope")}
+
+	// ✅ Then neither response holds a rate limit header, so no address is echoed
+	for i, rec := range recs {
+		for name := range rec.Header() {
+			if strings.HasPrefix(name, "X-Rate-Limit-") || strings.HasPrefix(name, "Ratelimit-") {
+				t.Errorf("response %d has %s", i, name)
+			}
 		}
 	}
 }

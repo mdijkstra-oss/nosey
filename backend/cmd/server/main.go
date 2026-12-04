@@ -68,8 +68,6 @@ func run(log *slog.Logger) error {
 	ingestHandler, err := ingest.New(ingest.NewPgStore(pool), ingest.Config{
 		SensitivePaths: cfg.SensitivePaths,
 		CORSOrigin:     cfg.CORSOrigin,
-		PerIP:          ingest.PerIPRate,
-		PerSession:     ingest.PerSessionRate,
 	}, log)
 	if err != nil {
 		return err
@@ -81,7 +79,9 @@ func run(log *slog.Logger) error {
 	router := newRouter(log,
 		webhook.New([]byte(cfg.WebhookSecret), webhook.NewPgStore(pool), log),
 		ingestHandler,
-		dashboard.NewAPI(logStore, hub, dashboard.Login{User: cfg.BasicAuthUser, Password: cfg.BasicAuthPassword}, log),
+		dashboard.NewAPI(logStore, hub, dashboard.Config{
+			Login: dashboard.Login{User: cfg.BasicAuthUser, Password: cfg.BasicAuthPassword},
+		}, log),
 	)
 	return serve(ctx, log, cfg.Port, router)
 }

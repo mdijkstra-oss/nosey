@@ -28,32 +28,28 @@ type Login struct {
 	Password string
 }
 
-// API serves the dashboard routes.
+// Config sets the dashboard API. A zero Ping or BacklogPage means the default.
+type Config struct {
+	Login       Login
+	Ping        time.Duration
+	BacklogPage int
+}
+
 type API struct {
 	store Store
 	hub   *Hub
-	login Login
+	cfg   Config
 	log   *slog.Logger
-	ping  time.Duration
-	page  int
 }
 
-func NewAPI(store Store, hub *Hub, login Login, log *slog.Logger) *API {
-	return &API{store: store, hub: hub, login: login, log: log, ping: PingInterval, page: BacklogPage}
-}
-
-// WithPing returns a copy with another ping interval. Tests use it.
-func (a *API) WithPing(d time.Duration) *API {
-	c := *a
-	c.ping = d
-	return &c
-}
-
-// WithBacklogPage returns a copy with another backlog page size. Tests use it.
-func (a *API) WithBacklogPage(n int) *API {
-	c := *a
-	c.page = n
-	return &c
+func NewAPI(store Store, hub *Hub, cfg Config, log *slog.Logger) *API {
+	if cfg.Ping == 0 {
+		cfg.Ping = PingInterval
+	}
+	if cfg.BacklogPage == 0 {
+		cfg.BacklogPage = BacklogPage
+	}
+	return &API{store: store, hub: hub, cfg: cfg, log: log}
 }
 
 type sessionsOutput struct{ Body SessionsPage }
@@ -62,7 +58,7 @@ type facetsOutput struct{ Body Facets }
 
 // Register adds the dashboard routes, each behind basic auth.
 func (a *API) Register(api huma.API) {
-	login := requireLogin(api, a.login)
+	login := requireLogin(api, a.cfg.Login)
 
 	huma.Register(api, huma.Operation{
 		OperationID:   "check-login",
@@ -140,9 +136,6 @@ func (a *API) sessions(ctx context.Context, q *SessionQuery) (*sessionsOutput, e
 	if err != nil {
 		return nil, a.fail(ctx, "list sessions", err)
 	}
-	if page.Items == nil {
-		page.Items = []Session{}
-	}
 	return &sessionsOutput{Body: page}, nil
 }
 
@@ -150,9 +143,6 @@ func (a *API) events(ctx context.Context, q *EventQuery) (*eventsOutput, error) 
 	page, err := a.store.Events(ctx, *q)
 	if err != nil {
 		return nil, a.fail(ctx, "list events", err)
-	}
-	if page.Items == nil {
-		page.Items = []Event{}
 	}
 	return &eventsOutput{Body: page}, nil
 }
@@ -172,13 +162,13 @@ func (a *API) stream(ctx context.Context, q *StreamQuery, send sse.Sender) {
 	defer a.hub.Unsubscribe(sub)
 
 	seen := map[string]bool{}
-	if from, ok, _ := q.start(); ok {
-		if !a.sendBacklog(ctx, send, q.EventFilter, max(from-ResumeOverlap, 0), seen) {
+	if from := q.start(); !from.IsZero() {
+		if !a.sendBacklog(ctx, send, q.EventFilter, max(from.Seq-ResumeOverlap, 0), seen) {
 			return
 		}
 	}
 
-	ping := time.NewTicker(a.ping)
+	ping := time.NewTicker(a.cfg.Ping)
 	defer ping.Stop()
 	for {
 		select {
@@ -205,7 +195,7 @@ func (a *API) stream(ctx context.Context, q *StreamQuery, send sse.Sender) {
 // comes back short. Live messages wait in the subscription buffer meanwhile.
 func (a *API) sendBacklog(ctx context.Context, send sse.Sender, f EventFilter, after int64, seen map[string]bool) bool {
 	for {
-		rows, err := a.store.EventsAfter(ctx, f, after, a.page)
+		rows, err := a.store.EventsAfter(ctx, f, after, a.cfg.BacklogPage)
 		if err != nil {
 			a.log.ErrorContext(ctx, "stream backlog", slog.String("error", err.Error()))
 			return false
@@ -218,7 +208,7 @@ func (a *API) sendBacklog(ctx context.Context, send sse.Sender, f EventFilter, a
 			seen[e.ID] = true
 			after = e.Seq
 		}
-		if len(rows) < a.page {
+		if len(rows) < a.cfg.BacklogPage {
 			return true
 		}
 	}

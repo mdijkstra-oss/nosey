@@ -9,7 +9,7 @@ backend/
   cmd/server/          composition root: config, Huma API on chi, wiring, migration at start, HTTP server
   internal/
     webhook/           POST /webhooks/webfuse
-    ingest/            POST /v1/events, URL handling, client address
+    ingest/            POST /v1/events, URL handling
     dashboard/         basic auth, sessions, events, facets, SSE stream, LISTEN connection
     wiretime/          the wire time format, shared by ingest and dashboard
     migrations/        embedded goose migrations (00001_init.sql, 00002_audit_event_seq.sql), grants.sql, Apply
@@ -165,8 +165,8 @@ sequenceDiagram
 The checks before the body is read are Huma operation middlewares, in this order: CORS, per-IP limit, content type, session lookup with the per-session limit. The rate limiters (`tollbooth`, a token bucket per key) are in memory, per instance.
 
 - The per-IP limit keys on the last `X-Forwarded-For` entry, because the Scaleway gateway appends the caller there. A client can forge only the earlier entries.
-- `tollbooth` has no `RemoteAddr` fallback. A request without `X-Forwarded-For` has no address, and `tollbooth` skips the per-IP limit for it. In production the gateway always adds the header. In local development (`go run`, `scripts/fake-session.sh`) the per-IP limit is therefore off. The per-session limit still applies.
-- `tollbooth` adds `X-Rate-Limit-*` headers to ingest responses. They echo the request `X-Forwarded-For` and remote address back to the caller. With `max_scale` 2, the real limit can be twice the value. This is acceptable for this scale.
+- `tollbooth` has no `RemoteAddr` fallback. All requests without `X-Forwarded-For` share one key, so the limit still holds for them. In production the gateway always adds the header. In local development (`go run`, `scripts/fake-session.sh`) all requests share the one bucket of 20 per second, burst 40.
+- Ingest responses carry no rate limit headers. With `max_scale` 2, the real limit can be twice the value. This is acceptable for this scale.
 
 ### CORS
 

@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -36,11 +37,13 @@ var (
 	PerSessionRate = Rate{PerSecond: 10, Burst: 30}
 )
 
+// Config sets the ingest handler. A zero PerIP, PerSession or Now means the default.
 type Config struct {
 	SensitivePaths []string
 	CORSOrigin     string
 	PerIP          Rate
 	PerSession     Rate
+	Now            func() time.Time
 }
 
 // Handler serves POST /v1/events.
@@ -59,6 +62,15 @@ func New(store Store, cfg Config, log *slog.Logger) (*Handler, error) {
 	if len(sensitive) == 0 {
 		return nil, errors.New("BACKEND_SENSITIVE_PATHS holds no path")
 	}
+	if cfg.PerIP == (Rate{}) {
+		cfg.PerIP = PerIPRate
+	}
+	if cfg.PerSession == (Rate{}) {
+		cfg.PerSession = PerSessionRate
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
 	return &Handler{
 		store:     store,
 		sensitive: sensitive,
@@ -74,15 +86,9 @@ func New(store Store, cfg Config, log *slog.Logger) (*Handler, error) {
 		perIP: tollbooth.NewLimiter(cfg.PerIP.PerSecond, nil).SetBurst(cfg.PerIP.Burst).
 			SetIPLookup(limiter.IPLookup{Name: "X-Forwarded-For", IndexFromRight: 0}),
 		perSession: tollbooth.NewLimiter(cfg.PerSession.PerSecond, nil).SetBurst(cfg.PerSession.Burst),
-		now:        time.Now,
+		now:        cfg.Now,
 		log:        log,
 	}, nil
-}
-
-// WithClock replaces the clock. Tests use it.
-func (h *Handler) WithClock(now func() time.Time) *Handler {
-	h.now = now
-	return h
 }
 
 type postInput struct {
@@ -126,8 +132,11 @@ func (h *Handler) applyCORS(ctx huma.Context, next func(huma.Context)) {
 
 func (h *Handler) limitPerIP(api huma.API) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
-		r, w := humachi.Unwrap(ctx)
-		if tollbooth.LimitByRequest(h.perIP, w, r) != nil {
+		// LimitByRequest would echo X-Forwarded-For and the remote address in
+		// response headers, and skips requests without X-Forwarded-For. These
+		// share one key here instead, so the limit still holds.
+		r, _ := humachi.Unwrap(ctx)
+		if tollbooth.LimitByKeys(h.perIP, tollbooth.BuildKeys(h.perIP, r)[0]) != nil {
 			_ = huma.WriteErr(api, ctx, http.StatusTooManyRequests, "too many requests from this address")
 			return
 		}
@@ -174,17 +183,25 @@ func (h *Handler) requireLiveSession(api huma.API) func(huma.Context, func(huma.
 	}
 }
 
+var skewMessage = fmt.Sprintf("more than %.0f minutes from server time", MaxClockSkew.Minutes())
+
 // post redacts before the insert: the audit log is append-only.
 func (h *Handler) post(ctx context.Context, in *postInput) (*struct{}, error) {
-	if h.now().Sub(in.Body.At.Time).Abs() > MaxClockSkew {
-		return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-			Location: "body.at", Message: "more than 5 minutes from server time", Value: in.Body.At,
-		})
+	e := in.Body
+	if h.now().Sub(e.At.Time).Abs() > MaxClockSkew {
+		return nil, invalid("body.at", skewMessage)
 	}
-	rec, err := h.record(in.SessionID, in.Body)
+	loc, err := Locate(e.URL, h.sensitive)
 	if err != nil {
-		return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: "body.url", Message: err.Error()})
+		return nil, invalid("body.url", err.Error())
 	}
+	if e.URL, err = Redact(e.URL); err != nil {
+		return nil, invalid("body.url", err.Error())
+	}
+	if e.Form, err = redactForm(e.Form); err != nil {
+		return nil, invalid("body.form.action", err.Error())
+	}
+	rec := Record{SessionID: in.SessionID, OccurredAt: e.At.Time, Location: loc, Payload: e}
 	if err := h.store.Insert(ctx, rec); err != nil {
 		h.log.ErrorContext(ctx, "insert event", slog.String("error", err.Error()))
 		return nil, huma.Error500InternalServerError("internal error")
@@ -192,25 +209,21 @@ func (h *Handler) post(ctx context.Context, in *postInput) (*struct{}, error) {
 	return nil, nil
 }
 
-func (h *Handler) record(sessionID string, e Event) (Record, error) {
-	loc, err := Locate(e.URL, h.sensitive)
+// redactForm returns a copy, so the caller's form keeps the raw action.
+func redactForm(f *Form) (*Form, error) {
+	if f == nil || f.Action == nil {
+		return f, nil
+	}
+	action, err := Redact(*f.Action)
 	if err != nil {
-		return Record{}, err
+		return nil, err
 	}
-	redacted := e
-	if redacted.URL, err = Redact(e.URL); err != nil {
-		return Record{}, err
-	}
-	if e.Form != nil {
-		form := *e.Form
-		if form.Action != nil {
-			action, err := Redact(*form.Action)
-			if err != nil {
-				return Record{}, err
-			}
-			form.Action = &action
-		}
-		redacted.Form = &form
-	}
-	return Record{SessionID: sessionID, OccurredAt: e.At.Time, Location: loc, Payload: redacted}, nil
+	c := *f
+	c.Action = &action
+	return &c, nil
+}
+
+// invalid leaves out the value: a URL that fails can still hold a secret.
+func invalid(location, message string) error {
+	return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: location, Message: message})
 }

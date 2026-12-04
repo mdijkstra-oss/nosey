@@ -10,84 +10,117 @@ import (
 	"github.com/google/uuid"
 )
 
-// A cursor is base64url of "<sort time>|<tie-break key>" (BACKEND.md, Common
-// parameters). The time keeps microseconds, the Postgres precision, so a
-// keyset comparison never skips or repeats a row.
-const cursorTimeLayout = "2006-01-02T15:04:05.000000Z"
+// Each cursor type is a TextUnmarshaler, so Huma refuses a bad value with 422
+// before a handler runs. The zero value means "no cursor".
 
-type Cursor struct {
-	At  time.Time
-	Key string
-}
+// A page cursor is base64url of "<sort time>|<tie-break key>" (BACKEND.md,
+// Common parameters). The time keeps microseconds, the Postgres precision, so
+// a keyset comparison never skips or repeats a row.
+const cursorTimeLayout = "2006-01-02T15:04:05.000000Z"
 
 var errCursor = errors.New("invalid cursor")
 
-func (c Cursor) Encode() string {
-	return base64.RawURLEncoding.EncodeToString([]byte(c.At.UTC().Format(cursorTimeLayout) + "|" + c.Key))
+// EventCursor is the (occurred_at, id) of the last row of a GET /v1/events page.
+type EventCursor struct {
+	At time.Time
+	ID string
 }
 
-func DecodeCursor(s string) (Cursor, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(s, "="))
+func eventCursor(e Event) string { return EventCursor{At: e.OccurredAt.Time, ID: e.ID}.String() }
+
+func (c EventCursor) IsZero() bool   { return c.ID == "" }
+func (c EventCursor) String() string { return encodeKeyed(c.At, c.ID) }
+
+// UnmarshalText also checks the id is a UUID, so a bad cursor is a 422, not a
+// database error. The id is kept in the canonical form Postgres reads.
+func (c *EventCursor) UnmarshalText(b []byte) error {
+	at, key, err := decodeKeyed(b)
 	if err != nil {
-		return Cursor{}, errCursor
+		return err
 	}
-	at, key, ok := strings.Cut(string(raw), "|")
-	if !ok || key == "" {
-		return Cursor{}, errCursor
-	}
-	t, err := time.Parse(time.RFC3339Nano, at)
+	id, err := uuid.Parse(key)
 	if err != nil {
-		return Cursor{}, errCursor
+		return errCursor
 	}
-	return Cursor{At: t, Key: key}, nil
+	*c = EventCursor{At: at, ID: id.String()}
+	return nil
 }
 
-// decodeEventCursor also checks the key is a UUID, so a bad cursor is a 422,
-// not a database error. The key comes back in the canonical form Postgres reads.
-func decodeEventCursor(s string) (Cursor, error) {
-	c, err := DecodeCursor(s)
-	if err != nil {
-		return Cursor{}, errCursor
-	}
-	id, err := uuid.Parse(c.Key)
-	if err != nil {
-		return Cursor{}, errCursor
-	}
-	c.Key = id.String()
-	return c, nil
-}
-
-func eventCursor(e Event) string {
-	return Cursor{At: e.OccurredAt.Time, Key: e.ID}.Encode()
-}
-
-// A stream cursor is base64url of "seq:<n>", where n is the audit_events.seq
-// of a row (BACKEND.md, Live updates). It is a different shape from the page
-// cursor, so neither decodes as the other.
-const seqCursorPrefix = "seq:"
-
-// SeqCursor encodes a stream cursor.
-func SeqCursor(seq int64) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(seqCursorPrefix + strconv.FormatInt(seq, 10)))
-}
-
-// DecodeSeqCursor decodes a stream cursor.
-func DecodeSeqCursor(s string) (int64, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(s, "="))
-	if err != nil {
-		return 0, errCursor
-	}
-	digits, ok := strings.CutPrefix(string(raw), seqCursorPrefix)
-	if !ok {
-		return 0, errCursor
-	}
-	seq, err := strconv.ParseInt(digits, 10, 64)
-	if err != nil || seq < 0 {
-		return 0, errCursor
-	}
-	return seq, nil
+// SessionCursor is the (started_at, session_id) of the last row of a GET /v1/sessions page.
+type SessionCursor struct {
+	At        time.Time
+	SessionID string
 }
 
 func sessionCursor(s Session) string {
-	return Cursor{At: s.StartedAt.Time, Key: s.SessionID}.Encode()
+	return SessionCursor{At: s.StartedAt.Time, SessionID: s.SessionID}.String()
+}
+
+func (c SessionCursor) IsZero() bool   { return c.SessionID == "" }
+func (c SessionCursor) String() string { return encodeKeyed(c.At, c.SessionID) }
+
+func (c *SessionCursor) UnmarshalText(b []byte) error {
+	at, key, err := decodeKeyed(b)
+	if err != nil {
+		return err
+	}
+	*c = SessionCursor{At: at, SessionID: key}
+	return nil
+}
+
+func encodeKeyed(at time.Time, key string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(at.UTC().Format(cursorTimeLayout) + "|" + key))
+}
+
+func decodeKeyed(b []byte) (time.Time, string, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(string(b), "="))
+	if err != nil {
+		return time.Time{}, "", errCursor
+	}
+	at, key, ok := strings.Cut(string(raw), "|")
+	if !ok || key == "" {
+		return time.Time{}, "", errCursor
+	}
+	t, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return time.Time{}, "", errCursor
+	}
+	return t, key, nil
+}
+
+// A stream cursor is base64url of "seq:<n>", where n is the audit_events.seq
+// of a row (BACKEND.md, Live updates). It is a different shape from a page
+// cursor, so neither decodes as the other.
+const seqCursorPrefix = "seq:"
+
+// SeqCursor is a stream position. It is a struct, not an integer, because
+// seq 0 (an empty table) is a position and the zero value means "now".
+type SeqCursor struct {
+	Seq int64
+	set bool
+}
+
+func NewSeqCursor(seq int64) SeqCursor { return SeqCursor{Seq: seq, set: true} }
+
+func (c SeqCursor) IsZero() bool { return !c.set }
+
+func (c SeqCursor) String() string {
+	return base64.RawURLEncoding.EncodeToString([]byte(seqCursorPrefix + strconv.FormatInt(c.Seq, 10)))
+}
+
+func (c *SeqCursor) UnmarshalText(b []byte) error {
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(string(b), "="))
+	if err != nil {
+		return errCursor
+	}
+	digits, ok := strings.CutPrefix(string(raw), seqCursorPrefix)
+	if !ok {
+		return errCursor
+	}
+	seq, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil || seq < 0 {
+		return errCursor
+	}
+	*c = NewSeqCursor(seq)
+	return nil
 }

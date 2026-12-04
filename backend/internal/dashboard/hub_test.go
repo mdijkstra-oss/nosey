@@ -108,7 +108,7 @@ func TestHubSendsEventsToMatchingStreamsOnly(t *testing.T) {
 	if len(gotS1) != 1 || len(gotAll) != 2 {
 		t.Fatalf("filtered got %d, unfiltered got %d", len(gotS1), len(gotAll))
 	}
-	if e, ok := gotS1[0].Data.(dashboard.Event); !ok || e.ID != idA || gotS1[0].ID != dashboard.SeqCursor(10) {
+	if e, ok := gotS1[0].Data.(dashboard.Event); !ok || e.ID != idA || gotS1[0].ID != dashboard.NewSeqCursor(10).String() {
 		t.Errorf("message = %+v", gotS1[0])
 	}
 }
@@ -158,9 +158,9 @@ func TestStreamSendsBacklogThenLiveRows(t *testing.T) {
 	store := newFakeStore()
 	store.backlog = []dashboard.Event{store.events[idA]}
 	hub := dashboard.NewHub(store, quietLog())
-	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()))
+	srv := streamServer(store, hub, dashboard.Config{})
 	t.Cleanup(srv.Close)
-	stream := openStream(t, srv, url.Values{"after": {dashboard.SeqCursor(205)}}.Encode(), nil)
+	stream := openStream(t, srv, url.Values{"after": {dashboard.NewSeqCursor(205).String()}}.Encode(), nil)
 
 	// ⚡ When the backlog row is notified again and a new row arrives
 	hub.OnEvent(context.Background(), idA)
@@ -184,10 +184,10 @@ func TestStreamPrefersLastEventID(t *testing.T) {
 	// 📦 Given both a Last-Event-ID header and an after parameter
 	store := newFakeStore()
 	hub := dashboard.NewHub(store, quietLog())
-	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()))
+	srv := streamServer(store, hub, dashboard.Config{})
 	t.Cleanup(srv.Close)
-	lastID := dashboard.SeqCursor(1000)
-	after := dashboard.SeqCursor(2000)
+	lastID := dashboard.NewSeqCursor(1000).String()
+	after := dashboard.NewSeqCursor(2000).String()
 
 	// ⚡ When the browser reconnects
 	openStream(t, srv, url.Values{"after": {after}}.Encode(), map[string][]string{"Last-Event-Id": {lastID}})
@@ -202,7 +202,7 @@ func TestStreamPings(t *testing.T) {
 	// 📦 Given a stream with a short ping interval and nothing to send
 	store := newFakeStore()
 	hub := dashboard.NewHub(store, quietLog())
-	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()))
+	srv := streamServer(store, hub, dashboard.Config{})
 	t.Cleanup(srv.Close)
 	stream := openStream(t, srv, "", nil)
 
@@ -231,9 +231,9 @@ func TestStreamSendsTheBacklogInPagesUntilCaughtUp(t *testing.T) {
 		store.backlog = append(store.backlog, event(id, "s1", dashboard.KindNavigation, int64(i+1)))
 	}
 	hub := dashboard.NewHub(store, quietLog())
-	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()).WithBacklogPage(2))
+	srv := streamServer(store, hub, dashboard.Config{BacklogPage: 2})
 	t.Cleanup(srv.Close)
-	stream := openStream(t, srv, url.Values{"after": {dashboard.SeqCursor(0)}}.Encode(), nil)
+	stream := openStream(t, srv, url.Values{"after": {dashboard.NewSeqCursor(0).String()}}.Encode(), nil)
 
 	// ⚡ When the backlog is read and a new row arrives after it
 	backlog := stream.next(5, 2*time.Second)
@@ -245,7 +245,7 @@ func TestStreamSendsTheBacklogInPagesUntilCaughtUp(t *testing.T) {
 		t.Fatalf("backlog %d, live %d", len(backlog), len(live))
 	}
 	for i, m := range backlog {
-		if m.ID != dashboard.SeqCursor(int64(i+1)) {
+		if m.ID != dashboard.NewSeqCursor(int64(i+1)).String() {
 			t.Errorf("message %d id = %q", i, m.ID)
 		}
 	}
@@ -260,9 +260,9 @@ func TestStreamSendsTheBacklogInPagesUntilCaughtUp(t *testing.T) {
 func TestStreamRefusesAPageCursor(t *testing.T) {
 	// 📦 Given a cursor of GET /v1/events paging, which is not a stream position
 	store := newFakeStore()
-	srv := streamServer(dashboard.NewAPI(store, dashboard.NewHub(store, quietLog()), testLogin, quietLog()))
+	srv := streamServer(store, dashboard.NewHub(store, quietLog()), dashboard.Config{})
 	t.Cleanup(srv.Close)
-	pageCursor := dashboard.Cursor{At: at, Key: idA}.Encode()
+	pageCursor := dashboard.EventCursor{At: at, ID: idA}.String()
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/v1/events/stream?"+url.Values{"after": {pageCursor}}.Encode(), nil)
 	req.SetBasicAuth(testLogin.User, testLogin.Password)
 

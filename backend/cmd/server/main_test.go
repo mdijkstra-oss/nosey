@@ -38,7 +38,7 @@ func testRouter(t *testing.T) http.Handler {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	ingestHandler, err := ingest.New(noSessions{}, ingest.Config{
-		SensitivePaths: []string{"/checkout"}, CORSOrigin: "*", PerIP: ingest.PerIPRate, PerSession: ingest.PerSessionRate,
+		SensitivePaths: []string{"/checkout"}, CORSOrigin: "*",
 	}, log)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func testRouter(t *testing.T) http.Handler {
 	return newRouter(log,
 		webhook.New([]byte("test-secret"), noDeliveries{}, log),
 		ingestHandler,
-		dashboard.NewAPI(logs, dashboard.NewHub(logs, log), dashboard.Login{User: "nosey", Password: "test-password"}, log),
+		dashboard.NewAPI(logs, dashboard.NewHub(logs, log), dashboard.Config{Login: dashboard.Login{User: "nosey", Password: "test-password"}}, log),
 	)
 }
 
