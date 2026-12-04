@@ -18,7 +18,7 @@ function fakeApi() {
   const api = {
     sessions: (query: SessionsQuery, signal?: AbortSignal) =>
       new Promise<SessionsPage>((resolve, reject) => {
-        signal?.addEventListener('abort', () => { reject(signal.reason) })
+        signal?.addEventListener('abort', () => { reject(new DOMException('aborted', 'AbortError')) })
         calls.push({ query, signal, resolve, reject })
       }),
   }
