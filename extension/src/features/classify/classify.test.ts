@@ -90,6 +90,24 @@ describe('classify', () => {
     expect(keyEvent.form.action).toBe('https://shop.example.com/pay/:id')
   })
 
+  it('cuts a page address and an action that are over 2048 characters', () => {
+    // 📦 Given a submit whose page path and action path are both too long
+    const long = 'x'.repeat(3000)
+    const activity: ActivityEvent = {
+      ...submit,
+      url: `https://shop.example.com/${long}`,
+      form: { action: `https://shop.example.com/pay/${long}`, method: 'post', fieldCount: 1 },
+    }
+
+    // ⚡ When it is classified
+    const keyEvent = classify(activity)
+
+    // ✅ Then both fit the backend limit, so the event is not lost
+    assert(keyEvent?.kind === 'form_submitted')
+    expect(keyEvent.url).toHaveLength(2048)
+    expect(keyEvent.form.action).toHaveLength(2048)
+  })
+
   it('drops a submit the backend would reject', () => {
     // 📦 Given a submit on a page that is not http or https
     const activity: ActivityEvent = { ...submit, url: 'file:///tmp/form.html' }
