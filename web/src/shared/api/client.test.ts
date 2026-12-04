@@ -37,10 +37,10 @@ describe('api client', () => {
     const { calls, api } = fakeBackend(json(200, eventsPage))
 
     // ⚡ When an events page is requested
-    const page = await api.events({ filters: { ...emptyFilters, session_id: ['s1'], kind: ['navigation'] }, order: 'asc', cursor: 'c1', limit: 500 })
+    const page = await api.events({ filters: { ...emptyFilters, session_id: ['s1'], kind: ['navigation'] }, order: 'asc', cursor: 1234, limit: 500 })
 
     // ✅ Then the URL holds every parameter and the page is parsed
-    expect(calls).toEqual(['http://dashboard.test/v1/events?kind=navigation&session_id=s1&cursor=c1&limit=500&order=asc'])
+    expect(calls).toEqual(['http://dashboard.test/v1/events?kind=navigation&session_id=s1&cursor=1234&limit=500&order=asc'])
     expect(page.items).toHaveLength(2)
   })
 
@@ -48,13 +48,13 @@ describe('api client', () => {
     // 📦 Given a client
     const { api } = fakeBackend(json(200, '{}'))
 
-    // ⚡ When the stream URL is built with and without a cursor
-    const withCursor = api.streamUrl({ ...emptyFilters, host: ['a.example'] }, 'abc')
-    const withoutCursor = api.streamUrl(emptyFilters, null)
+    // ⚡ When the stream URL is built with filters, and after seq 0 without filters
+    const filtered = api.streamUrl({ ...emptyFilters, host: ['a.example'] }, 42)
+    const fromStart = api.streamUrl(emptyFilters, 0)
 
-    // ✅ Then after is present only with a cursor
-    expect(withCursor).toBe('/v1/events/stream?host=a.example&after=abc')
-    expect(withoutCursor).toBe('/v1/events/stream')
+    // ✅ Then after is always present, also when it is 0
+    expect(filtered).toBe('/v1/events/stream?host=a.example&after=42')
+    expect(fromStart).toBe('/v1/events/stream?after=0')
   })
 
   it('shows the detail and the field errors of a 422 problem', async () => {

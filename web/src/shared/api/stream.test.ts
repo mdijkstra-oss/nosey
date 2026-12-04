@@ -21,24 +21,26 @@ class FakeSource implements StreamSource {
 }
 
 describe('stream messages', () => {
-  it('parses an audit_event with its cursor', () => {
+  it('parses an audit_event with its seq', () => {
     // 📦 Given an event as the backend sends it
     const event = makeEvent('2026-12-03T12:00:00.000Z')
 
     // ⚡ When the message is parsed
-    const message = parseStreamMessage('audit_event', JSON.stringify(event), 'cursor-1')
+    const message = parseStreamMessage('audit_event', JSON.stringify(event), '1234')
 
-    // ✅ Then it carries the event and the cursor
-    expect(message).toEqual({ type: 'audit_event', event, cursor: 'cursor-1' })
+    // ✅ Then it carries the event and the seq from the id line
+    expect(message).toEqual({ type: 'audit_event', event, seq: 1234 })
   })
 
   it.each([
-    ['session', '{"session_id":"x"}'],
-    ['audit_event', 'not json'],
-    ['unknown', '{}'],
-  ])('drops an invalid %s message', (type, data) => {
+    ['session', '{"session_id":"x"}', ''],
+    ['audit_event', 'not json', '1'],
+    ['audit_event', JSON.stringify(makeEvent('2026-12-03T12:00:00.000Z')), ''],
+    ['audit_event', JSON.stringify(makeEvent('2026-12-03T12:00:00.000Z')), 'c2VxOjQy'],
+    ['unknown', '{}', ''],
+  ])('drops an invalid %s message (%s, id %s)', (type, data, lastEventId) => {
     // 📦 Given a message that breaks the contract
-    const id = ''
+    const id = lastEventId
 
     // ⚡ When it is parsed
     const message = parseStreamMessage(type, data, id)

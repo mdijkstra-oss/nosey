@@ -11,7 +11,8 @@ const MAX_FORM_TEXT_LENGTH = 256
 
 const timestamp = z.iso.datetime()
 const httpUrl = z.url({ protocol: /^https?$/ }).max(MAX_URL_LENGTH)
-const cursor = z.string().min(1).nullable()
+/** The seq of a row (architecture/BACKEND.md, Common parameters). */
+const seq = z.int().nonnegative()
 
 export const eventKindSchema = z.enum(['navigation', 'form_submitted'])
 export type EventKind = z.infer<typeof eventKindSchema>
@@ -27,7 +28,7 @@ export type Session = z.infer<typeof sessionSchema>
 
 export const sessionsPageSchema = z.strictObject({
   items: z.array(sessionSchema),
-  next_cursor: cursor,
+  next_cursor: seq.nullable(),
 })
 export type SessionsPage = z.infer<typeof sessionsPageSchema>
 
@@ -60,8 +61,8 @@ export type AuditEvent = z.infer<typeof auditEventSchema>
 
 export const eventsPageSchema = z.strictObject({
   items: z.array(auditEventSchema),
-  head_cursor: cursor,
-  next_cursor: cursor,
+  head_cursor: seq,
+  next_cursor: seq.nullable(),
 })
 export type EventsPage = z.infer<typeof eventsPageSchema>
 

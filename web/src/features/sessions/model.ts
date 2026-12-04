@@ -5,12 +5,12 @@ export interface SessionsModel {
   readonly status: 'loading' | 'ready' | 'failed'
   readonly error: string | null
   readonly items: readonly Session[]
-  readonly nextCursor: string | null
+  readonly nextCursor: number | null
   readonly loadingMore: boolean
   readonly moreError: string | null
 }
 
-/** Live sessions first, then newest start first (the backend order within each group). */
+/** Live sessions first, then newest start first. */
 export function orderedSessions(items: readonly Session[]): readonly Session[] {
   return [...items].sort((a, b) => {
     if (a.status !== b.status) return a.status === 'live' ? -1 : 1

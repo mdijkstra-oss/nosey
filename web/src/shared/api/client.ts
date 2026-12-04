@@ -5,17 +5,17 @@ import { eventsPageSchema, facetsSchema, problemSchema, sessionsPageSchema, type
 export interface EventsQuery {
   readonly filters: Filters
   readonly order?: 'asc' | 'desc'
-  readonly cursor?: string | null
+  readonly cursor?: number | null
   readonly limit?: number
 }
 
 export interface SessionsQuery {
-  readonly cursor?: string | null
+  readonly cursor?: number | null
   readonly limit?: number
 }
 
-function withPaging(params: URLSearchParams, cursor: string | null | undefined, limit: number | undefined): URLSearchParams {
-  if (cursor) params.set('cursor', cursor)
+function withPaging(params: URLSearchParams, cursor: number | null | undefined, limit: number | undefined): URLSearchParams {
+  if (cursor != null) params.set('cursor', String(cursor))
   if (limit !== undefined) params.set('limit', String(limit))
   return params
 }
@@ -42,11 +42,10 @@ export function createApiClient(options: Options = {}) {
       return http.get('/v1/events/facets', { searchParams: filtersToParams(filters), signal }).json(facetsSchema)
     },
     /** EventSource takes a URL, not a request, so the stream has no ky call. */
-    streamUrl(filters: Filters, after: string | null): string {
+    streamUrl(filters: Filters, after: number): string {
       const params = filtersToParams(filters)
-      if (after) params.set('after', after)
-      const query = params.toString()
-      return query === '' ? '/v1/events/stream' : `/v1/events/stream?${query}`
+      params.set('after', String(after))
+      return `/v1/events/stream?${params.toString()}`
     },
   }
 }

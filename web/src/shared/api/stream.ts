@@ -2,7 +2,7 @@ import { auditEventSchema, sessionSchema, type AuditEvent, type Session } from '
 
 // SSE message names from architecture/BACKEND.md (Live updates).
 export type StreamMessage =
-  | { readonly type: 'audit_event'; readonly event: AuditEvent; readonly cursor: string | null }
+  | { readonly type: 'audit_event'; readonly event: AuditEvent; readonly seq: number }
   | { readonly type: 'session'; readonly session: Session }
 
 export function parseStreamMessage(type: string, data: string, lastEventId: string): StreamMessage | null {
@@ -14,7 +14,8 @@ export function parseStreamMessage(type: string, data: string, lastEventId: stri
   }
   if (type === 'audit_event') {
     const parsed = auditEventSchema.safeParse(json)
-    return parsed.success ? { type, event: parsed.data, cursor: lastEventId === '' ? null : lastEventId } : null
+    const seq = Number(lastEventId)
+    return parsed.success && lastEventId !== '' && Number.isSafeInteger(seq) && seq > 0 ? { type, event: parsed.data, seq } : null
   }
   if (type === 'session') {
     const parsed = sessionSchema.safeParse(json)

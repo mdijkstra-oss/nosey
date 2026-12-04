@@ -23,6 +23,6 @@ export type PlayerMsg = Extract<
 >
 
 export type ReplayEffect =
-  | { readonly type: 'FetchPage'; readonly generation: number; readonly sessionId: string; readonly cursor: string | null }
+  | { readonly type: 'FetchPage'; readonly generation: number; readonly sessionId: string; readonly cursor: number | null }
   | { readonly type: 'StartClock' }
   | { readonly type: 'StopClock' }
