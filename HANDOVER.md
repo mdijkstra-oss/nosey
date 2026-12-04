@@ -2,7 +2,7 @@
 
 Charts of the parts of nosey and how they connect. The reasons for the design are in [`architecture/`](architecture/ARCHITECTURE.md). Each section links the file with the details.
 
-The charts show the code as of 2026-12-05. No check compares them with the code. If a chart and a config file disagree, the config file is correct. For example, the import rules are only in `backend/.go-arch-lint.yml` and the two `.dependency-cruiser.cjs` files.
+The charts show the code as of 2026-12-05. No check compares them with the code, so they can become out of date. The config files are always correct. For example, `backend/.go-arch-lint.yml` and the two `.dependency-cruiser.cjs` files hold the import rules.
 
 Sections 1 and 2 show the whole system. Sections 3 and 4 show the webhook answers and the session states. Sections 5 to 10 show the inside of each part. Sections 11 and 12 show the cloud setup and the deploy.
 
@@ -273,11 +273,11 @@ flowchart TB
 
     MAIN --> H & WH & EV & DA
     MAIN --> MIG & PG
+    MIG --> PG
     MAIN -.->|"injects recordEvents()<br/>as webhook.RecordFunc"| WH
     WH -.->|"calls at run time,<br/>no import"| EV
     EV --> EVT
     DA --> EVT
-    EV --> WT
     DA --> WT
     EVT --> WT
     MIG -->|"owner role"| DB
