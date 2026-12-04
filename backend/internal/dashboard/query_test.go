@@ -58,7 +58,6 @@ func TestQueriesRefuseBadValues(t *testing.T) {
 		"/v1/events/stream?after=not-a-cursor",
 		"/v1/events?from=yesterday",
 		"/v1/events/facets?kind=click",
-		"/v1/sessions?status=gone",
 		"/v1/sessions?cursor=not-a-cursor",
 		"/v1/sessions?cursor=1.5",
 	}

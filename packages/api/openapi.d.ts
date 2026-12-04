@@ -474,11 +474,6 @@ export interface operations {
     "list-sessions": {
         parameters: {
             query?: {
-                status?: ("live" | "ended")[] | null;
-                /** @description inclusive, on started_at */
-                from?: string;
-                /** @description exclusive, on started_at */
-                to?: string;
                 /** @description next_cursor of the previous page */
                 cursor?: number;
                 limit?: number;

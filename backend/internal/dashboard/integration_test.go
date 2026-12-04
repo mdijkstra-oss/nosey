@@ -202,47 +202,55 @@ func TestFacetsExcludeTheirOwnFilter(t *testing.T) {
 	}
 }
 
-func TestSessionsPaginationAndStatus(t *testing.T) {
-	// 📦 Given three sessions in a time window no other test uses, one of them ended
+func TestSessionsPagesNewestFirst(t *testing.T) {
+	// 📦 Given three new sessions, the oldest of them ended
 	db := pgtest.Open(t)
 	ctx := context.Background()
-	from := time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(rand.N(100*365*24)) * time.Hour)
-	to := from.Add(time.Hour)
+	started := time.Now().UTC().Truncate(time.Millisecond)
 	var ids []string
-	for i := range 3 {
-		ids = append(ids, seedSession(t, db, "s-list-", from.Add(time.Duration(i)*time.Minute+123456*time.Microsecond)))
+	for range 3 {
+		ids = append(ids, seedSession(t, db, "s-list-", started))
 	}
 	db.MustExec(t, "UPDATE sessions SET ended_at = started_at + interval '1 minute' WHERE session_id = $1", ids[0])
+	var newest int64
+	if err := db.Owner.QueryRow(ctx, "SELECT seq FROM sessions WHERE session_id = $1", ids[2]).Scan(&newest); err != nil {
+		t.Fatalf("seq of the newest session: %v", err)
+	}
 	store := dashboard.NewPgStore(db.App)
 
-	// ⚡ When the window is read in pages of two, and then for live sessions only
-	first, err1 := store.Sessions(ctx, dashboard.SessionQuery{From: from, To: to, Limit: 2})
-	var second dashboard.SessionsPage
-	var err2 error
-	if err1 == nil && first.NextCursor != nil {
-		second, err2 = store.Sessions(ctx, dashboard.SessionQuery{From: from, To: to, Cursor: *first.NextCursor, Limit: 2})
-	}
-	live, err3 := store.Sessions(ctx, dashboard.SessionQuery{Statuses: []dashboard.Status{dashboard.StatusLive}, From: from, To: to, Limit: 10})
-	var got []string
-	for _, s := range append(first.Items, second.Items...) {
-		got = append(got, s.SessionID)
+	// ⚡ When pages of two are read from just above the newest one until all three are seen
+	// Other test packages add sessions at the same time, so their rows can sit between these three.
+	var got []dashboard.Session
+	var err error
+	q := dashboard.SessionQuery{Cursor: newest + 1, Limit: 2}
+	for range 10 {
+		var page dashboard.SessionsPage
+		if page, err = store.Sessions(ctx, q); err != nil {
+			break
+		}
+		for _, s := range page.Items {
+			if slices.Contains(ids, s.SessionID) {
+				got = append(got, s)
+			}
+		}
+		if page.NextCursor == nil || len(got) == 3 {
+			break
+		}
+		q.Cursor = *page.NextCursor
 	}
 
-	// ✅ Then the pages are newest first with no gap, and the live filter hides the ended one
-	if err1 != nil || err2 != nil || err3 != nil {
-		t.Fatalf("errors: %v, %v, %v", err1, err2, err3)
+	// ✅ Then they come newest first with no gap, and only the oldest is ended
+	if err != nil {
+		t.Fatalf("sessions: %v", err)
 	}
-	if len(first.Items) != 2 || len(second.Items) != 1 || second.NextCursor != nil {
-		t.Fatalf("pages of %d and %d", len(first.Items), len(second.Items))
+	if len(got) != 3 {
+		t.Fatalf("found %d of 3 sessions", len(got))
 	}
-	if !sameOrder(got, []string{ids[2], ids[1], ids[0]}) {
-		t.Errorf("order = %v", got)
+	if got[0].SessionID != ids[2] || got[1].SessionID != ids[1] || got[2].SessionID != ids[0] {
+		t.Errorf("order = %s, %s, %s", got[0].SessionID, got[1].SessionID, got[2].SessionID)
 	}
-	if second.Items[0].Status != dashboard.StatusEnded || second.Items[0].EndedAt == nil {
-		t.Errorf("ended session = %+v", second.Items[0])
-	}
-	if len(live.Items) != 2 || live.Items[0].Status != dashboard.StatusLive {
-		t.Errorf("live = %+v", live.Items)
+	if got[0].Status != dashboard.StatusLive || got[2].Status != dashboard.StatusEnded || got[2].EndedAt == nil {
+		t.Errorf("statuses = %+v", got)
 	}
 }
 

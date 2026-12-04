@@ -334,7 +334,7 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 
 ### Common parameters
 
-- Time range: `from` and `to`, RFC 3339, inclusive `from`, exclusive `to`. On events they filter `occurred_at`. On sessions they filter `started_at`.
+- Time range on events: `from` and `to`, RFC 3339, inclusive `from`, exclusive `to`, on `occurred_at`.
 - A filter can take several values: repeat the parameter (`kind=navigation&kind=form_submitted`). Values of one parameter are OR. Different parameters are AND.
 - `limit`: default 100, at most 500.
 - `cursor`: the `seq` of the last row of the previous page, an integer (`cursor=1234`). The response gives it as `next_cursor`. Without `cursor`, the query returns the first page.
@@ -342,7 +342,7 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 
 ### `GET /v1/sessions`
 
-- Filters: `status` (`live`, `ended`), `from`, `to`.
+- No filters. The dashboard lists all sessions.
 - Order: `seq DESC`. The next page is `seq < cursor`. `seq` is the insert order of the webhook, so it is close to the `started_at` order.
 - Response:
 

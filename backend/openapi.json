@@ -1010,46 +1010,6 @@
         "operationId": "list-sessions",
         "parameters": [
           {
-            "explode": true,
-            "in": "query",
-            "name": "status",
-            "schema": {
-              "items": {
-                "enum": [
-                  "live",
-                  "ended"
-                ],
-                "type": "string"
-              },
-              "type": [
-                "array",
-                "null"
-              ]
-            }
-          },
-          {
-            "description": "inclusive, on started_at",
-            "explode": false,
-            "in": "query",
-            "name": "from",
-            "schema": {
-              "description": "inclusive, on started_at",
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "exclusive, on started_at",
-            "explode": false,
-            "in": "query",
-            "name": "to",
-            "schema": {
-              "description": "exclusive, on started_at",
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
             "description": "next_cursor of the previous page",
             "explode": false,
             "in": "query",

@@ -1,7 +1,6 @@
 package dashboard
 
 import (
-	"slices"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
@@ -38,32 +37,12 @@ type EventQuery struct {
 
 // SessionQuery is one page request of GET /v1/sessions.
 type SessionQuery struct {
-	Statuses []Status  `query:"status,explode" enum:"live,ended"`
-	From     time.Time `query:"from" doc:"inclusive, on started_at"`
-	To       time.Time `query:"to" doc:"exclusive, on started_at"`
-	Cursor   int64     `query:"cursor" minimum:"1" doc:"next_cursor of the previous page"`
-	Limit    int       `query:"limit" default:"100" minimum:"1" maximum:"500"`
-}
-
-// wants reports if the query lists status, or lists none.
-func (q SessionQuery) wants(status Status) bool {
-	return len(q.Statuses) == 0 || slices.Contains(q.Statuses, status)
+	Cursor int64 `query:"cursor" minimum:"1" doc:"next_cursor of the previous page"`
+	Limit  int   `query:"limit" default:"100" minimum:"1" maximum:"500"`
 }
 
 func (q SessionQuery) where() sq.And {
 	w := sq.And{}
-	switch live, ended := q.wants(StatusLive), q.wants(StatusEnded); {
-	case live && !ended:
-		w = append(w, sq.Eq{"ended_at": nil})
-	case ended && !live:
-		w = append(w, sq.NotEq{"ended_at": nil})
-	}
-	if !q.From.IsZero() {
-		w = append(w, sq.GtOrEq{"started_at": q.From})
-	}
-	if !q.To.IsZero() {
-		w = append(w, sq.Lt{"started_at": q.To})
-	}
 	if q.Cursor > 0 {
 		w = append(w, sq.Lt{"seq": q.Cursor})
 	}
