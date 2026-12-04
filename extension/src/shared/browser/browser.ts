@@ -42,8 +42,17 @@ type WebfuseGlobal = {
   }
 }
 
+declare const browser: WebfuseGlobal | undefined
+declare const chrome: WebfuseGlobal | undefined
+
+// The Webfuse content-script sandbox exposes `browser` as a scoped name, not as a
+// property of globalThis (seen in a real session on 2026-12-04), so read the bare
+// names first. `chrome` is a documented alias: https://dev.webfu.se/extension-api/
 function webfuseGlobal(): WebfuseGlobal {
-  const api = (globalThis as { browser?: WebfuseGlobal }).browser
+  const api =
+    (typeof browser !== 'undefined' ? browser : undefined) ??
+    (typeof chrome !== 'undefined' ? chrome : undefined) ??
+    (globalThis as { browser?: WebfuseGlobal }).browser
   if (api === undefined) throw new Error('nosey: the browser extension API is not available')
   return api
 }

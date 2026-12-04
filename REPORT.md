@@ -129,7 +129,13 @@ Check on the live platform:
 6. Extension uploaded to Webfuse: id `2753`. The id is in `terraform.tfvars` and in GitHub.
 7. Push to `main`: all workflows pass (`repo`, `infra`, `backend`, `web`, `extension`), including the three deploy jobs. Both containers run the CI image of `3552e39`.
    - Fix: the part workflows did not start on the first push of a new branch. They now also have `workflow_dispatch`.
-8. Real Webfuse session: opening https://surfly.online/+nosey/ created session `s20vq8Sagm55SpK652LEktRjlg`. Its `space.session.started` webhook passed the signature check and shows as live. The space asks for a name and email (or a login) to join, so I did not go further. The extension in a real session is not tested yet.
+8. Real Webfuse sessions, joined as "nosey-check" with an `example.com` address:
+   - Session start and end webhooks pass the signature check. The sessions show as live, then as ended.
+   - Bug found: the content script failed with "the browser extension API is not available". In the sandbox, `browser` is not a property of `globalThis`. Fixed by reading the bare `browser` and `chrome` names. After the fix, the overlay shows in the page.
+   - Stored from a real session: `/checkout` and `/billing` as sensitive, with the original URLs and no query values. `form_submitted` on httpbin.org, with 12 fields and no values.
+   - The real session replays on the production dashboard.
+   - CORS: the extension calls come from `https://extensions.surfly.online`. `backend_cors_origin` is now that origin. Another origin gets no CORS header.
+   - Open: one page load gave two `navigation` rows for the same URL. The two URL sources (the content script and `tabs.onUpdated`) probably use different tab keys.
 
 Local DNS on this machine still had a negative answer for the new names. Tests used DNS-over-HTTPS (1.1.1.1). Public resolvers answer correctly.
 
@@ -149,9 +155,7 @@ Brief, checked:
 
 For you (the owner):
 1. Copy `TF_VAR_state_passphrase` from `infra/.env` to a password manager. A lost passphrase is a lost state.
-2. Join a real session in the space and browse to a `/checkout` page. Check that events appear on the dashboard. If ingest returns 401, the webhook `session_id` and `getSessionInfo().sessionId` differ (see Phase 4).
-3. Read the backend logs (Scaleway Cockpit) for the extension's `Origin`. Put it in `backend_cors_origin` and apply.
-4. The CI key expires on 2026-12-18.
-5. Production holds my test sessions (`fakeprod…`, and `s20vq8…`). The audit log is append-only, so they stay. A new database is the only way to remove them.
+2. The CI key expires on 2026-12-18.
+3. Production holds my test sessions (`fakeprod…` and three real `s20…` sessions). The audit log is append-only, so they stay. A new database is the only way to remove them.
 
 Costs: one db-dev-s (about €10/month), two containers with min_scale 1, a registry, a private network.

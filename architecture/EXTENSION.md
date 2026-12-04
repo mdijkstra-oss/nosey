@@ -14,6 +14,8 @@ Sources: https://dev.webfu.se/extension-structure/, /extension-api/, /extension-
 - `host_permissions` updates CSP `connect-src` for the extensions origin (popup, background, side panel). "Content scripts are not affected by `host_permissions` — they follow the page's own security context."
 - The background runs on "a dedicated extensions origin (`extensions.<your-domain>`)". The exact origin is not documented (see `BACKEND.md`, CORS).
 - `runtime.sendMessage` from the content script to the background is supported.
+- The docs say the API is the `browser` namespace, with `chrome` as an alias (https://dev.webfu.se/extension-api/). They do not say if `browser` is a property of `globalThis`. Observed in a real session on 2026-12-04: in the content script it is not, so `globalThis.browser` is undefined. The code reads the bare names `browser`, then `chrome`.
+- Observed on 2026-12-04: the background runs on the origin `https://extensions.surfly.online`, and `location.href` and `tabs.onUpdated` give the original URLs, not the proxied URLs.
 - `tabs.onUpdated` "fires when a tab navigates. Only URL changes are reported": `(tabId, { url }, tab)`. The docs do not say if it fires on `history.pushState`.
 - Webfuse has no built-in click, input or submit events for extensions.
 - `browser.storage` is available in all components. `storage.session` is per session and per user, and is cleared when the session ends.
