@@ -1,4 +1,4 @@
-import type { EventKind } from '@nosey/api'
+import type { EventKind, paths } from '@nosey/api'
 
 // The filter names are the query parameter names of GET /v1/events, so the page URL and the API share one encoding.
 export const FACET_KEYS = ['kind', 'host', 'path_pattern', 'is_sensitive', 'session_id'] as const
@@ -72,6 +72,21 @@ export function filtersToParams(filters: Filters): URLSearchParams {
     for (const value of filters[key].map(String).sort()) params.append(key, value)
   }
   return params
+}
+
+type FilterQuery = Pick<NonNullable<paths['/v1/events']['get']['parameters']['query']>, FacetKey>
+
+const sorted = <T extends string>(values: readonly T[]): T[] => [...values].sort()
+
+/** The filters as API query parameters, sorted, so equal filters give equal requests. */
+export function filtersToQuery(filters: Filters): FilterQuery {
+  return {
+    kind: sorted(filters.kind),
+    host: sorted(filters.host),
+    path_pattern: sorted(filters.path_pattern),
+    is_sensitive: sorted(filters.is_sensitive.map((v) => (v ? 'true' : 'false'))),
+    session_id: sorted(filters.session_id),
+  }
 }
 
 /** Reads filters from untrusted input (a URL). Unknown and repeated values are dropped, not rejected. */

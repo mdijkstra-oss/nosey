@@ -75,7 +75,7 @@ web/
       events/       log list, SSE stream, older pages
       replay/       timeline, clock, highlight
     shared/
-      api/          ky client, SSE wrapper, filters, latestRequest (one request at a time per slice)
+      api/          API client, SSE wrapper, filters, latestRequest (one request at a time per slice)
       elm/          the store that runs update.ts
       ui/           UI primitives, Intl formats
     testing/        builders for tests. Only *.test.ts files import it (dependency-cruiser rule)
@@ -107,8 +107,9 @@ Each concern has one library. Logic that no library has stays in the slices (Sli
 
 | Concern | Library | Use |
 |---|---|---|
-| HTTP | [ky](https://github.com/sindresorhus/ky) | `GET` calls. `.json<T>()` types each answer with a type from `@nosey/api`. It does not check it: the backend is the trust boundary. `ky.create` sets `retry: { limit: 2 }` and `timeout: 10_000`. ky retries a `GET` 2 times on a network error and on 408, 413, 429, 500, 502, 503 and 504. A request times out after 10 seconds. |
+| HTTP | [ky](https://github.com/sindresorhus/ky) | Sends each request for openapi-fetch. It throws on an error status. `ky.create` sets `retry: { limit: 2 }` and `timeout: 10_000`. ky retries a `GET` 2 times on a network error and on 408, 413, 429, 500, 502, 503 and 504. A request times out after 10 seconds. |
 | Wire types | [openapi-typescript](https://openapi-ts.dev) | Generated into `@nosey/api` from `backend/openapi.json`. |
+| API calls | [openapi-fetch](https://openapi-ts.dev/openapi-fetch/) | Takes the path, the query parameters and the response type of each call from `@nosey/api`. An unknown path or parameter fails `tsc`. It does not check the response: the backend is the trust boundary. The stream URL uses its query serializer, so it has the same encoding. |
 | Browser APIs | [VueUse](https://vueuse.org) | `useRafFn` (replay clock), `useElementSize` (timeline width), `useIntersectionObserver` (older pages), `useEventListener` (`popstate`), `useThrottleFn` (facet refresh). |
 | Dates, durations and numbers | `Intl.DateTimeFormat`, `Intl.DurationFormat`, `Intl.NumberFormat` | `shared/ui/format.ts`. The wire and the database hold UTC. Times and counts show in the user's timezone and browser locale. The log clock always uses a 24-hour clock with milliseconds. Durations are words, so they use English, the language of the dashboard text. |
 

@@ -1,5 +1,7 @@
 // Names for the generated types. openapi.d.ts comes from backend/openapi.json (pnpm generate).
-import type { components, operations } from './openapi.d.ts'
+import type { components, operations, paths } from './openapi.d.ts'
+
+export type { paths }
 
 type Schemas = components['schemas']
 

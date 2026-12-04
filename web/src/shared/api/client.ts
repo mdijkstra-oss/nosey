@@ -1,51 +1,48 @@
-import type { EventsPage, Facets, Problem, SessionsPage } from '@nosey/api'
+import type { Problem, paths } from '@nosey/api'
 import ky, { isHTTPError, isNetworkError, isTimeoutError, type Options } from 'ky'
-import { filtersToParams, type Filters } from './filters'
+import createClient, { createQuerySerializer } from 'openapi-fetch'
+import { filtersToQuery, type FacetKey, type Filters } from './filters'
 
-export interface EventsQuery {
-  readonly filters: Filters
-  readonly order?: 'asc' | 'desc'
-  readonly cursor?: number | null
-  readonly limit?: number
-}
+type Query<P extends keyof paths> = paths[P] extends { get: { parameters: { query?: infer Q } } } ? NonNullable<Q> : never
 
-export interface SessionsQuery {
-  readonly cursor?: number | null
-  readonly limit?: number
-}
+export type SessionsQuery = Query<'/v1/sessions'>
+/** A null cursor asks for the first page. */
+export type EventsQuery = Omit<Query<'/v1/events'>, FacetKey | 'cursor'> & { readonly filters: Filters; readonly cursor?: number | null }
 
-function withPaging(params: URLSearchParams, cursor: number | null | undefined, limit: number | undefined): URLSearchParams {
-  if (cursor != null) params.set('cursor', String(cursor))
-  if (limit !== undefined) params.set('limit', String(limit))
-  return params
+const toSearch = createQuerySerializer()
+
+function body<T>(result: { data?: T }): T {
+  // ky throws on every status outside 2xx, so a missing body is a backend bug.
+  if (result.data === undefined) throw new Error('The response has no body.')
+  return result.data
 }
 
 /**
  * Calls the dashboard API on the page's own origin. Caddy forwards /v1 to the backend, and the browser adds the
- * basic auth header it got from the first 401 (architecture/WEB.md, Authentication). The response types come from
- * the backend's OpenAPI document. The backend is trusted, so responses are not checked again here. A GET is retried
- * on ky's default retry statuses (architecture/WEB.md, Libraries).
+ * basic auth header it got from the first 401 (architecture/WEB.md, Authentication). Paths, query parameters and
+ * response types come from the backend's OpenAPI document through openapi-fetch. The backend is trusted, so
+ * responses are not checked again here. ky sends each request: it retries a GET on its default retry statuses,
+ * times out, and throws on an error status (architecture/WEB.md, Libraries).
  */
-export function createApiClient(options: Options = {}) {
+export function createApiClient({ baseUrl = '', ...options }: Options = {}) {
   const http = ky.create({ retry: { limit: 2 }, timeout: 10_000, ...options })
+  const api = createClient<paths>({ baseUrl: String(baseUrl), fetch: (request) => http(request) })
 
   return {
-    sessions(query: SessionsQuery, signal?: AbortSignal) {
-      return http.get('/v1/sessions', { searchParams: withPaging(new URLSearchParams(), query.cursor, query.limit), signal }).json<SessionsPage>()
+    async sessions(query: SessionsQuery, signal?: AbortSignal) {
+      return body(await api.GET('/v1/sessions', { params: { query }, signal: signal ?? null }))
     },
-    events(query: EventsQuery, signal?: AbortSignal) {
-      const params = withPaging(filtersToParams(query.filters), query.cursor, query.limit)
-      if (query.order) params.set('order', query.order)
-      return http.get('/v1/events', { searchParams: params, signal }).json<EventsPage>()
+    async events({ filters, cursor, ...paging }: EventsQuery, signal?: AbortSignal) {
+      const query = { ...filtersToQuery(filters), ...paging, ...(cursor == null ? {} : { cursor }) }
+      return body(await api.GET('/v1/events', { params: { query }, signal: signal ?? null }))
     },
-    facets(filters: Filters, signal?: AbortSignal) {
-      return http.get('/v1/events/facets', { searchParams: filtersToParams(filters), signal }).json<Facets>()
+    async facets(filters: Filters, signal?: AbortSignal) {
+      return body(await api.GET('/v1/events/facets', { params: { query: filtersToQuery(filters) }, signal: signal ?? null }))
     },
     /** EventSource takes a URL, not a request, so the stream has no ky call. */
     streamUrl(filters: Filters, after: number): string {
-      const params = filtersToParams(filters)
-      params.set('after', String(after))
-      return `/v1/events/stream?${params.toString()}`
+      const query: Query<'/v1/events/stream'> = { ...filtersToQuery(filters), after }
+      return `/v1/events/stream?${toSearch(query)}`
     },
   }
 }

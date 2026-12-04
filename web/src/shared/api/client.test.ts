@@ -39,7 +39,7 @@ describe('api client', () => {
     const page = await api.events({ filters: { ...emptyFilters, session_id: ['s1'], kind: ['navigation'] }, order: 'asc', cursor: 1234, limit: 500 })
 
     // ✅ Then the URL holds every parameter and the page is parsed
-    expect(calls).toEqual(['http://dashboard.test/v1/events?kind=navigation&session_id=s1&cursor=1234&limit=500&order=asc'])
+    expect(calls).toEqual(['http://dashboard.test/v1/events?kind=navigation&session_id=s1&order=asc&limit=500&cursor=1234'])
     expect(page.items).toHaveLength(2)
   })
 
