@@ -334,7 +334,6 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 
 ### Common parameters
 
-- Time range on events: `from` and `to`, RFC 3339, inclusive `from`, exclusive `to`, on `occurred_at`.
 - A filter can take several values: repeat the parameter (`kind=navigation&kind=form_submitted`). Values of one parameter are OR. Different parameters are AND.
 - `limit`: default 100, at most 500.
 - `cursor`: the `seq` of the last row of the previous page, an integer (`cursor=1234`). The response gives it as `next_cursor`. Without `cursor`, the query returns the first page.
@@ -357,7 +356,7 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 
 ### `GET /v1/events`
 
-- Filters: `session_id`, `kind`, `host`, `path_pattern`, `is_sensitive` (`true` or `false`), `from`, `to`.
+- Filters: `session_id`, `kind`, `host`, `path_pattern`, `is_sensitive` (`true` or `false`).
 - `order`: `desc` (default, newest `seq` first) or `asc` (oldest first, for replay).
 - `desc`: `WHERE seq < cursor ORDER BY seq DESC`. `asc`: `>` and `ASC`.
 - Replay reads `asc` and paces by `occurred_at`. Within one session, `seq` order is the send order. The extension sends one event at a time from one queue, in capture order (`EXTENSION.md`, Forward).

@@ -515,28 +515,6 @@
             }
           },
           {
-            "description": "inclusive",
-            "explode": false,
-            "in": "query",
-            "name": "from",
-            "schema": {
-              "description": "inclusive",
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "exclusive",
-            "explode": false,
-            "in": "query",
-            "name": "to",
-            "schema": {
-              "description": "exclusive",
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
             "explode": false,
             "in": "query",
             "name": "order",
@@ -734,28 +712,6 @@
                 "null"
               ]
             }
-          },
-          {
-            "description": "inclusive",
-            "explode": false,
-            "in": "query",
-            "name": "from",
-            "schema": {
-              "description": "inclusive",
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "exclusive",
-            "explode": false,
-            "in": "query",
-            "name": "to",
-            "schema": {
-              "description": "exclusive",
-              "format": "date-time",
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -862,28 +818,6 @@
                 "array",
                 "null"
               ]
-            }
-          },
-          {
-            "description": "inclusive",
-            "explode": false,
-            "in": "query",
-            "name": "from",
-            "schema": {
-              "description": "inclusive",
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "exclusive",
-            "explode": false,
-            "in": "query",
-            "name": "to",
-            "schema": {
-              "description": "exclusive",
-              "format": "date-time",
-              "type": "string"
             }
           },
           {

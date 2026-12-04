@@ -1,8 +1,6 @@
 package dashboard
 
 import (
-	"time"
-
 	sq "github.com/Masterminds/squirrel"
 )
 
@@ -11,13 +9,11 @@ import (
 // (kind=a&kind=b). Values of one field are OR, different fields are AND
 // (BACKEND.md, Common parameters).
 type EventFilter struct {
-	SessionIDs   []string  `query:"session_id,explode"`
-	Kinds        []string  `query:"kind,explode" enum:"navigation,form_submitted"`
-	Hosts        []string  `query:"host,explode"`
-	PathPatterns []string  `query:"path_pattern,explode"`
-	Sensitive    []string  `query:"is_sensitive,explode" enum:"true,false"`
-	From         time.Time `query:"from" doc:"inclusive"`
-	To           time.Time `query:"to" doc:"exclusive"`
+	SessionIDs   []string `query:"session_id,explode"`
+	Kinds        []string `query:"kind,explode" enum:"navigation,form_submitted"`
+	Hosts        []string `query:"host,explode"`
+	PathPatterns []string `query:"path_pattern,explode"`
+	Sensitive    []string `query:"is_sensitive,explode" enum:"true,false"`
 }
 
 type Order string
@@ -95,12 +91,6 @@ func (f EventFilter) where(skip Facet) sq.And {
 	add(FacetHost, "host", f.Hosts, len(f.Hosts))
 	add(FacetPathPattern, "path_pattern", f.PathPatterns, len(f.PathPatterns))
 	add(FacetSensitive, "is_sensitive", f.sensitiveValues(), len(f.Sensitive))
-	if !f.From.IsZero() {
-		w = append(w, sq.GtOrEq{"occurred_at": f.From})
-	}
-	if !f.To.IsZero() {
-		w = append(w, sq.Lt{"occurred_at": f.To})
-	}
 	return w
 }
 

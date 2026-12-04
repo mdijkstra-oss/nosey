@@ -272,10 +272,6 @@ export interface operations {
                 host?: string[] | null;
                 path_pattern?: string[] | null;
                 is_sensitive?: ("true" | "false")[] | null;
-                /** @description inclusive */
-                from?: string;
-                /** @description exclusive */
-                to?: string;
                 order?: "desc" | "asc";
                 /** @description next_cursor of the previous page */
                 cursor?: number;
@@ -375,10 +371,6 @@ export interface operations {
                 host?: string[] | null;
                 path_pattern?: string[] | null;
                 is_sensitive?: ("true" | "false")[] | null;
-                /** @description inclusive */
-                from?: string;
-                /** @description exclusive */
-                to?: string;
             };
             header?: never;
             path?: never;
@@ -414,10 +406,6 @@ export interface operations {
                 host?: string[] | null;
                 path_pattern?: string[] | null;
                 is_sensitive?: ("true" | "false")[] | null;
-                /** @description inclusive */
-                from?: string;
-                /** @description exclusive */
-                to?: string;
                 /** @description head_cursor of a GET /v1/events page */
                 after: number;
             };

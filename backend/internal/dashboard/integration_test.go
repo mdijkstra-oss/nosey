@@ -3,7 +3,6 @@ package dashboard_test
 import (
 	"context"
 	"encoding/json"
-	"math/rand/v2"
 	"net/url"
 	"slices"
 	"strconv"
@@ -163,19 +162,24 @@ func facetCounts[T string | bool](values []dashboard.FacetValue[T]) map[T]int64 
 }
 
 func TestFacetsExcludeTheirOwnFilter(t *testing.T) {
-	// 📦 Given five events of one session in a time window no other test uses, and a filter on kind and host
+	// 📦 Given five events of one session on a shop host no other test uses, and a filter on kind and host
 	db := pgtest.Open(t)
-	base := time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(rand.N(100*365*24)) * time.Hour)
+	base := time.Now().UTC().Truncate(time.Millisecond)
 	session := seedSession(t, db, "s-facet-", base)
-	seedEvents(t, db, session, base, fiveEvents)
+	// The session facet ignores the session filter, so only this host keeps other tests' rows out of it.
+	shop := pgtest.UniqueID("shop") + ".example.com"
+	events := slices.Clone(fiveEvents)
+	for i := range events {
+		if events[i].host == "shop.example.com" {
+			events[i].host = shop
+		}
+	}
+	seedEvents(t, db, session, base, events)
 	store := dashboard.NewPgStore(db.App)
-	// The window keeps the session facet, which ignores the session filter, to this test's rows.
 	filter := dashboard.EventFilter{
 		SessionIDs: []string{session},
 		Kinds:      []string{"navigation"},
-		Hosts:      []string{"shop.example.com"},
-		From:       base,
-		To:         base.Add(time.Minute),
+		Hosts:      []string{shop},
 	}
 
 	// ⚡ When the facets are counted
@@ -188,7 +192,7 @@ func TestFacetsExcludeTheirOwnFilter(t *testing.T) {
 	if got := facetCounts(f.Kind); got["navigation"] != 2 || got["form_submitted"] != 1 {
 		t.Errorf("kind (host filter only) = %v", got)
 	}
-	if got := facetCounts(f.Host); got["shop.example.com"] != 2 || got["docs.example.com"] != 2 {
+	if got := facetCounts(f.Host); got[shop] != 2 || got["docs.example.com"] != 2 {
 		t.Errorf("host (kind filter only) = %v", got)
 	}
 	if got := facetCounts(f.PathPattern); len(got) != 2 || got["/cart"] != 1 || got["/checkout"] != 1 {
