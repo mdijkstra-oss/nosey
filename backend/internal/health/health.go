@@ -12,6 +12,8 @@ type Check struct{}
 
 func New() Check { return Check{} }
 
+// The handler makes no database call on purpose: the check shows that the
+// process runs, not that its dependencies work.
 func (Check) Register(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID:   "health",

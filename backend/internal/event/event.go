@@ -28,7 +28,7 @@ const (
 const MaxSessionAge = 24 * time.Hour
 
 // Kinds lists every kind. SQL cannot share a Go type, so the CHECK on
-// audit_events.kind repeats them (TestKindsMatchTheDatabaseCheck).
+// audit_events.kind repeats them (TestEveryKindEnumMatchesTheDatabaseCheck).
 var Kinds = []Kind{KindNavigation, KindFormSubmitted}
 
 // Detail holds the fields of one kind. Each kind has its own type.

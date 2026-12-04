@@ -7,6 +7,7 @@ Go module in `/backend`. Cross-part decisions (stack, wire contract, audit log, 
 - One package per feature (slice) under `internal/`. A slice has a `Register(huma.API)` method. `cmd/server` calls it.
 - Every slice uses the same file roles. `handler.go` holds the HTTP side only: `Register`, the Huma operations, input and output structs, middleware, and the map from slice errors to status codes. `store.go` holds the SQL only: the `Store` interface and `pgStore`. Each other file holds the rules of one concept and has its name (`url.go`, `signature.go`, `cursor.go`).
 - A slice that needs a capability from another slice declares a small interface. `cmd/server` injects the implementation.
+- The event type exists one time, in the shared package `internal/event`. The `events` slice (the entry that the extension logs) and the `dashboard` slice (the row that the dashboard reads) both use it, and a slice does not import another slice.
 - Tests replace a store through the `export_test.go` file of the slice (`NewWithStore`), so the seam is not in the production build.
 - A handler returns an unexpected error as it is. `hideServerErrors` (`cmd/server/router.go`) logs it and sends a bare `500`, so no database message reaches the client.
 - On `SIGTERM` the server waits up to 10 seconds for open requests. Request contexts do not end at shutdown, so a webhook write in flight commits. Open SSE streams end when the shutdown starts. 🧪 `TestShutdownLetsAnInFlightWriteFinish`, `TestStreamEndsAtShutdown`
@@ -38,32 +39,36 @@ Source: https://dev.webfu.se/webhooks/
 
 Sources: https://dev.webfu.se/session-api/, https://dev.webfu.se/webhooks/, https://dev.webfu.se/audit-log-app/.
 
-- The extension writes each key event with `log()`. Webfuse sends it as `space.session.client_log_added` and retries it like any webhook. Webfuse keeps the delivery, so a backend outage loses no event. The extension queue could not do that: Webfuse clears `storage.session` at the session end (https://dev.webfu.se/extension-api/).
+- The extension writes each key event with `log()`. Webfuse sends it as `space.session.client_log_added` and retries it like any webhook, for up to 7 days. So a shorter backend outage loses no event of a session that the backend knows. The exception is an entry for an unknown session (below). The extension queue could not do that: Webfuse clears `storage.session` at the session end (https://dev.webfu.se/extension-api/).
 - Observed on 2026-12-04: `data` is the entry with `space_id` added. It has no session id and no entry time. `created_at` was about 1.3 s after the `log()` call. So the extension puts `session_id` in the entry.
 - `occurred_at` is `created_at`, a Webfuse server time. A wrong participant clock does not move it. The docs do not say if a retry keeps `created_at`. We assume it does.
-- The entry follows the event schema of the wire contract. Only `session_id` and `space_id` are extra. An entry that breaks a rule gets `200` and a warning.
+- Each clock has one job. `occurred_at` (Webfuse time) is the time in the lists and in the two limits below (24 hours, 1 hour). `at` (browser time of the capture) gives the order and the pace in the replay of one session, and nothing else. Why: a slow network or a retry moves `occurred_at`, so the gaps in a replay would be wrong. A wrong participant clock moves only `at`.
+- The entry follows the event schema of the wire contract. Only `session_id` and `space_id` are extra. An entry that breaks a rule gets `200` and a warning in the log.
+- Accepted risk: the raw entry is not kept, so a refused entry is gone. The warning is its only trace. It names the field and the rule, never the value.
 - The session must exist, and must have started at most 24 hours before `created_at`. An ended session still takes entries, because a retry can arrive after the end.
-- Unknown session: a retry of the `started` webhook can arrive after the entries of its session, and `audit_events` needs the session row. So the answer is `503` while `created_at` is less than 1 hour old, and Webfuse retries. After that it is `200` and a warning. Accepted risk: a participant who logs entries with unknown session ids adds failures toward the 300-failure limit.
+- Unknown session: a retry of the `started` webhook can arrive after the entries of its session, and `audit_events` needs the session row. So the answer is `503` while `created_at` is less than 1 hour old, and Webfuse retries. After that it is `200` and a warning, and the entry is dropped. So an entry is lost when it is over 1 hour old and still arrives before the `started` webhook of its session. That can happen after an outage of more than 1 hour: the docs do not say in which order Webfuse sends the retries.
+- Accepted risk: an entry with a made-up session id gets `503` on each try in that hour, and each `503` is a failure toward the 300-failure limit. So entries with unknown session ids can bring the webhook to the limit, and Webfuse then disables it for every session.
 
 ### Signature check
 
-The docs say: the signature is HMAC-SHA256 with the webhook secret, it is in the `webhook-signature` header, and "the payload dictionary is serialized as-is without any sorting". They do not state the encoding (hex or base64), or if the signed bytes are the gzipped or the plain body. Observed: on 2026-12-04, all 12 deliveries to production matched lower- or upper-case hex HMAC-SHA256 over the gunzipped body. Six of them were real Webfuse deliveries (`sequence_id` 3615 to 3620). No delivery matched another variant. The header prefix was not observed.
+The docs say: the signature is HMAC-SHA256 with the webhook secret, it is in the `webhook-signature` header, and "the payload dictionary is serialized as-is without any sorting". They do not state the encoding (hex or base64), or if the signed bytes are the gzipped or the plain body. Observed: on 2026-12-04, all 12 deliveries to production matched lower- or upper-case hex HMAC-SHA256 over the gunzipped body. Six of them were real Webfuse deliveries (`sequence_id` 3615 to 3620). No delivery matched another variant. No delivery had a prefix in the header, so the code accepts none.
 
 On a mismatch the handler logs the header length only, never the secret or the expected value.
 
 ### Writes
 
-- A repeated `sequence_id` gets `200` and changes nothing.
+- A repeated `sequence_id` of a session webhook gets `200` and changes nothing. A client log entry has another key: the event `id` in its session (Event rules).
 - The `ended` payload holds every column, so repeats and any delivery order end in the same state.
 - An end draws a new `change_seq`, so the streams see it (Live updates).
 
 ## Event rules
 
-- The participant controls the entry. A participant can forge events for their own session, until 24 hours after its start. The Space is a Solo Space: one participant per session.
+- The entry names its own session, and the backend cannot check who wrote it. So a participant can forge events for each session that the backend knows, not only for their own, until 24 hours after its start. The Space is a Solo Space: one participant per session.
 - `url` must be an absolute `http` or `https` URL. `form.action` can also be a relative reference. Any other scheme, such as `javascript:`, fails.
 - A repeated `id` in the same session is stored once.
 - `BACKEND_SENSITIVE_PATHS` is backend config, so a change needs no extension deploy.
-- Redaction keeps the query keys and drops their values and the fragment. A query part without `=` can itself be a secret (`?<token>`), so a long one or one with unusual characters is dropped. The audit log is append-only, so a stored value can never be removed. That is why redaction happens before the insert.
+- A path is sensitive when a listed word is one full segment of it, at any place. `/checkout` marks `/en/checkout` and `/checkout/step2`, not `/checkouts`. Why not a prefix: a site can put a language or an account segment before the word.
+- Redaction happens before the insert. The stored URL is the origin and the path pattern, so `path` equals `path_pattern`: a path with an id is never stored. The rule, its reason and its known limit are in `ARCHITECTURE.md` (Security).
 
 ## Database schema
 
@@ -90,10 +95,14 @@ The dashboard reads sessions and events like a log viewer. The response shapes a
 ### `GET /v1/sessions`
 
 - Order: `seq DESC`. `seq` is the insert order of the webhook, so it is close to the `started_at` order.
+- A session without an end is `live` until 24 hours after its start, then `stale` (`event.MaxSessionAge`). Why: a lost `ended` webhook otherwise leaves it live for good, and only a session that is not live opens in the player. The limit is the one after which a session takes no entries (Events from the audit log).
+- The status is calculated at each read, with the database clock. No row changes when a session becomes stale, so the stream sends no message for it. The dashboard shows it at the next load of the sessions.
+- The `status` filter exists for the "Live only" switch of the dashboard. Without it, a live session older than the newest page is absent.
+- The `session_id` filter exists for a page URL with `replay=<session id>`: the page loads that one session before it opens the player (`WEB.md`, Replay).
 
 ### `GET /v1/events`
 
-- Replay reads `order=asc` and paces by `occurred_at`. Within one session, `occurred_at` is the order of the log entries. A retried delivery gets a later `seq` but keeps its `occurred_at`, so `seq` is not the capture order. The docs do not say if retries keep the order of the deliveries.
+- Replay reads `order=asc`, then takes its order and its pace from `at` (Events from the audit log). `seq` is the arrival order, not the capture order: a retried delivery gets a later `seq`. The docs do not say if retries keep the order of the deliveries.
 
 ### `GET /v1/events/facets`
 
@@ -104,6 +113,7 @@ The dashboard reads sessions and events like a log viewer. The response shapes a
 - Pagination is keyset on `seq`, never `OFFSET`. An offset query reads and discards every skipped row, so it gets slower with depth. A keyset page costs the same at any depth, and new rows do not shift the pages.
 - Facet filters use no index of their own. A query reads through `audit_events_by_seq` (`audit_events_by_session_and_seq` with a `session_id` filter) and skips rows that do not match. Add an index only when `EXPLAIN` shows a slow query.
 - A late event (older `occurred_at`, inserted later) gets a new `seq`. It appears at its insert position, not at its `occurred_at`.
+- The dashboard reads and the webhook writes share one pool. `DATABASE_POOL_SIZE` and `DATABASE_STATEMENT_TIMEOUT` bound it, so slow dashboard queries cannot hold every connection. `infra/container.tf` sets neither, so production runs with the defaults of `cmd/server/config.go`.
 
 ## Live updates (SSE)
 
@@ -111,10 +121,10 @@ The dashboard reads sessions and events like a log viewer. The response shapes a
 
 - `after`, `Last-Event-ID` and the `id:` of each message are all `audit_events.seq`. The client passes `head_cursor` of the REST page as `after`, so no row is lost between the page and the stream. `after` exists because `EventSource` cannot set `Last-Event-ID` on its first connection.
 - Each stream polls the database once a second. It holds no state outside its request, so it works with more than one instance.
-- The poll window starts 200 values below the newest one sent (`dashboard.ResumeOverlap`). Why: concurrent writes draw `seq` in one order and can commit in another. A row with a lower `seq` can commit after the stream read a higher one. The next poll sends it. A row that commits more than 200 values out of order is missed. So `id:` values do not always increase, and the client drops rows it already holds by `id` (`WEB.md`).
+- The poll window starts 200 values below the newest `seq` that the stream read (`dashboard.ResumeOverlap`). Why: concurrent writes draw `seq` in one order and can commit in another. A row with a lower `seq` can commit after the stream read a higher one. The next poll sends it. A row that commits more than 200 values out of order is missed. So `id:` values do not always increase, and the client drops rows it already holds by `id` (`WEB.md`).
 - The first session read counts the 200 newest session changes as sent, because the client loaded the sessions before it opened the stream.
 - `event: session` has no `id:`, so `Last-Event-ID` stays the `seq` of the last event. It goes to every stream, whatever its filters.
-- After a reconnect, the client loads `GET /v1/sessions` again, because a new stream does not send older session changes.
+- At each stream open, also after a reconnect, the client loads `GET /v1/sessions` again, because a new stream does not send older session changes.
 - A database error or a shutdown ends the stream. The browser reconnects with `Last-Event-ID`. The Scaleway container timeout also cuts each stream after 300 seconds (`INFRA.md`).
 - `: ping` every 15 seconds, so proxies do not close an idle connection.
 - The stream clears the read deadline of its request. The sse package sets a 5 s write deadline per message, so a stuck client does not hold the stream.
