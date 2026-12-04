@@ -10,12 +10,8 @@ const zipPath = join(root, 'nosey-extension.zip')
 // Upload limit from the Webfuse extension guide.
 const MAX_FILE_BYTES = 10 * 1024 * 1024
 
-const backendPublicUrl = process.env['BACKEND_PUBLIC_URL']
-if (backendPublicUrl === undefined || backendPublicUrl === '') {
-  throw new Error('BACKEND_PUBLIC_URL is not set (environment or extension/.env)')
-}
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }
-const manifest = buildManifest({ backendPublicUrl, version })
+const manifest = buildManifest({ version })
 
 const { outputFiles } = await build({
   entryPoints: { content: join(root, 'src/content.ts'), background: join(root, 'src/background.ts') },

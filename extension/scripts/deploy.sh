@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the extension and uploads it to the Webfuse Space (architecture/EXTENSION.md, Deploy).
-# Needs WEBFUSE_API_BASE, WEBFUSE_SPACE_ID, WEBFUSE_SPACE_KEY and BACKEND_PUBLIC_URL.
+# Needs WEBFUSE_API_BASE, WEBFUSE_SPACE_ID and WEBFUSE_SPACE_KEY.
 # WEBFUSE_EXTENSION_ID is optional. DRY_RUN=1 prints the requests and sends nothing.
 set -euo pipefail
 

@@ -1,19 +1,14 @@
 // The part of the Webfuse extension API that nosey uses (https://dev.webfu.se/extension-api/).
 
-export type StorageArea = {
-  get(key: string): Promise<Record<string, unknown>>
-  set(items: Record<string, unknown>): Promise<void>
-}
-
 export type WebfuseApi = {
   runtime: {
     sendMessage(message: unknown): Promise<unknown>
     onMessage: { addListener(listener: (message: unknown) => void): void }
   }
-  storage: { session: StorageArea }
   webfuseSession: {
     getSessionInfo(): Promise<unknown>
-    env?: Record<string, unknown>
+    /** Writes a plain JSON object to the session audit log (https://dev.webfu.se/session-api/). */
+    log(entry: object): unknown
   }
 }
 
@@ -33,9 +28,4 @@ export async function readSessionId(api: WebfuseApi): Promise<string> {
   const sessionId = (info as { sessionId?: unknown } | null)?.sessionId
   if (typeof sessionId !== 'string' || sessionId === '') throw new Error('nosey: session info has no sessionId')
   return sessionId
-}
-
-export function readEnv(api: WebfuseApi, key: string): string | undefined {
-  const value = api.webfuseSession.env?.[key]
-  return typeof value === 'string' ? value : undefined
 }

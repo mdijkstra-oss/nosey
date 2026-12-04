@@ -167,10 +167,6 @@ importers:
   .: {}
 
   extension:
-    dependencies:
-      openapi-fetch:
-        specifier: 0.17.0
-        version: 0.17.0
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.1

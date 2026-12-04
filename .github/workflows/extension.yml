@@ -32,9 +32,6 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # The build reads it for env and host_permissions. Not a secret.
-    env:
-      BACKEND_PUBLIC_URL: https://nosey-api.mdijkstra.dev
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,7 +69,6 @@ jobs:
       group: deploy-extension
       cancel-in-progress: false
     env:
-      BACKEND_PUBLIC_URL: ${{ vars.BACKEND_PUBLIC_URL }}
       WEBFUSE_API_BASE: ${{ vars.WEBFUSE_API_BASE }}
       WEBFUSE_SPACE_ID: ${{ vars.WEBFUSE_SPACE_ID }}
       WEBFUSE_EXTENSION_ID: ${{ vars.WEBFUSE_EXTENSION_ID }}

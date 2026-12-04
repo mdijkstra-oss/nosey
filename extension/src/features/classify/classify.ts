@@ -22,7 +22,7 @@ function wireForm(form: SubmittedForm): KeyEventForm | null {
   }
 }
 
-// Decides which activity goes to the backend. Only a form submit on an http or https page does.
+// Decides which activity goes to the audit log. Only a form submit on an http or https page does.
 export function classify(event: ActivityEvent): KeyEvent | null {
   if (event.kind !== 'submit' || event.form === undefined || !isHttpUrl(event.url)) return null
   const form = wireForm(event.form)
