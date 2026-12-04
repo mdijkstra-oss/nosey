@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,16 +25,18 @@ var gzipMagic = []byte{0x1f, 0x8b}
 type Handler struct {
 	secret []byte
 	store  Store
+	events EventStore
+	now    func() time.Time
 	log    *slog.Logger
 }
 
-// New serves the webhook on the app role pool.
-func New(pool *pgxpool.Pool, secret []byte, log *slog.Logger) *Handler {
-	return newHandler(&pgStore{pool: pool}, secret, log)
+// New serves the webhook on the app role pool. events stores client log entries.
+func New(pool *pgxpool.Pool, events EventStore, secret []byte, log *slog.Logger) *Handler {
+	return newHandler(&pgStore{pool: pool}, events, secret, time.Now, log)
 }
 
-func newHandler(store Store, secret []byte, log *slog.Logger) *Handler {
-	return &Handler{secret: secret, store: store, log: log}
+func newHandler(store Store, events EventStore, secret []byte, now func() time.Time, log *slog.Logger) *Handler {
+	return &Handler{secret: secret, store: store, events: events, now: now, log: log}
 }
 
 // deliveryInput keeps the body raw: the signature covers the exact bytes.
@@ -59,8 +62,11 @@ func (h *Handler) receive(ctx context.Context, in *deliveryInput) (*struct{}, er
 		return nil, huma.Error400BadRequest("body is not valid gzip or is too large")
 	}
 	err = h.accept(ctx, in.Signature, plain)
-	if errors.Is(err, errBadSignature) {
+	switch {
+	case errors.Is(err, errBadSignature):
 		return nil, huma.Error401Unauthorized(err.Error())
+	case errors.Is(err, errRetryLater):
+		return nil, huma.Error503ServiceUnavailable(err.Error())
 	}
 	return nil, err
 }

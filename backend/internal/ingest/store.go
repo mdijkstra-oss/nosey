@@ -31,6 +31,9 @@ type Store interface {
 	// Session returns a session that came from a signed webhook. ok is false
 	// for any other session id.
 	Session(ctx context.Context, sessionID string) (s Session, ok bool, err error)
+	// SessionStart returns the start of a session that came from a signed
+	// webhook, ended or not. ok is false for any other session id.
+	SessionStart(ctx context.Context, sessionID string) (startedAt time.Time, ok bool, err error)
 	// Insert stores the record. A repeat of (session, client event id) is not an error.
 	Insert(ctx context.Context, rec Record) error
 }
@@ -47,6 +50,11 @@ func (s *pgStore) Session(ctx context.Context, sessionID string) (Session, bool,
 		return Session{}, false, nil
 	}
 	return out, err == nil, err
+}
+
+func (s *pgStore) SessionStart(ctx context.Context, sessionID string) (time.Time, bool, error) {
+	got, ok, err := s.Session(ctx, sessionID)
+	return got.StartedAt, ok, err
 }
 
 const insertEvent = `

@@ -36,6 +36,18 @@ Source: https://dev.webfu.se/webhooks/
 - Fields used: `data.session_id` (string), `data.space_id` (number in the example, stored as text), `data.started_at`, and on `ended` `data.end_time`. The docs say: "`end_time` is started_at plus duration, or null when the session has no recorded duration."
 - `data.link` holds the session id in a URL. The backend does not store it.
 
+### Events from the audit log
+
+Sources: https://dev.webfu.se/session-api/, https://dev.webfu.se/webhooks/, https://dev.webfu.se/audit-log-app/.
+
+- The extension writes each key event with `log()`. Webfuse sends it as `space.session.client_log_added` and retries it like any webhook. Webfuse keeps the delivery, so a backend outage loses no event. The extension queue could not do that: Webfuse clears `storage.session` at the session end (https://dev.webfu.se/extension-api/).
+- Observed on 2026-12-04: `data` is the entry with `space_id` added. It has no session id and no entry time. `created_at` was about 1.3 s after the `log()` call. So the extension puts `session_id` in the entry.
+- `occurred_at` is `created_at`, a Webfuse server time. A wrong participant clock does not move it. The docs do not say if a retry keeps `created_at`. We assume it does.
+- The entry follows the event schema of the wire contract. Only `session_id` and `space_id` are extra. An entry that breaks a rule gets `200` and a warning.
+- The session must exist, and must have started at most 24 hours before `created_at`. An ended session still takes entries, because a retry can arrive after the end.
+- Unknown session: a retry of the `started` webhook can arrive after the entries of its session, and `audit_events` needs the session row. So the answer is `503` while `created_at` is less than 1 hour old, and Webfuse retries. After that it is `200` and a warning. Accepted risk: a participant who logs entries with unknown session ids adds failures toward the 300-failure limit.
+- The participant controls the entry, as with the ingest body before. A participant can forge events for their own session.
+
 ### Signature check
 
 The docs say: the signature is HMAC-SHA256 with the webhook secret, it is in the `webhook-signature` header, and "the payload dictionary is serialized as-is without any sorting". They do not state the encoding (hex or base64), or if the signed bytes are the gzipped or the plain body. Observed: on 2026-12-04, all 12 deliveries to production matched lower- or upper-case hex HMAC-SHA256 over the gunzipped body. Six of them were real Webfuse deliveries (`sequence_id` 3615 to 3620). No delivery matched another variant. The header prefix was not observed.

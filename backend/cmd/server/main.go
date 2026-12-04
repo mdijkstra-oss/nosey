@@ -47,7 +47,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	webhookSlice := webhook.New(pool, []byte(cfg.WebhookSecret), log)
+	webhookSlice := webhook.New(pool, recordEvents(ingestSlice), []byte(cfg.WebhookSecret), log)
 	dashboardSlice := dashboard.New(pool, dashboard.Config{Shutdown: ctx.Done()}, log)
 
 	ln, err := net.Listen("tcp", ":"+cfg.Port)

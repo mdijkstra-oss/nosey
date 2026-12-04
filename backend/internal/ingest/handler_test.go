@@ -37,6 +37,11 @@ func (f *fakeStore) Session(_ context.Context, id string) (ingest.Session, bool,
 	return s, true, nil
 }
 
+func (f *fakeStore) SessionStart(ctx context.Context, id string) (time.Time, bool, error) {
+	s, ok, err := f.Session(ctx, id)
+	return s.StartedAt, ok, err
+}
+
 func (f *fakeStore) Insert(_ context.Context, rec ingest.Record) error {
 	f.inserted = append(f.inserted, rec)
 	return nil

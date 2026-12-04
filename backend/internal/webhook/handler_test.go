@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -44,11 +46,35 @@ func post(h http.Handler, body []byte, signature string) *httptest.ResponseRecor
 	return rec
 }
 
+// fakeEvents records each client log entry and answers with err.
+type fakeEvents struct {
+	got []recorded
+	err error
+}
+
+type recorded struct {
+	entry      string
+	occurredAt time.Time
+}
+
+func (f *fakeEvents) Record(_ context.Context, entry []byte, occurredAt time.Time) error {
+	if f.err == nil {
+		f.got = append(f.got, recorded{string(entry), occurredAt})
+	}
+	return f.err
+}
+
+var webhookNow = time.Date(2026, 12, 4, 19, 30, 0, 0, time.UTC)
+
 // newHandler serves the webhook route through Huma on chi, as the server does.
 func newHandler(store webhook.Store) http.Handler {
+	return newHandlerWithEvents(store, &fakeEvents{})
+}
+
+func newHandlerWithEvents(store webhook.Store, events webhook.EventStore) http.Handler {
 	router := chi.NewMux()
 	api := humachi.New(router, huma.DefaultConfig("test", "1.0.0"))
-	webhook.NewWithStore(store, []byte(secret), slog.New(slog.DiscardHandler)).Register(api)
+	webhook.NewWithStore(store, events, []byte(secret), func() time.Time { return webhookNow }, slog.New(slog.DiscardHandler)).Register(api)
 	return router
 }
 
@@ -242,5 +268,75 @@ func TestHandlerRefusesGzipBomb(t *testing.T) {
 	// ✅ Then it gets 400 before any signature work on the expanded body
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("status %d", rec.Code)
+	}
+}
+
+// clientLog is a client_log_added body as Webfuse sent it on 2026-12-04:
+// data is the entry with space_id added.
+func clientLog(createdAt string) []byte {
+	return []byte(`{"sequence_id":3628,"created_at":"` + createdAt + `","category":"space.session.client_log_added",` +
+		`"data":{"session_id":"sTest","kind":"navigation","space_id":4933}}`)
+}
+
+func TestHandlerRecordsAClientLogAtItsCreatedAt(t *testing.T) {
+	// 📦 Given a signed client log
+	events := &fakeEvents{}
+	h := newHandlerWithEvents(&fakeStore{}, events)
+	body := clientLog("2026-12-04T19:29:58.624984+00:00")
+	want := time.Date(2026, 12, 4, 19, 29, 58, 624984000, time.UTC)
+
+	// ⚡ When it is delivered
+	rec := post(h, body, hex.EncodeToString(sign(body)))
+
+	// ✅ Then it gets 200 and the entry is recorded at created_at
+	if rec.Code != http.StatusOK || len(events.got) != 1 {
+		t.Fatalf("status %d, recorded %d", rec.Code, len(events.got))
+	}
+	if got := events.got[0]; !got.occurredAt.Equal(want) || got.entry != `{"session_id":"sTest","kind":"navigation","space_id":4933}` {
+		t.Errorf("recorded %+v", got)
+	}
+}
+
+func TestHandlerAnswersAClientLogItCannotStore(t *testing.T) {
+	cases := []struct {
+		name      string
+		createdAt string
+		err       error
+		want      int
+	}{
+		{"unknown session, created under an hour ago", "2026-12-04T18:30:01.000000+00:00", webhook.ErrUnknownSession, http.StatusServiceUnavailable},
+		{"unknown session, created an hour ago", "2026-12-04T18:30:00.000000+00:00", webhook.ErrUnknownSession, http.StatusOK},
+		{"entry breaks a rule", "2026-12-04T19:29:58.000000+00:00", fmt.Errorf("%w: url", webhook.ErrInvalidEvent), http.StatusOK},
+		{"database error", "2026-12-04T19:29:58.000000+00:00", errors.New("connection reset"), http.StatusInternalServerError},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// 📦 Given a store that answers with an error
+			h := newHandlerWithEvents(&fakeStore{}, &fakeEvents{err: tc.err})
+			body := clientLog(tc.createdAt)
+
+			// ⚡ When a signed client log is delivered
+			rec := post(h, body, hex.EncodeToString(sign(body)))
+
+			// ✅ Then a retry that can succeed gets a non-2xx, and any other entry gets 200
+			if rec.Code != tc.want {
+				t.Errorf("status %d, want %d", rec.Code, tc.want)
+			}
+		})
+	}
+}
+
+func TestHandlerDropsAClientLogWithoutCreatedAt(t *testing.T) {
+	// 📦 Given a signed client log without created_at
+	events := &fakeEvents{}
+	h := newHandlerWithEvents(&fakeStore{}, events)
+	body := []byte(`{"sequence_id":3628,"category":"space.session.client_log_added","data":{"session_id":"sTest"}}`)
+
+	// ⚡ When it is delivered
+	rec := post(h, body, hex.EncodeToString(sign(body)))
+
+	// ✅ Then it gets 200 and nothing is recorded
+	if rec.Code != http.StatusOK || len(events.got) != 0 {
+		t.Errorf("status %d, recorded %d", rec.Code, len(events.got))
 	}
 }

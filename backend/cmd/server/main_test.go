@@ -43,7 +43,7 @@ func testFeatures(t *testing.T) []feature {
 	}
 	return []feature{
 		health.New(),
-		webhook.New(pool, []byte(cfg.WebhookSecret), log),
+		webhook.New(pool, recordEvents(ingestSlice), []byte(cfg.WebhookSecret), log),
 		ingestSlice,
 		dashboard.New(pool, dashboard.Config{}, log),
 	}

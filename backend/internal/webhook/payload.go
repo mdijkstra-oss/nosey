@@ -12,15 +12,16 @@ import (
 const (
 	CategorySessionStarted = "space.session.started"
 	CategorySessionEnded   = "space.session.ended"
+	CategoryClientLogAdded = "space.session.client_log_added"
 )
 
 // Envelope is the Webfuse webhook body (https://dev.webfu.se/webhooks/).
 // Webfuse owns this schema, so unknown fields are ignored on purpose.
 type Envelope struct {
-	Category   string      `json:"category"`
-	CreatedAt  *Time       `json:"created_at"`
-	SequenceID ID          `json:"sequence_id"`
-	Data       SessionData `json:"data"`
+	Category   string          `json:"category"`
+	CreatedAt  *Time           `json:"created_at"`
+	SequenceID ID              `json:"sequence_id"`
+	Data       json.RawMessage `json:"data"`
 }
 
 // SessionData holds the fields of data this backend uses. data.link holds the
@@ -93,20 +94,24 @@ var errIncomplete = errors.New("webhook: missing field")
 // delivery turns a session envelope into a Delivery. An ended session always
 // gets an end time: end_time, or the envelope created_at when end_time is null.
 func (e Envelope) delivery() (Delivery, error) {
+	var data SessionData
+	if err := json.Unmarshal(e.Data, &data); err != nil {
+		return Delivery{}, err
+	}
 	d := Delivery{
 		SequenceID: string(e.SequenceID),
 		Ended:      e.Category == CategorySessionEnded,
-		SessionID:  e.Data.SessionID,
-		SpaceID:    string(e.Data.SpaceID),
+		SessionID:  data.SessionID,
+		SpaceID:    string(data.SpaceID),
 	}
-	if d.SequenceID == "" || d.SessionID == "" || d.SpaceID == "" || e.Data.StartedAt == nil {
+	if d.SequenceID == "" || d.SessionID == "" || d.SpaceID == "" || data.StartedAt == nil {
 		return Delivery{}, errIncomplete
 	}
-	d.StartedAt = e.Data.StartedAt.Time
+	d.StartedAt = data.StartedAt.Time
 	if d.Ended {
 		switch {
-		case e.Data.EndTime != nil:
-			d.EndedAt = e.Data.EndTime.Time
+		case data.EndTime != nil:
+			d.EndedAt = data.EndTime.Time
 		case e.CreatedAt != nil:
 			d.EndedAt = e.CreatedAt.Time
 		default:

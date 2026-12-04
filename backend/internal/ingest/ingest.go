@@ -62,13 +62,17 @@ func occurredAt(at, sentAt, received time.Time, s Session) (time.Time, error) {
 	return t, nil
 }
 
-// save redacts before the insert: the audit log is append-only.
 func (h *Handler) save(ctx context.Context, s Session, sentAt time.Time, e Event) error {
 	received := h.now()
 	occurred, err := occurredAt(e.At.Time, sentAt, received, s)
 	if err != nil {
 		return err
 	}
+	return h.insert(ctx, s.ID, occurred, received, e)
+}
+
+// insert redacts before the insert: the audit log is append-only.
+func (h *Handler) insert(ctx context.Context, sessionID string, occurred, received time.Time, e Event) error {
 	loc, err := Locate(e.URL, h.sensitive)
 	if err != nil {
 		return &invalidField{"url", err.Error()}
@@ -84,7 +88,7 @@ func (h *Handler) save(ctx context.Context, s Session, sentAt time.Time, e Event
 		f.Form.Action = &action
 		e.Detail = f
 	}
-	rec := Record{SessionID: s.ID, OccurredAt: occurred, ReceivedAt: received, Location: loc, Payload: e}
+	rec := Record{SessionID: sessionID, OccurredAt: occurred, ReceivedAt: received, Location: loc, Payload: e}
 	if err := h.store.Insert(ctx, rec); err != nil {
 		return fmt.Errorf("insert event: %w", err)
 	}
