@@ -64,6 +64,10 @@ func (a *API) Listen(ctx context.Context) error {
 	return a.listener.Listen(ctx)
 }
 
+// CloseStreams ends every open SSE stream. The server calls it when it shuts
+// down, so the streams do not hold the shutdown.
+func (a *API) CloseStreams() { a.hub.DropAll() }
+
 func newAPI(store Store, hub *Hub, cfg Config, log *slog.Logger) *API {
 	if cfg.Ping == 0 {
 		cfg.Ping = PingInterval

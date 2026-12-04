@@ -30,6 +30,7 @@ backend/
 
 - One package per feature under `internal/`. Each slice holds its own Huma operations, storage and types. A slice has a `Register(huma.API)` method. `cmd/server` calls it.
 - Each slice builds its Postgres store from the app pool: `ingest.New(pool, cfg, log)`, `webhook.New(pool, secret, log)`, `dashboard.New(pool, cfg, log)`. The dashboard also owns the LISTEN connection. `cmd/server` runs its `Listen(ctx)` in a goroutine.
+- On `SIGTERM` the server stops new connections and waits up to 10 seconds for open requests. Request contexts do not end at shutdown, so an ingest or webhook write that is in flight commits. `dashboard.CloseStreams` ends the open SSE streams at the start of the shutdown. 🧪 `TestShutdownLetsAnInFlightWriteFinish`
 - Tests replace a store through the `export_test.go` file of the slice (`NewWithStore`, or `NewAPI` and `NewHub` in `dashboard`). These seams are not in the production build.
 - The import rules are in `backend/.go-arch-lint.yml` only. Summary: a slice imports the shared package `wiretime` only (and `pgtest` in tests). A shared package imports no slice. Only `cmd/` and `migrations` import `postgres`. Only `cmd/` imports slices.
 - Libraries do the plumbing: Huma v2 on chi (routing, input parsing, validation, errors, SSE), `Masterminds/squirrel` (SQL builder), `caarlos0/env` (config), `rs/cors`, `tollbooth` (rate limits), `pgxlisten` (LISTEN), `cenkalti/backoff` (start retries), `pressly/goose` (migrations).

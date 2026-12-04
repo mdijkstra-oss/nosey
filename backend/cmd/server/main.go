@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
 	"syscall"
@@ -54,5 +55,9 @@ func run(log *slog.Logger) error {
 		}
 	}()
 
-	return serve(ctx, log, cfg.Port, newRouter(log, webhookSlice, ingestSlice, dashboardSlice))
+	ln, err := net.Listen("tcp", ":"+cfg.Port)
+	if err != nil {
+		return err
+	}
+	return serve(ctx, log, ln, newRouter(log, webhookSlice, ingestSlice, dashboardSlice), dashboardSlice.CloseStreams)
 }
