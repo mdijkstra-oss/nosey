@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -55,20 +56,30 @@ func (h *Handler) Register(api huma.API) {
 	}, h.receive)
 }
 
-// receive maps the errors of accept.
+// receive is the transport side: gunzip, signature, decode. accept gets the
+// verified envelope. A signed body that does not decode gets 200: Webfuse
+// retries every non-2xx, and a retry of the same body cannot succeed
+// (BACKEND.md, Webhooks).
 func (h *Handler) receive(ctx context.Context, in *deliveryInput) (*struct{}, error) {
 	plain, err := gunzipIfNeeded(in.RawBody)
 	if err != nil {
 		return nil, huma.Error400BadRequest("body is not valid gzip or is too large")
 	}
-	err = h.accept(ctx, in.Signature, plain)
-	switch {
-	case errors.Is(err, errBadSignature):
-		return nil, huma.Error401Unauthorized(err.Error())
-	case errors.Is(err, errRetryLater):
-		return nil, huma.Error503ServiceUnavailable(err.Error())
+	if !Verify(h.secret, in.Signature, plain) {
+		h.log.WarnContext(ctx, "webhook signature mismatch", slog.Int("header_length", len(in.Signature)))
+		return nil, huma.Error401Unauthorized("bad signature")
 	}
-	return nil, err
+	var env Envelope
+	if err := json.Unmarshal(plain, &env); err != nil {
+		h.log.WarnContext(ctx, "webhook dropped: body does not decode", slog.String("error", err.Error()))
+		return nil, nil
+	}
+	if err := h.accept(ctx, env); errors.Is(err, errRetryLater) {
+		return nil, huma.Error503ServiceUnavailable(err.Error())
+	} else if err != nil {
+		return nil, err
+	}
+	return nil, nil
 }
 
 func gunzipIfNeeded(raw []byte) ([]byte, error) {

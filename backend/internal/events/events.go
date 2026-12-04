@@ -61,30 +61,6 @@ func newRecorder(store Store, cfg Config) (*Recorder, error) {
 	return &Recorder{store: store, sensitive: sensitive, now: cfg.Now}, nil
 }
 
-// EventSchemaName is the name of the key event in the OpenAPI document.
-const EventSchemaName = "events.Event"
-
-// Register puts the event schema in the OpenAPI document, so the extension
-// takes its KeyEvent type from the Go types (ARCHITECTURE.md, Wire contract).
-// Huma leaves out a schema that nothing refers to, so a webhooks item refers
-// to it. It is the entry that Webfuse sends in client_log_added.
-func (r *Recorder) Register(api huma.API) {
-	doc := api.OpenAPI()
-	reg := doc.Components.Schemas
-	reg.Map()[EventSchemaName] = reg.Schema(reflect.TypeFor[Event](), true, "")
-	if doc.Webhooks == nil {
-		doc.Webhooks = map[string]*huma.PathItem{}
-	}
-	doc.Webhooks["client_log_entry"] = &huma.PathItem{Post: &huma.Operation{
-		OperationID: "client-log-entry",
-		Summary:     "A key event in the data of a client_log_added webhook. The entry also holds session_id and space_id.",
-		RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{
-			"application/json": {Schema: &huma.Schema{Ref: "#/components/schemas/" + EventSchemaName}},
-		}},
-		Responses: map[string]*huma.Response{"200": {Description: "Stored, or dropped with a warning."}},
-	}}
-}
-
 // Record stores one client log entry of the Webfuse audit log. occurredAt is
 // the webhook created_at, a Webfuse server time.
 func (r *Recorder) Record(ctx context.Context, entry []byte, occurredAt time.Time) error {

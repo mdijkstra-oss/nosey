@@ -2,17 +2,13 @@ package webhook
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 )
 
-var (
-	errBadSignature = errors.New("bad signature")
-	errRetryLater   = errors.New("session not known yet")
-)
+var errRetryLater = errors.New("session not known yet")
 
 // Errors an EventStore returns, so the handler can choose the answer.
 var (
@@ -39,22 +35,10 @@ func (f RecordFunc) Record(ctx context.Context, entry []byte, occurredAt time.Ti
 	return f(ctx, entry, occurredAt)
 }
 
-// accept verifies, parses and stores one delivery. It ignores every category
-// except session start and end and client logs. It logs each outcome, a store
-// error included. A signed delivery that it cannot use returns nil: Webfuse
-// retries every non-2xx, and a retry of the same body cannot succeed
-// (BACKEND.md, Webhooks).
-func (h *Handler) accept(ctx context.Context, signature string, plain []byte) error {
-	if !Verify(h.secret, signature, plain) {
-		h.log.WarnContext(ctx, "webhook signature mismatch", slog.Int("header_length", len(signature)))
-		return errBadSignature
-	}
-
-	var env Envelope
-	if err := json.Unmarshal(plain, &env); err != nil {
-		h.log.WarnContext(ctx, "webhook dropped: body does not decode", slog.String("error", err.Error()))
-		return nil
-	}
+// accept stores one verified delivery. It ignores every category except
+// session start and end and client logs. A delivery that it cannot use returns
+// nil, with a warning in the log (BACKEND.md, Webhooks).
+func (h *Handler) accept(ctx context.Context, env Envelope) error {
 	log := h.log.With(slog.String("category", env.Category), slog.String("sequence_id", string(env.SequenceID)))
 	switch env.Category {
 	case CategorySessionStarted, CategorySessionEnded:
