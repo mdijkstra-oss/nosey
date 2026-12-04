@@ -14,7 +14,7 @@ export GITHUB_TOKEN := $(shell gh auth token 2>/dev/null)
 -include .env
 export
 
-.PHONY: init plan apply fmt validate output get state webhook
+.PHONY: init plan apply fmt validate output get state webhook audit-log
 
 init:
 	tofu init
@@ -47,3 +47,6 @@ state:
 # The webhook URL comes from the state, so it matches the deployed domain.
 webhook:
 	BACKEND_PUBLIC_URL="$$(tofu output -raw backend_public_url)" scripts/webfuse-webhook.sh
+
+audit-log:
+	scripts/webfuse-audit-log.sh

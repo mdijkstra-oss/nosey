@@ -74,7 +74,8 @@ Secrets come from `infra/.env` (gitignored) as `TF_VAR_*`. `infra/terraform.tfva
 
 Source: the REST API schema at https://webfuse.com/api/schema/ and https://dev.webfu.se/webhooks/.
 
-The webhook subscribes to `space.session.started` and `space.session.ended` only. `make webhook` registers it once (`infra/scripts/webfuse-webhook.sh`).
+- The webhook subscribes to `space.session.started`, `space.session.ended` and `space.session.client_log_added`. `make webhook` creates it, or sets the categories of the existing one (`infra/scripts/webfuse-webhook.sh`).
+- The Audit Log App must be on: without it, `log()` writes no client log and Webfuse sends no `client_log_added` (https://dev.webfu.se/audit-log-app/). `make audit-log` turns it on (`infra/scripts/webfuse-audit-log.sh`). It saves its files in the one storage app of the Space.
 
 ## First deploy order
 

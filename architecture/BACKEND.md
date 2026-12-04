@@ -28,7 +28,7 @@ The backend checks no login. The gateway asks for basic auth on the dashboard ro
 Source: https://dev.webfu.se/webhooks/
 
 - The envelope holds `category`, `created_at`, `data` and `sequence_id`.
-- The webhook subscribes to `space.session.started` and `space.session.ended` only (`INFRA.md`, Webfuse setup). The handler answers `200` to any other category, so Webfuse does not retry it.
+- The webhook subscribes to `space.session.started`, `space.session.ended` and `space.session.client_log_added` (`INFRA.md`, Webfuse setup). The handler answers `200` to any other category, so Webfuse does not retry it.
 - Webfuse owns this schema. The decoder ignores unknown fields here, unlike the wire contract.
 - Webfuse counts a delivery as failed when no `2xx` arrives within 5 seconds. It retries immediately, then after 5, 10, 15 and 30 minutes, 1, 4, 8 and 12 hours, then every 24 hours for up to 7 days. After 300 failed requests it disables the webhook and emails the admins. So the handler only verifies, stores and returns.
 - The docs do not say if a `4xx` is retried differently from a `5xx`, or if the 300 failures count per delivery or in total. So a signed delivery that the handler cannot use (not JSON, a missing or bad field) gets `200` and a warning in the log. A retry of the same body cannot succeed, and each failure moves the webhook closer to the limit.
