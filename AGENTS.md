@@ -101,9 +101,11 @@ Architecture and decisions live in `architecture/`:
 - The backend gets `X-Nosey-Client-IP` from `X-Real-IP`, with any sent value overwritten, and no `Authorization` header. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
 - The backend keys the per-IP rate limit on `X-Nosey-Client-IP` only. 🧪 `go test ./internal/ingest` (`TestHandlerRateLimitsOnTheClientHeaderOnly`)
 - SSE passes the gateway unbuffered. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
+- Every dashboard path outside `/assets/` gets `/index.html` from the web bucket. `/assets/*` goes to the bucket unchanged. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
+- Dashboard files get the gateway CSP, `nosniff`, `Referrer-Policy` and `Cache-Control`, and no value from the bucket next to them. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
 
 **⚠️ Not enforced**
-- Backend and web have no public endpoint and no custom domain. Only the gateway is public. Target: 🧪 `tofu test` on `infra/container.tf` and `infra/domains.tf`
+- The backend has no public endpoint and no custom domain. Only the gateway has a domain. Target: 🧪 `tofu test` on `infra/container.tf` and `infra/domains.tf`
 
 ## Configuration
 

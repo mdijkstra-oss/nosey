@@ -10,14 +10,30 @@
 	}
 }
 
-# import upstream <url>: forward to a private endpoint.
-(upstream) {
-	reverse_proxy {args[0]} {
+(backend) {
+	reverse_proxy {$BACKEND_PRIVATE_URL} {
 		# The private endpoint routes on the Host header.
 		header_up Host {http.reverse_proxy.upstream.host}
 		header_up -Authorization
 		# Overwrites any incoming value. The backend keys its rate limit on it.
 		header_up X-Nosey-Client-IP {client_ip}
+	}
+}
+
+# The built dashboard in the web bucket. The policy fits how the build loads
+# code: no inline script and no inline style element (WEB.md, Hosting).
+(web_files) {
+	header {
+		Content-Security-Policy "default-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		# Deferred, so a value from the bucket cannot sit next to it.
+		defer
+	}
+	reverse_proxy {$WEB_BUCKET_URL} {
+		# The website endpoint finds the bucket by its own host name.
+		header_up Host {http.reverse_proxy.upstream.host}
+		header_up -Authorization
 	}
 }
 
@@ -32,14 +48,14 @@
 		method OPTIONS POST
 	}
 	handle @ingest {
-		import upstream {$BACKEND_PRIVATE_URL}
+		import backend
 	}
 	@webhook {
 		path /webhooks/webfuse
 		method POST
 	}
 	handle @webhook {
-		import upstream {$BACKEND_PRIVATE_URL}
+		import backend
 	}
 
 	handle {
@@ -52,14 +68,29 @@
 			method GET HEAD
 		}
 		handle @read_api {
-			import upstream {$BACKEND_PRIVATE_URL}
+			import backend
 		}
 		handle /v1/* {
 			header Allow "GET, HEAD"
 			respond 405
 		}
+		# Vite puts a content hash in every file name under /assets/.
+		handle /assets/* {
+			header {
+				Cache-Control "private, max-age=31536000, immutable"
+				defer
+			}
+			import web_files
+		}
+		# The build holds index.html and /assets/ only, so every other path is a
+		# page of the app. The bucket never gets a path that is not a file.
 		handle {
-			import upstream {$WEB_PRIVATE_URL}
+			header {
+				Cache-Control no-cache
+				defer
+			}
+			rewrite * /index.html
+			import web_files
 		}
 	}
 }

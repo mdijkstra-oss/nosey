@@ -6,17 +6,16 @@ Vue 3, TypeScript, Vite. Node is the current LTS, and pnpm is pinned with `packa
 
 ## Authentication
 
-The gateway asks for the login before a request reaches the web container or the backend (see `GATEWAY.md`, Login).
+The gateway asks for the login before a request reaches the web files or the backend (see `GATEWAY.md`, Login).
 
-## Container
+## Hosting
 
-- One Serverless Container, port 8080. Image: `caddy:2.11-alpine` or newer, with the built files in `/srv`. Config: `web/Caddyfile`.
-- A plain static file server: `/healthz`, then the files, with `/index.html` for every path that is not a file. No login and no proxy.
-- No public endpoint and no domain. Only the gateway reaches it, through its private endpoint (`INFRA.md`).
-- Every response has `Content-Security-Policy` (`'self'` only, `data:` images, no framing), `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The built app has no inline script or inline style element. Vue sets `:style` bindings through the CSSOM, which `style-src 'self'` allows.
-- These headers stay in the web container, not in the gateway. The policy depends on how the built app loads code, so the app and its policy ship in one image (`GATEWAY.md`, Security headers).
-- Caddy runs as the user `caddy`, not root. Port 8080 needs no capability.
-- Local development: `pnpm --filter web dev`. The Vite dev server forwards `/v1` to `WEB_DEV_BACKEND_URL` from `web/.env` (default `http://localhost:8080`) with no login. The local stack with the gateway is in `GATEWAY.md` (Local stack).
+- The built files (`web/dist`: `index.html` and `assets/`) are in a Scaleway Object Storage bucket with website hosting (`INFRA.md`, Web bucket). There is no web container.
+- Users open the dashboard through the gateway only. After the login, the gateway proxies to the bucket website endpoint and sends `/index.html` for every page path. It also sets the security and cache headers (`GATEWAY.md`, Routes and Security headers).
+- The website endpoint is public. Anyone who knows its URL can read the built files without the login. The files hold no secret and no data. All data comes from `/v1`, behind the login.
+- The built app has no inline script and no inline style element, so the gateway CSP can stay at `'self'`. Vue sets `:style` bindings through the CSSOM, which `style-src 'self'` allows.
+- CI uploads the files on each push to `main` (`scripts/deploy-web.sh`, `INFRA.md`, CI/CD).
+- Local development: `pnpm --filter web dev`. The Vite dev server forwards `/v1` to `WEB_DEV_BACKEND_URL` from `web/.env` (default `http://localhost:8080`) with no login. The local stack with the gateway and the built files is in `GATEWAY.md` (Local stack).
 
 ## Layout
 
@@ -66,8 +65,6 @@ Leaving replay restores the saved filters.
 
 ```
 web/
-  Caddyfile
-  Dockerfile
   src/
     app/            composition root: the page, owns the filter state and the URL sync
     features/

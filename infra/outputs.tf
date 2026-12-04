@@ -5,7 +5,7 @@ output "project_id" {
 
 output "registry_endpoint" {
   value       = scaleway_registry_namespace.main.endpoint
-  description = "Registry namespace for nosey-backend, nosey-web and nosey-gateway."
+  description = "Registry namespace for nosey-backend and nosey-gateway."
 }
 
 output "backend_public_url" {
@@ -28,19 +28,19 @@ output "backend_private_url" {
   description = "Backend private endpoint. Only the private network reaches it. Null until backend_image_tag is set."
 }
 
-output "web_private_url" {
-  value       = local.web_private_url
-  description = "Web private endpoint. Only the private network reaches it. Null until web_image_tag is set."
+output "web_bucket" {
+  value       = scaleway_object_bucket.web.name
+  description = "Bucket that holds the built dashboard, as WEB_BUCKET."
+}
+
+output "web_bucket_url" {
+  value       = local.web_bucket_url
+  description = "Website endpoint of the web bucket. The gateway proxies the dashboard to it."
 }
 
 output "backend_container_id" {
   value       = local.backend_container_id
   description = "Bare container id, as SCW_BACKEND_CONTAINER_ID. Null until backend_image_tag is set."
-}
-
-output "web_container_id" {
-  value       = local.web_container_id
-  description = "Bare container id, as SCW_WEB_CONTAINER_ID. Null until web_image_tag is set."
 }
 
 output "gateway_container_id" {

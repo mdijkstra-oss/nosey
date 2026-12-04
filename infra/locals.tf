@@ -12,12 +12,10 @@ locals {
   image_tag_pattern = "^(v[0-9]+\\.[0-9]+\\.[0-9]+|[0-9a-f]{7,40})$"
 
   backend_enabled = var.backend_image_tag != ""
-  web_enabled     = var.web_image_tag != ""
-  # The gateway forwards to both, so it needs both.
-  gateway_enabled = var.gateway_image_tag != "" && local.backend_enabled && local.web_enabled
+  # The gateway forwards to the backend, so it needs it.
+  gateway_enabled = var.gateway_image_tag != "" && local.backend_enabled
 
   backend_image = "${scaleway_registry_namespace.main.endpoint}/nosey-backend:${var.backend_image_tag}"
-  web_image     = "${scaleway_registry_namespace.main.endpoint}/nosey-web:${var.web_image_tag}"
   gateway_image = "${scaleway_registry_namespace.main.endpoint}/nosey-gateway:${var.gateway_image_tag}"
 
   # Both hosts point to the gateway. The names stay as they were, so the
@@ -39,12 +37,15 @@ locals {
   # a scheme, so any scheme is removed and http:// is set. HTTPS would need the
   # private endpoint CA in the gateway image.
   backend_private_url = one([for e in scaleway_container.backend[*].private_endpoint : "http://${replace(e, local.url_scheme, "")}"])
-  web_private_url     = one([for e in scaleway_container.web[*].private_endpoint : "http://${replace(e, local.url_scheme, "")}"])
   url_scheme          = "/^[a-z]+:\\/\\//"
+
+  # Scaleway documents the website endpoint as https://<bucket>.s3-website.<region>.scw.cloud
+  # (object-storage/buckets/bucket-website). The provider docs do not say if
+  # website_endpoint holds a scheme, so the same rule applies.
+  web_bucket_url = "https://${replace(scaleway_object_bucket_website_configuration.web.website_endpoint, local.url_scheme, "")}"
 
   # Container ids are "<region>/<uuid>". The scw CLI takes the bare uuid.
   backend_container_id = one([for id in scaleway_container.backend[*].id : element(split("/", id), 1)])
-  web_container_id     = one([for id in scaleway_container.web[*].id : element(split("/", id), 1)])
   gateway_container_id = one([for id in scaleway_container.gateway[*].id : element(split("/", id), 1)])
 
   database_endpoint = scaleway_rdb_instance.main.private_network[0]

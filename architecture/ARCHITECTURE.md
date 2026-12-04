@@ -21,9 +21,8 @@ Real-time session activity analyzer for Webfuse sessions. It has two parts:
 | Frontend (dashboard) | Vue 3, TypeScript |
 | Extension | TypeScript, Manifest V3 |
 | Database | PostgreSQL (Scaleway Managed Database) |
-| Hosting | Scaleway Serverless Containers (gateway, backend, web) |
+| Hosting | Scaleway Serverless Containers (gateway, backend), Scaleway Object Storage website (web) |
 | Gateway container | Caddy (the only public entry: domains, routes, dashboard login) |
-| Web container | Caddy (static files) |
 | Infrastructure as code | OpenTofu with the `scaleway/scaleway` provider |
 
 ## Repository
@@ -35,7 +34,7 @@ One monorepo:
 /web                  Vue dashboard
 /extension            MV3 extension
 /gateway              Caddy gateway
-/scripts              deploy-container.sh (backend, web, gateway)
+/scripts              deploy-container.sh (backend, gateway), deploy-web.sh
 /packages/api         TypeScript types generated from backend/openapi.json
 /packages/eslint-rules custom ESLint rule given-when-then
 /infra                OpenTofu
@@ -97,12 +96,12 @@ Session lifecycle (session started, session ended) comes from Webfuse webhooks, 
 - The webhook signing secret stays on the server. The Webfuse Space API key stays in CI (extension deploy) and in `infra/.env`. The backend does not hold it.
 - CORS is not the security control for ingest. The session id is (see `BACKEND.md`, Session authentication).
 - The backend redacts query values and fragments from URLs before it stores them, because the audit log is append-only.
-- The gateway is the only public entry. The backend and the web container have no public endpoint.
+- The gateway is the only entry that people and callers use. The backend has no public endpoint. The web bucket website endpoint is public, but holds only the built files (`WEB.md`, Hosting).
 - The dashboard and the dashboard API need basic auth. The gateway checks it (see `GATEWAY.md`). Ingest and the webhook do not need it, because they have their own checks.
 
 ## Hosting
 
-The gateway, the backend and the web dashboard run as Scaleway Serverless Containers. Both domains, `nosey-api.mdijkstra.dev` and `nosey.mdijkstra.dev`, point to the gateway. The gateway forwards to the private endpoints of the backend and the web container. The extension is a zip uploaded to the Webfuse Space. Details, CI/CD and OpenTofu are in `INFRA.md`.
+The gateway and the backend run as Scaleway Serverless Containers. The built dashboard is in a Scaleway Object Storage bucket with website hosting. Both domains, `nosey-api.mdijkstra.dev` and `nosey.mdijkstra.dev`, point to the gateway. The gateway forwards to the private endpoint of the backend and, after the login, to the website endpoint of the bucket. The extension is a zip uploaded to the Webfuse Space. Details, CI/CD and OpenTofu are in `INFRA.md`.
 
 ```mermaid
 flowchart LR
@@ -110,7 +109,7 @@ flowchart LR
     F[Webfuse] -->|POST /webhooks/webfuse| G
     U[Browser] -->|basic auth| G
     G[Gateway, public] -->|ingest, webhook, GET /v1/*| B[Backend, private]
-    G -->|other paths| W[Web, private]
+    G -->|other paths| W[Web bucket]
     B --> D[(PostgreSQL, private)]
 ```
 
@@ -135,17 +134,19 @@ Values are split by kind and stored in one place each. OpenTofu creates the stor
 | `WEBFUSE_WEBHOOK_SECRET` | secret | backend (webhook signature check) | Webfuse Space settings → API |
 | `BACKEND_PUBLIC_URL` | variable | extension build (`env` and `host_permissions`), `make webhook` | OpenTofu output (the gateway host `nosey-api`) |
 | `WEB_DEV_BACKEND_URL` | variable | web dev server (Vite `/v1` proxy), local only | `web/.env` |
-| `BACKEND_PRIVATE_URL`, `WEB_PRIVATE_URL` | variable | gateway (Caddy upstreams) | OpenTofu (container private endpoints) |
+| `BACKEND_PRIVATE_URL` | variable | gateway (Caddy upstream) | OpenTofu (backend private endpoint) |
+| `WEB_BUCKET_URL` | variable | gateway (Caddy upstream) | OpenTofu (web bucket website endpoint) |
+| `WEB_BUCKET` | variable | CI (dashboard upload) | OpenTofu (web bucket name) |
 | `BACKEND_CORS_ORIGIN` | variable | backend (ingest CORS) | `*` first, then the logged extension origin |
 | `BACKEND_SENSITIVE_PATHS` | variable | backend (sensitive flag) | OpenTofu variable |
 | `GATEWAY_BASIC_AUTH_USER` | variable | gateway (dashboard login) | OpenTofu (fixed value `nosey`) |
 | `GATEWAY_BASIC_AUTH_HASH` | secret | gateway (dashboard login) | OpenTofu (`random_password` `bcrypt_hash`). The plain password is an OpenTofu output only |
 | `DATABASE_URL` | secret | backend (app role, all requests) | OpenTofu (managed database user) |
 | `DATABASE_OWNER_URL` | secret | backend (migration at start only) | OpenTofu (managed database user) |
-| `SCW_ACCESS_KEY`, `SCW_SECRET_KEY` | secret | CI (image push, container deploy) | OpenTofu (`nosey-ci` IAM key) |
-| `SCW_DEFAULT_PROJECT_ID`, `SCW_DEFAULT_ORGANIZATION_ID`, `SCW_DEFAULT_REGION` | variable | CI (container deploy) | OpenTofu |
-| `SCW_REGISTRY_ENDPOINT`, `SCW_BACKEND_CONTAINER_ID`, `SCW_WEB_CONTAINER_ID`, `SCW_GATEWAY_CONTAINER_ID` | variable | CI (image push, container deploy) | OpenTofu |
-| `PORT` | variable | backend, web and gateway containers | container setting (8080). The one name without a system prefix, because it is the container convention |
+| `SCW_ACCESS_KEY`, `SCW_SECRET_KEY` | secret | CI (image push, container deploy, dashboard upload) | OpenTofu (`nosey-ci` IAM key) |
+| `SCW_DEFAULT_PROJECT_ID`, `SCW_DEFAULT_ORGANIZATION_ID`, `SCW_DEFAULT_REGION` | variable | CI (container deploy, dashboard upload) | OpenTofu |
+| `SCW_REGISTRY_ENDPOINT`, `SCW_BACKEND_CONTAINER_ID`, `SCW_GATEWAY_CONTAINER_ID` | variable | CI (image push, container deploy) | OpenTofu |
+| `PORT` | variable | backend and gateway containers | container setting (8080). The one name without a system prefix, because it is the container convention |
 
 ### Where values live
 
