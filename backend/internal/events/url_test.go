@@ -40,25 +40,30 @@ func TestPathPattern(t *testing.T) {
 
 func TestIsSensitive(t *testing.T) {
 	cases := map[string]bool{
-		"/checkout":       true,
-		"/checkout/step2": true,
-		"/CHECKOUT":       true,
-		"/checkout/":      true,
-		"//checkout":      true,
-		"/a/../checkout":  true,
-		"/checkouts":      false,
-		"/cart":           false,
-		"/user/settings":  false,
-		"/settings/2fa":   true,
+		"/checkout":         true,
+		"/checkout/step2":   true,
+		"/CHECKOUT":         true,
+		"/checkout/":        true,
+		"//checkout":        true,
+		"/a/../checkout":    true,
+		"/checkouts":        false,
+		"/checkout-help":    false,
+		"/cart":             false,
+		"/user/settings":    true,
+		"/settings/2fa":     true,
+		"/en/checkout":      true,
+		"/account/billing":  true,
+		"/account/Billing/": true,
+		"/my/settings.html": false,
 	}
 	for in, want := range cases {
 		t.Run(in, func(t *testing.T) {
-			// 📦 Given a path and the default prefixes
+			// 📦 Given a path and the default list
 
 			// ⚡ When it is checked
 			got := events.IsSensitive(in, sensitive)
 
-			// ✅ Then a prefix matches itself and paths below it only
+			// ✅ Then it is sensitive only when a listed word is one full segment of it
 			if got != want {
 				t.Errorf("got %v, want %v", got, want)
 			}
@@ -140,14 +145,14 @@ func TestLocate(t *testing.T) {
 	}
 }
 
-func TestSensitivePrefixesNormalises(t *testing.T) {
+func TestSensitiveSegmentsNormalises(t *testing.T) {
 	// 📦 Given a list with spaces, case, trailing slashes and an empty entry
 	raw := []string{" /Checkout/ ", "billing", "", " /settings"}
 
 	// ⚡ When it is normalised
-	got := events.SensitivePrefixes(raw)
+	got := events.SensitiveSegments(raw)
 
-	// ✅ Then each entry is a lower-case prefix with one leading slash
+	// ✅ Then each entry is lower case with one leading slash
 	if strings.Join(got, ",") != "/checkout,/billing,/settings" {
 		t.Errorf("got %v", got)
 	}

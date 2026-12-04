@@ -45,7 +45,7 @@ func New(pool *pgxpool.Pool, sensitivePaths []string) (*Recorder, error) {
 }
 
 func newRecorder(store Store, sensitivePaths []string) (*Recorder, error) {
-	sensitive := SensitivePrefixes(sensitivePaths)
+	sensitive := SensitiveSegments(sensitivePaths)
 	if len(sensitive) == 0 {
 		return nil, errors.New("BACKEND_SENSITIVE_PATHS holds no path")
 	}

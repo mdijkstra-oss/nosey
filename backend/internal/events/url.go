@@ -20,13 +20,13 @@ type Location struct {
 }
 
 // Locate gives the filter columns of a URL.
-func Locate(u *url.URL, sensitivePrefixes []string) Location {
+func Locate(u *url.URL, sensitiveSegments []string) Location {
 	pattern := PathPattern(escapedPath(u))
 	return Location{
 		Host:        strings.ToLower(u.Hostname()),
 		Path:        pattern,
 		PathPattern: pattern,
-		Sensitive:   IsSensitive(u.Path, sensitivePrefixes),
+		Sensitive:   IsSensitive(u.Path, sensitiveSegments),
 	}
 }
 
@@ -73,29 +73,28 @@ func isIDLike(s string) bool {
 	}
 }
 
-// SensitivePrefixes turns the configured list into lower-case path prefixes
-// with a leading slash and no trailing slash. Empty entries are dropped.
-func SensitivePrefixes(paths []string) []string {
+// SensitiveSegments turns the configured list into lower-case entries with a
+// leading slash and no trailing slash. Empty entries are dropped.
+func SensitiveSegments(paths []string) []string {
 	var out []string
 	for _, p := range paths {
-		p = strings.TrimRight(strings.ToLower(strings.TrimSpace(p)), "/")
+		p = strings.Trim(strings.ToLower(strings.TrimSpace(p)), "/")
 		if p == "" {
 			continue
 		}
-		if !strings.HasPrefix(p, "/") {
-			p = "/" + p
-		}
-		out = append(out, p)
+		out = append(out, "/"+p)
 	}
 	return out
 }
 
-// IsSensitive reports if p is a configured prefix or below one, case-insensitive.
-// The path is cleaned first, so "//checkout" or "/a/../checkout" cannot step around the list.
-func IsSensitive(p string, prefixes []string) bool {
-	clean := strings.ToLower(path.Clean("/" + p))
-	for _, prefix := range prefixes {
-		if clean == prefix || strings.HasPrefix(clean, prefix+"/") {
+// IsSensitive reports if a listed entry is one full segment of p, at any
+// place, case-insensitive. So /checkout matches /en/checkout and
+// /checkout/step2, not /checkouts. The path is cleaned first, so "//checkout"
+// or "/a/../checkout" cannot step around the list.
+func IsSensitive(p string, segments []string) bool {
+	clean := strings.ToLower(path.Clean("/"+p)) + "/"
+	for _, segment := range segments {
+		if strings.Contains(clean, segment+"/") {
 			return true
 		}
 	}
