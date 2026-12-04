@@ -1,6 +1,6 @@
 # Spec: events through the Webfuse audit log
 
-Status: to build. Branch `refactor/frameworks`, on top of `7c86c6e`.
+Status: built on branch `refactor/frameworks` (`aa5d3cb` to `60a2aba`). Not deployed: production runs `main`.
 
 ## Goal
 
@@ -19,10 +19,10 @@ Observed on 2026-12-04 (sessions `s20WbdNqNuqbRDCscRHQlZI7A` and `s20l7AH6COgPST
 - The `client_log_added` body is `{sequence_id, created_at, category, data}`. `data` is our entry with `space_id` added. It has no session id and no entry time.
 - `created_at` was about 1.3 s after the `log()` call, for each of 3 calls. The webhook reached the receiver about 0.1 s later.
 - The webhook carries the `Webhook-Signature` header, like the session webhooks.
+- A nested object in the entry (`form`) reaches `data` unchanged (session `s20afZcTRZdwSRG1NUnX62zhVQ`).
 
 Not documented, assumed:
 - `created_at` stays the same when Webfuse retries a delivery.
-- A nested object in the entry (for example `form`) reaches `data` unchanged. Only flat entries were observed. Verify this in the real-session check (Done, item 6).
 - The docs do not say if retries keep the order of the deliveries.
 
 ## Target state
