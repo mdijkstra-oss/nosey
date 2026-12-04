@@ -1,13 +1,10 @@
 import type { Session } from '@nosey/api'
 
-export interface SessionsModel {
-  readonly generation: number
-  readonly status: 'loading' | 'ready' | 'failed'
-  readonly error: string | null
-  readonly items: readonly Session[]
-  readonly nextCursor: number | null
-  readonly loadingMore: boolean
-  readonly moreError: string | null
+/** Replaces the session with the same id, or adds it at the front. */
+export function upsertSession(items: readonly Session[], session: Session): readonly Session[] {
+  const index = items.findIndex((item) => item.session_id === session.session_id)
+  if (index === -1) return [session, ...items]
+  return items.map((item, i) => (i === index ? session : item))
 }
 
 /** Live sessions first, then newest start first. */

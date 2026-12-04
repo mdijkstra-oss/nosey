@@ -33,7 +33,7 @@ export default defineConfig(
     },
   },
   {
-    // update.ts stays pure (architecture/ARCHITECTURE.md, Elm-style components): time and I/O come in as messages.
+    // update.ts stays pure (architecture/WEB.md, Slice state): time and I/O come in as messages.
     files: ['src/**/update.ts'],
     rules: {
       'no-restricted-globals': [

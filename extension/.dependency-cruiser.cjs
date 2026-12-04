@@ -22,21 +22,6 @@ module.exports = {
       to: { path: '^src/(content|background)\\.ts$' },
     },
     {
-      name: 'update-is-pure',
-      comment: 'update.ts imports no browser API, network client or Vue. ESLint bans the side-effect globals.',
-      severity: 'error',
-      from: { path: '(^|/)update\\.ts$' },
-      to: {
-        path: ['^src/shared/browser\\.ts$', '^src/features/[^/]+/client\\.ts$', '(^|/)node_modules/(vue|@vue)/'],
-      },
-    },
-    {
-      name: 'update-no-core-modules',
-      severity: 'error',
-      from: { path: '(^|/)update\\.ts$' },
-      to: { dependencyTypes: ['core'] },
-    },
-    {
       name: 'no-circular',
       severity: 'error',
       from: {},

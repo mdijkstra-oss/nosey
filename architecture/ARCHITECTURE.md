@@ -60,17 +60,7 @@ The Go compiler refuses import cycles. The import rules are written once per lan
 | Backend | `backend/.go-arch-lint.yml` | `go-arch-lint check` |
 | Web, extension | dependency-cruiser config per app | `depcruise` |
 
-### Elm-style components (Vue)
-
-Each frontend slice follows the Model–Update–View pattern:
-
-- `model.ts`: the state type of the slice.
-- `msg.ts`: a discriminated union of the messages the slice accepts.
-- `update.ts`: a pure function `(model, msg) => [model, effects]`.
-- One composable per slice holds the model and exposes `dispatch(msg)`. Side effects (network, timers) run only in the composable.
-- View components receive props and emit messages. They hold no business state.
-
-Vue reactivity is mutable. Types and lint rules enforce this pattern, not the framework.
+How a web slice holds its state is in `WEB.md` (Slice state).
 
 ## Events
 

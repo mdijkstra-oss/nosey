@@ -2,7 +2,7 @@
 
 The dashboard is one page. It lists sessions and their events like a log viewer, and it replays ended sessions. The visual reference is the Datadog Log Explorer: dense rows, a facet sidebar with counts, monospace timestamps.
 
-Vue 3, TypeScript, Vite. Node is the current LTS, and pnpm is pinned with `packageManager` in the root `package.json`. The cross-part rules (vertical slices, Elm-style components, wire contract, tests) are in `ARCHITECTURE.md` and `../AGENTS.md`.
+Vue 3, TypeScript, Vite. Node is the current LTS, and pnpm is pinned with `packageManager` in the root `package.json`. The cross-part rules (vertical slices, wire contract, tests) are in `ARCHITECTURE.md` and `../AGENTS.md`.
 
 ## Authentication
 
@@ -86,9 +86,25 @@ web/
 - The page holds the filter state, passes it to each slice as props, and receives messages from them. Example: the replay button sends a message to the page, and the page sets the session filter.
 - The API client is in `shared/api`, because more than one slice reads events. The wire types come from `@nosey/api` (`ARCHITECTURE.md`, Wire contract).
 
+## Slice state
+
+A slice uses the simplest form that holds its state.
+
+- **Plain composable** (`facets`, `sessions`). The state is refs. Selectors are `computed`. The page calls the functions of the composable, also for the events that the view emits. There is no message type.
+- **Elm-style store** (`app`, `events`, `replay`). Use it only when the state has real transitions: a message has a different result in a different state, for example a replay phase or a stream generation.
+  - `model.ts`: the state type.
+  - `msg.ts`: a discriminated union of the messages.
+  - `update.ts`: a pure function `(model, msg) => [model, effects]`.
+  - The composable holds the model with `createStore` (`shared/elm/store.ts`), gives `dispatch(msg)` and runs the effects.
+- Side effects (network, timers) run only in the composable. View components receive props and emit events. They hold no business state.
+- `latestRequest` (`shared/elm/request.ts`) runs one request at a time per slice. A new request aborts the older one. An aborted request reports nothing.
+- Pure logic that is not an `update.ts` goes in its own file with its own test, for example `sessions/list.ts` (`upsertSession`, `orderedSessions`).
+
+Vue reactivity is mutable. Lint rules keep `update.ts` pure, not the framework (`../AGENTS.md`, Frontend structure).
+
 ## Libraries
 
-Each concern has one library. The slices keep their own logic in pure `update.ts` files.
+Each concern has one library. Logic that no library has stays in the slices (Slice state).
 
 | Concern | Library | Use |
 |---|---|---|

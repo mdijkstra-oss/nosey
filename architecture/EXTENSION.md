@@ -25,7 +25,7 @@ Sources: https://dev.webfu.se/extension-structure/, /extension-api/, /extension-
 
 | Component | Runs in | Job |
 |---|---|---|
-| `content.js` | the proxied page | capture, normalize, local model, overlay, classify, navigation |
+| `content.js` | the proxied page | capture, normalize, overlay, classify, navigation |
 | `background.js` | the extensions origin | forward key events to the backend |
 
 All calls to the backend go through the background. The content script follows the page's security context, so the page's CSP can block a `fetch` to our backend. The Webfuse messaging guide also routes requests through the background.
@@ -34,19 +34,18 @@ All calls to the backend go through the background. The content script follows t
 
 ```
 content.js                                                     background.js
-DOM listeners → normalize → model ──→ overlay
-                              └──→ classify ── form_submitted ──→ forward → fetch(backend)
+DOM listeners → normalize ──→ overlay
+                        └──→ classify ── form_submitted ──────→ forward → fetch(backend)
 navigation ──────────────────────────────── navigation ──────────┘
-     └──→ model
+     └──→ overlay
 ```
 
 1. **Capture.** One listener per event type on `document`, in the capture phase, passive. The target is `e.composedPath()[0]`.
 2. **Normalize.** A pure function turns a DOM event into an `ActivityEvent`.
-3. **Model.** An Elm-style `update(model, msg)` keeps the last event and the counters.
-4. **Overlay.** Renders the model.
-5. **Classify.** A pure function `ActivityEvent → KeyEvent | null`. It decides which form events go to the backend.
-6. **Navigation.** Sends a `navigation` key event when the page URL changes (see below).
-7. **Forward.** The background sends each key event to the backend.
+3. **Overlay.** Keeps the last event and the count per kind, and shows them in the page (see below).
+4. **Classify.** A pure function `ActivityEvent → KeyEvent | null`. It decides which form events go to the backend.
+5. **Navigation.** Sends a `navigation` key event when the page URL changes (see below).
+6. **Forward.** The background sends each key event to the backend.
 
 ## Capture
 
@@ -123,12 +122,13 @@ type ActivityEvent = {
 
 - A host element on `document.documentElement` with `attachShadow({ mode: 'closed' })`. Page CSS cannot reach the overlay, and overlay CSS cannot leak into the page.
 - `position: fixed`, maximum `z-index`, `pointer-events: none`. The overlay never blocks the page.
-- It shows the last event and a small counter per kind.
-- It renders at most once per animation frame (`requestAnimationFrame`), not once per event.
+- It shows the last event and a small counter per kind. Every `ActivityEvent` and every `navigation` key event counts.
+- `overlay.ts` is one module: a state object with the last event and the counts, and a `render()`. An event changes the state and asks for one render in the next animation frame (`requestAnimationFrame`). A burst of events costs one render.
+- It writes text only, never HTML, because target ids and labels come from the page.
 
 ## State across page loads
 
-Each full navigation starts a new content script, so its model and its last URL reset. State for the whole session (the forward queue) lives in the background, with the queue copied to `storage.session`.
+Each full navigation starts a new content script, so its overlay counts and its last URL reset. State for the whole session (the forward queue) lives in the background, with the queue copied to `storage.session`.
 
 ## Configuration
 
@@ -184,7 +184,7 @@ extension/
     background.ts   composition root (background)
     features/
       capture/      DOM listeners, normalize
-      activity/     model, msg, update, store, overlay view
+      activity/     overlay: state and render
       classify/     ActivityEvent → form_submitted
       navigation/   URL change checks, navigation key events
       forward/      queue, retry, backend client (background)
@@ -199,4 +199,4 @@ extension/
 - Code calls the browser globals (`setTimeout`, `setInterval`, `requestAnimationFrame`, `fetch`, `Date`) directly. Tests replace them with Vitest fake timers (`vi.useFakeTimers`) and `vi.stubGlobal`. There is no timer or clock wrapper.
 - Features take the Webfuse API parts they need as arguments (for example `storage.session`), so tests pass a fake.
 
-The vertical-slice, Elm-style and test rules in `ARCHITECTURE.md` and `../AGENTS.md` apply.
+The vertical-slice and test rules in `ARCHITECTURE.md` and `../AGENTS.md` apply. The extension has no Elm-style store (`WEB.md`, Slice state).

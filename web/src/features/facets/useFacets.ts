@@ -1,28 +1,41 @@
+import type { Facets } from '@nosey/api'
 import { useThrottleFn } from '@vueuse/core'
-import { watch, type Ref } from 'vue'
+import { ref, shallowRef, watch, type Ref } from 'vue'
 import { errorMessage, type ApiClient } from '../../shared/api/client'
-import type { Filters } from '../../shared/api/filters'
+import { filtersEqual, type Filters } from '../../shared/api/filters'
 import { latestRequest } from '../../shared/elm/request'
-import { createStore } from '../../shared/elm/store'
-import type { FacetsEffect, FacetsMsg } from './msg'
-import { init, update } from './update'
 
 /** architecture/WEB.md, Data flow: refresh the counts at most once every 2 seconds while events stream in. */
 const REFRESH_INTERVAL_MS = 2000
 
-export function useFacets(filters: Readonly<Ref<Filters>>, api: ApiClient) {
+export function useFacets(filters: Readonly<Ref<Filters>>, api: Pick<ApiClient, 'facets'>) {
+  /** The last counts. They stay while a refresh loads or fails, so the sidebar does not flicker. */
+  const facets = shallowRef<Facets | null>(null)
+  const status = ref<'loading' | 'ready' | 'failed'>('loading')
+  const error = ref<string | null>(null)
   const request = latestRequest()
 
-  const run = ({ generation, filters }: FacetsEffect, dispatch: (msg: FacetsMsg) => void): void => {
+  function load(): void {
+    status.value = 'loading'
     request(
-      (signal) => api.facets(filters, signal),
-      (facets) => { dispatch({ type: 'Loaded', generation, facets }) },
-      (error) => { dispatch({ type: 'Failed', generation, error: errorMessage(error) }) },
+      (signal) => api.facets(filters.value, signal),
+      (loaded) => {
+        facets.value = loaded
+        status.value = 'ready'
+        error.value = null
+      },
+      (failure) => {
+        status.value = 'failed'
+        error.value = errorMessage(failure)
+      },
     )
   }
 
-  const store = createStore(init(filters.value), update, run)
-  watch(filters, (next) => { store.dispatch({ type: 'FiltersChanged', filters: next }) })
-  const refresh = useThrottleFn(() => { store.dispatch({ type: 'RefreshRequested' }) }, REFRESH_INTERVAL_MS, true, true)
-  return { ...store, eventArrived: (): void => { void refresh() } }
+  watch(filters, (next, previous) => {
+    if (!filtersEqual(next, previous)) load()
+  })
+  const refresh = useThrottleFn(load, REFRESH_INTERVAL_MS, true, true)
+  load()
+
+  return { facets, status, error, eventArrived: (): void => { void refresh() } }
 }

@@ -12,8 +12,13 @@ export function latestRequest() {
     current?.abort()
     const controller = new AbortController()
     current = controller
-    send(controller.signal).then(onLoaded, (error: unknown) => {
-      if (!controller.signal.aborted) onFailed(error)
-    })
+    send(controller.signal).then(
+      (value) => {
+        if (!controller.signal.aborted) onLoaded(value)
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted) onFailed(error)
+      },
+    )
   }
 }
