@@ -12,7 +12,7 @@ lint:
 	golangci-lint run ./...
 	go-arch-lint check
 
-# Integration tests skip unless NOSEY_TEST_DATABASE_URL and NOSEY_TEST_APP_DATABASE_URL are set (see .env.example).
+# The integration tests need the local database (make up). They fail without it.
 test:
 	go test ./...
 

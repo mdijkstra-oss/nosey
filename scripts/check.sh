@@ -34,12 +34,8 @@ fi
 
 if touches '^(backend|infra/local)/'; then
   section "backend"
-  # Without a database the integration tests skip and pass, so a missing one fails here.
-  nc -z localhost 55432 2>/dev/null || { echo "check: start Postgres first: make -C backend up" >&2; exit 1; }
   (
     cd backend
-    export NOSEY_TEST_DATABASE_URL="postgres://nosey_owner:owner-local-pw@localhost:55432/nosey_test?sslmode=disable"
-    export NOSEY_TEST_APP_DATABASE_URL="postgres://nosey_app:app-local-pw@localhost:55432/nosey_test?sslmode=disable"
     make vet lint
     go test -race ./...
   )
