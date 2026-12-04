@@ -1,29 +1,6 @@
-import type { z } from 'zod'
+import ky, { isHTTPError, isNetworkError, isTimeoutError, SchemaValidationError, type Options } from 'ky'
 import { filtersToParams, type Filters } from './filters'
-import {
-  errorBodySchema,
-  eventsPageSchema,
-  facetsSchema,
-  sessionsPageSchema,
-  type EventsPage,
-  type Facets,
-  type SessionsPage,
-} from './schemas'
-
-export const MAX_PAGE_SIZE = 500
-
-export class ApiError extends Error {
-  override readonly name = 'ApiError'
-
-  readonly status: number | null
-  readonly code: string
-
-  constructor(status: number | null, code: string) {
-    super(status === null ? code : `${String(status)} ${code}`)
-    this.status = status
-    this.code = code
-  }
-}
+import { eventsPageSchema, facetsSchema, problemSchema, sessionsPageSchema, type Problem } from './schemas'
 
 export interface EventsQuery {
   readonly filters: Filters
@@ -37,80 +14,60 @@ export interface SessionsQuery {
   readonly limit?: number
 }
 
-export interface ApiClient {
-  sessions(query: SessionsQuery, signal?: AbortSignal): Promise<SessionsPage>
-  events(query: EventsQuery, signal?: AbortSignal): Promise<EventsPage>
-  facets(filters: Filters, signal?: AbortSignal): Promise<Facets>
-  streamUrl(filters: Filters, after: string | null): string
-}
-
-type Fetch = (input: string, init: RequestInit) => Promise<Response>
-
 function withPaging(params: URLSearchParams, cursor: string | null | undefined, limit: number | undefined): URLSearchParams {
   if (cursor) params.set('cursor', cursor)
   if (limit !== undefined) params.set('limit', String(limit))
   return params
 }
 
-function path(base: string, route: string, params: URLSearchParams): string {
-  const query = params.toString()
-  return `${base}${route}${query ? `?${query}` : ''}`
-}
-
-async function errorCode(response: Response): Promise<string> {
-  try {
-    const body = errorBodySchema.safeParse(await response.json())
-    return body.success ? body.data.error : 'http_error'
-  } catch {
-    return 'http_error'
-  }
-}
-
 /**
  * Calls the dashboard API on the page's own origin. Caddy forwards /v1 to the backend, and the browser adds the
- * basic auth header it got from the first 401 (architecture/WEB.md, Authentication).
+ * basic auth header it got from the first 401 (architecture/WEB.md, Authentication). Responses are checked against
+ * the Zod schemas; a failed check rejects with ky's SchemaValidationError.
  */
-export function createApiClient(fetchFn: Fetch = (input, init) => fetch(input, init), base = ''): ApiClient {
-  async function getJson<T>(url: string, schema: z.ZodType<T>, signal: AbortSignal | undefined): Promise<T> {
-    let response: Response
-    try {
-      response = await fetchFn(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin', ...(signal ? { signal } : {}) })
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') throw error
-      throw new ApiError(null, 'network_error')
-    }
-    if (!response.ok) throw new ApiError(response.status, await errorCode(response))
-    const parsed = schema.safeParse(await response.json())
-    if (!parsed.success) throw new ApiError(response.status, 'invalid_response')
-    return parsed.data
-  }
+export function createApiClient(options: Options = {}) {
+  const http = ky.create({ headers: { Accept: 'application/json' }, credentials: 'same-origin', ...options })
 
   return {
-    sessions(query, signal) {
-      const params = withPaging(new URLSearchParams(), query.cursor, query.limit)
-      return getJson(path(base, '/v1/sessions', params), sessionsPageSchema, signal)
+    sessions(query: SessionsQuery, signal?: AbortSignal) {
+      return http.get('/v1/sessions', { searchParams: withPaging(new URLSearchParams(), query.cursor, query.limit), signal }).json(sessionsPageSchema)
     },
-    events(query, signal) {
+    events(query: EventsQuery, signal?: AbortSignal) {
       const params = withPaging(filtersToParams(query.filters), query.cursor, query.limit)
       if (query.order) params.set('order', query.order)
-      return getJson(path(base, '/v1/events', params), eventsPageSchema, signal)
+      return http.get('/v1/events', { searchParams: params, signal }).json(eventsPageSchema)
     },
-    facets(filters, signal) {
-      return getJson(path(base, '/v1/events/facets', filtersToParams(filters)), facetsSchema, signal)
+    facets(filters: Filters, signal?: AbortSignal) {
+      return http.get('/v1/events/facets', { searchParams: filtersToParams(filters), signal }).json(facetsSchema)
     },
-    streamUrl(filters, after) {
+    /** EventSource takes a URL, not a request, so the stream has no ky call. */
+    streamUrl(filters: Filters, after: string | null): string {
       const params = filtersToParams(filters)
       if (after) params.set('after', after)
-      return path(base, '/v1/events/stream', params)
+      const query = params.toString()
+      return query === '' ? '/v1/events/stream' : `/v1/events/stream?${query}`
     },
   }
+}
+
+export type ApiClient = ReturnType<typeof createApiClient>
+
+function problemText(problem: Problem): string | null {
+  const fields = (problem.errors ?? []).map((e) => [e.location, e.message].filter(Boolean).join(' ')).filter(Boolean)
+  const head = problem.detail ?? problem.title ?? null
+  return [head, ...fields].filter((part) => part !== null).join(': ') || null
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 401) return 'Not signed in. Reload the page to enter the dashboard password.'
-    if (error.code === 'network_error') return 'The server cannot be reached.'
-    return `Request failed (${error.message}).`
+  if (isHTTPError(error)) {
+    const status = error.response.status
+    if (status === 401) return 'Not signed in. Reload the page to enter the dashboard password.'
+    const problem = problemSchema.safeParse(error.data)
+    const text = problem.success ? problemText(problem.data) : null
+    return text === null ? `Request failed (${status}).` : `Request failed (${status} ${text}).`
   }
+  if (isNetworkError(error)) return 'The server cannot be reached.'
+  if (isTimeoutError(error)) return 'The server did not answer in time.'
+  if (error instanceof SchemaValidationError) return 'The server sent an answer the dashboard does not understand.'
   return 'Request failed.'
 }

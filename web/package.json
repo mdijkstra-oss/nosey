@@ -11,6 +11,8 @@
     "typecheck": "vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json"
   },
   "dependencies": {
+    "@vueuse/core": "^15.1.0",
+    "ky": "^2.2.0",
     "vue": "^3.5.46",
     "zod": "^4.6.7"
   },

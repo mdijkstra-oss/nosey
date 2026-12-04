@@ -78,4 +78,12 @@ export const facetsSchema = z.strictObject({
 })
 export type Facets = z.infer<typeof facetsSchema>
 
-export const errorBodySchema = z.strictObject({ error: z.string() })
+// RFC 9457 problem details, as Huma writes them. Loose on purpose: the RFC lets a server add members, and an error body
+// that fails to parse must not hide the HTTP status.
+export const problemSchema = z.looseObject({
+  title: z.string().optional(),
+  status: z.int().optional(),
+  detail: z.string().optional(),
+  errors: z.array(z.looseObject({ message: z.string().optional(), location: z.string().optional() })).optional(),
+})
+export type Problem = z.infer<typeof problemSchema>
