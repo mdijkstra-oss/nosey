@@ -2,16 +2,16 @@
 import * as z from 'zod/mini'
 
 // Limits mirror architecture/BACKEND.md (Ingest body). The backend rejects anything outside them with 400.
-export const MAX_URL_LENGTH = 2048
+const MAX_URL_LENGTH = 2048
 export const MAX_FORM_TEXT_LENGTH = 256
 export const MAX_FORM_FIELD_COUNT = 500
 
-export const formMethods = ['get', 'post', 'dialog'] as const
+const formMethods = ['get', 'post', 'dialog'] as const
 
-const httpUrl = z.url({ protocol: /^https?$/ }).check(z.maxLength(MAX_URL_LENGTH))
+export const httpUrl = z.url({ protocol: /^https?$/ }).check(z.maxLength(MAX_URL_LENGTH))
 const formText = z.string().check(z.maxLength(MAX_FORM_TEXT_LENGTH))
 
-export const formSchema = z.strictObject({
+const formSchema = z.strictObject({
   id: z.optional(formText),
   name: z.optional(formText),
   action: z.optional(httpUrl),
@@ -41,4 +41,3 @@ export const keyEventSchema = z.discriminatedUnion('kind', [navigationEventSchem
 export type KeyEvent = z.infer<typeof keyEventSchema>
 export type NavigationEvent = z.infer<typeof navigationEventSchema>
 export type FormSubmittedEvent = z.infer<typeof formSubmittedEventSchema>
-export type FormMethod = (typeof formMethods)[number]

@@ -1,5 +1,5 @@
-import type { ActivityEvent } from '../../shared/activity/activity-event.ts'
-import { withoutFragment } from '../../shared/url/url.ts'
+import type { ActivityEvent } from '../../shared/activity.ts'
+import { withoutFragment } from '../../shared/url.ts'
 import type { Model } from './model.ts'
 import type { Msg } from './msg.ts'
 

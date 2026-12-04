@@ -1,30 +1,20 @@
-import { cacheSuccess, createBackendClient } from './features/forward/client.ts'
+import { createBackendClient } from './features/forward/client.ts'
 import { createForwarder } from './features/forward/forwarder.ts'
-import { storageQueueStore } from './features/forward/queue.ts'
 import { detect, emptyDetector, type UrlCandidate } from './features/navigation/detector.ts'
 import { createTabKeys } from './features/navigation/tab-keys.ts'
-import { backgroundBrowser } from './shared/browser/browser.ts'
-import { contentMessageSchema } from './shared/messages/messages.ts'
+import { readEnv, readSessionId, webfuseApi } from './shared/browser.ts'
+import { contentMessageSchema } from './shared/messages.ts'
 
-const browser = backgroundBrowser()
-const backendUrl = browser.env('backendUrl')
+const api = webfuseApi()
+const backendUrl = readEnv(api, 'backendUrl')
 if (backendUrl === undefined || !URL.canParse(backendUrl)) {
   throw new Error('nosey: manifest env "backendUrl" is missing or not a URL')
 }
 
-const forwarder = createForwarder({
-  send: createBackendClient({
-    backendUrl,
-    sessionId: cacheSuccess(() => browser.getSessionId()),
-    fetch: (input, init) => globalThis.fetch(input, init),
-  }),
-  store: storageQueueStore(browser.sessionStorage),
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  now: () => Date.now(),
-  log: (message, event) => {
-    console.warn(`nosey: ${message}`, event?.kind ?? '', event?.id ?? '')
-  },
-})
+const forwarder = createForwarder(
+  createBackendClient(backendUrl, () => readSessionId(api)),
+  api.storage.session,
+)
 
 const tabKeys = createTabKeys()
 let detector = emptyDetector
@@ -35,7 +25,8 @@ const onCandidate = (candidate: UrlCandidate): void => {
   if (navigation !== null) forwarder.enqueue(navigation)
 }
 
-browser.onMessage((raw, sender) => {
+// The background must not trust a sender it cannot see, so it parses every message.
+api.runtime.onMessage.addListener((raw, sender) => {
   const parsed = contentMessageSchema.safeParse(raw)
   if (!parsed.success) return
   const message = parsed.data
@@ -49,8 +40,8 @@ browser.onMessage((raw, sender) => {
   }
 })
 
-browser.onTabUrlChanged((tabId, url) => {
-  onCandidate({ tabKey: tabKeys.fromTabsApi(tabId), url, at: new Date().toISOString() })
+api.tabs.onUpdated.addListener((tabId, { url }) => {
+  if (url !== undefined) onCandidate({ tabKey: tabKeys.fromTabsApi(tabId), url, at: new Date().toISOString() })
 })
 
 forwarder.restore().catch(() => {

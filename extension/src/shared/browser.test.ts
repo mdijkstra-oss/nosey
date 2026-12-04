@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { backgroundBrowser } from './browser.ts'
+import { readEnv, readSessionId, type WebfuseApi } from './browser.ts'
 
-type Api = Parameters<typeof backgroundBrowser>[0]
-
-function fakeApi(sessionInfo: unknown): Api {
+function fakeApi(sessionInfo: unknown): WebfuseApi {
   return {
     runtime: { sendMessage: () => Promise.resolve(undefined), onMessage: { addListener: () => undefined } },
     tabs: { onUpdated: { addListener: () => undefined } },
@@ -12,14 +10,14 @@ function fakeApi(sessionInfo: unknown): Api {
   }
 }
 
-describe('backgroundBrowser', () => {
+describe('Webfuse API', () => {
   it('reads the session id and string env values', async () => {
     // 📦 Given a Webfuse API with session info
-    const browser = backgroundBrowser(fakeApi({ sessionId: 'abc', space: {} }))
+    const api = fakeApi({ sessionId: 'abc', space: {} })
 
     // ⚡ When the session id and env values are read
-    const sessionId = await browser.getSessionId()
-    const env = [browser.env('backendUrl'), browser.env('n'), browser.env('missing')]
+    const sessionId = await readSessionId(api)
+    const env = [readEnv(api, 'backendUrl'), readEnv(api, 'n'), readEnv(api, 'missing')]
 
     // ✅ Then the id and the string value are returned, others are undefined
     expect(sessionId).toBe('abc')
@@ -28,10 +26,10 @@ describe('backgroundBrowser', () => {
 
   it('fails when the session info has no session id', async () => {
     // 📦 Given session info without sessionId
-    const browser = backgroundBrowser(fakeApi({}))
+    const api = fakeApi({})
 
     // ⚡ When the session id is read
-    const result = browser.getSessionId()
+    const result = readSessionId(api)
 
     // ✅ Then it rejects
     await expect(result).rejects.toThrow('no sessionId')

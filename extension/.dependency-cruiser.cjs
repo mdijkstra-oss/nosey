@@ -23,11 +23,11 @@ module.exports = {
     },
     {
       name: 'update-is-pure',
-      comment: 'update.ts imports no browser wrapper, network client, timers or Vue.',
+      comment: 'update.ts imports no browser API, network client or Vue. ESLint bans the side-effect globals.',
       severity: 'error',
       from: { path: '(^|/)update\\.ts$' },
       to: {
-        path: ['^src/shared/browser/', '^src/shared/timers/', '^src/features/[^/]+/client\\.ts$', '(^|/)node_modules/(vue|@vue)/'],
+        path: ['^src/shared/browser\\.ts$', '^src/features/[^/]+/client\\.ts$', '(^|/)node_modules/(vue|@vue)/'],
       },
     },
     {
@@ -35,13 +35,6 @@ module.exports = {
       severity: 'error',
       from: { path: '(^|/)update\\.ts$' },
       to: { dependencyTypes: ['core'] },
-    },
-    {
-      name: 'testing-only-from-tests',
-      comment: 'src/testing holds test helpers. Production code does not ship them.',
-      severity: 'error',
-      from: { pathNot: '\\.test\\.ts$|^src/testing/' },
-      to: { path: '^src/testing/' },
     },
     {
       name: 'no-circular',

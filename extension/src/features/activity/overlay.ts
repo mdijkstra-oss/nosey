@@ -1,4 +1,4 @@
-import { activityKinds, type ActivityEvent } from '../../shared/activity/activity-event.ts'
+import { activityKinds, type ActivityEvent } from '../../shared/activity.ts'
 import type { Model } from './model.ts'
 
 export type Overlay = {
@@ -32,7 +32,7 @@ function describe(event: ActivityEvent): string {
 }
 
 // The view. It writes text only (never HTML), because target ids and labels come from the page.
-export function createOverlay(document: Document): Overlay {
+export function createOverlay(): Overlay {
   const host = document.createElement('nosey-overlay')
   Object.assign(host.style, {
     position: 'fixed',

@@ -1,5 +1,5 @@
-import { navigationEventSchema, type NavigationEvent } from '../../shared/contract/ingest.ts'
-import { withoutFragment } from '../../shared/url/url.ts'
+import { navigationEventSchema, type NavigationEvent } from '../../shared/contract.ts'
+import { withoutFragment } from '../../shared/url.ts'
 
 export type UrlCandidate = {
   readonly tabKey: string
@@ -18,7 +18,7 @@ export const emptyDetector: DetectorState = { byTab: new Map() }
 // tabs.onUpdated can report a page under its tab id before the first content message
 // switches every source to the single tab key (tab-keys.ts). Seen in a real session on
 // 2026-12-04 as two rows for one page load.
-export const CROSS_KEY_WINDOW_MS = 2000
+const CROSS_KEY_WINDOW_MS = 2000
 
 export function detect(
   state: DetectorState,

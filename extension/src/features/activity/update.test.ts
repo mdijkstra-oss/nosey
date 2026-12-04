@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ActivityEvent } from '../../shared/activity/activity-event.ts'
+import type { ActivityEvent } from '../../shared/activity.ts'
 import { initialModel } from './model.ts'
 import { update } from './update.ts'
 

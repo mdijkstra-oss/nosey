@@ -2,9 +2,9 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { keyEventSchema } from './ingest.ts'
+import { keyEventSchema } from './contract.ts'
 
-const fixtures = fileURLToPath(new URL('../../../../packages/contract/fixtures/', import.meta.url))
+const fixtures = fileURLToPath(new URL('../../../packages/contract/fixtures/', import.meta.url))
 
 function ingestFixtures(folder: 'valid' | 'invalid'): [string, unknown][] {
   const dir = fixtures + folder
