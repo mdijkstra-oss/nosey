@@ -1,12 +1,13 @@
-package logs
+package dashboard
 
 import (
 	"encoding/base64"
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // A cursor is base64url of "<sort time>|<tie-break key>" (BACKEND.md, Common
@@ -41,14 +42,18 @@ func DecodeCursor(s string) (Cursor, error) {
 	return Cursor{At: t, Key: key}, nil
 }
 
-var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-
-// decodeEventCursor also checks the key is a UUID, so a bad cursor is a 400, not a database error.
+// decodeEventCursor also checks the key is a UUID, so a bad cursor is a 422,
+// not a database error. The key comes back in the canonical form Postgres reads.
 func decodeEventCursor(s string) (Cursor, error) {
 	c, err := DecodeCursor(s)
-	if err != nil || !uuidPattern.MatchString(c.Key) {
+	if err != nil {
 		return Cursor{}, errCursor
 	}
+	id, err := uuid.Parse(c.Key)
+	if err != nil {
+		return Cursor{}, errCursor
+	}
+	c.Key = id.String()
 	return c, nil
 }
 

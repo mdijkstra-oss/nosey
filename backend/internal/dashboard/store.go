@@ -1,4 +1,4 @@
-package logs
+package dashboard
 
 import (
 	"context"
@@ -7,10 +7,11 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
+	"github.com/mdijkstra-oss/nosey/backend/internal/wiretime"
 )
 
 // BacklogPage is the number of rows per backlog query. A stream sends pages
@@ -43,20 +44,24 @@ const sessionColumns = "session_id, space_id, started_at, ended_at"
 
 func (s *PgStore) Sessions(ctx context.Context, q SessionQuery) (SessionsPage, error) {
 	var w sqlWhere
-	switch {
-	case q.Live && !q.Ended:
+	switch live, ended := q.wants(StatusLive), q.wants(StatusEnded); {
+	case live && !ended:
 		w.add("ended_at IS NULL")
-	case q.Ended && !q.Live:
+	case ended && !live:
 		w.add("ended_at IS NOT NULL")
 	}
-	if q.From != nil {
-		w.add("started_at >= " + w.arg(*q.From))
+	if !q.From.IsZero() {
+		w.add("started_at >= " + w.arg(q.From))
 	}
-	if q.To != nil {
-		w.add("started_at < " + w.arg(*q.To))
+	if !q.To.IsZero() {
+		w.add("started_at < " + w.arg(q.To))
 	}
-	if q.Cursor != nil {
-		w.add("(started_at, session_id) < (" + w.arg(q.Cursor.At) + ", " + w.arg(q.Cursor.Key) + ")")
+	if q.Cursor != "" {
+		c, err := DecodeCursor(q.Cursor)
+		if err != nil {
+			return SessionsPage{}, err
+		}
+		w.add("(started_at, session_id) < (" + w.arg(c.At) + ", " + w.arg(c.Key) + ")")
 	}
 	sql := "SELECT " + sessionColumns + " FROM sessions" + w.String() +
 		" ORDER BY started_at DESC, session_id DESC LIMIT " + w.arg(q.Limit+1)
@@ -99,10 +104,10 @@ func scanSession(row pgx.CollectableRow) (Session, error) {
 	if err := row.Scan(&s.SessionID, &s.SpaceID, &started, &ended); err != nil {
 		return Session{}, err
 	}
-	s.StartedAt = platform.NewTimestamp(started)
+	s.StartedAt = wiretime.New(started)
 	s.Status = StatusLive
 	if ended != nil {
-		t := platform.NewTimestamp(*ended)
+		t := wiretime.New(*ended)
 		s.EndedAt = &t
 		s.Status = StatusEnded
 	}
@@ -120,13 +125,17 @@ func (s *PgStore) Events(ctx context.Context, q EventQuery) (EventsPage, error) 
 		return EventsPage{}, err
 	}
 	var w sqlWhere
-	q.Filter.apply(&w, FacetNone)
+	q.apply(&w, FacetNone)
 	cmp, dir := "<", "DESC"
 	if q.Order == OrderAsc {
 		cmp, dir = ">", "ASC"
 	}
-	if q.Cursor != nil {
-		w.add("(occurred_at, id) " + cmp + " (" + w.arg(q.Cursor.At) + ", " + w.arg(q.Cursor.Key) + "::uuid)")
+	if q.Cursor != "" {
+		c, err := decodeEventCursor(q.Cursor)
+		if err != nil {
+			return EventsPage{}, err
+		}
+		w.add("(occurred_at, id) " + cmp + " (" + w.arg(c.At) + ", " + w.arg(c.Key) + "::uuid)")
 	}
 	sql := "SELECT " + eventColumns + " FROM audit_events" + w.String() +
 		" ORDER BY occurred_at " + dir + ", id " + dir + " LIMIT " + w.arg(q.Limit+1)
@@ -155,10 +164,11 @@ func (s *PgStore) EventsAfter(ctx context.Context, f EventFilter, after int64, l
 }
 
 func (s *PgStore) Event(ctx context.Context, id string) (Event, error) {
-	if !uuidPattern.MatchString(id) {
+	key, err := uuid.Parse(id)
+	if err != nil {
 		return Event{}, ErrNotFound
 	}
-	items, err := s.queryEvents(ctx, "SELECT "+eventColumns+" FROM audit_events WHERE id = $1::uuid", []any{id})
+	items, err := s.queryEvents(ctx, "SELECT "+eventColumns+" FROM audit_events WHERE id = $1::uuid", []any{key.String()})
 	if err != nil {
 		return Event{}, err
 	}
@@ -188,8 +198,8 @@ func scanEvent(row pgx.CollectableRow) (Event, error) {
 		return Event{}, err
 	}
 	e.Kind = Kind(kind)
-	e.OccurredAt = platform.NewTimestamp(occurred)
-	e.ReceivedAt = platform.NewTimestamp(received)
+	e.OccurredAt = wiretime.New(occurred)
+	e.ReceivedAt = wiretime.New(received)
 	if len(form) > 0 {
 		if err := json.Unmarshal(form, &e.Form); err != nil {
 			return Event{}, err

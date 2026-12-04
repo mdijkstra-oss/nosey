@@ -4,15 +4,13 @@ package pgtest
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
-	"io"
 	"os"
 	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
+	"github.com/mdijkstra-oss/nosey/backend/internal/migrations"
 )
 
 const (
@@ -42,8 +40,7 @@ func Open(t testing.TB) *DB {
 		t.Skipf("integration test: set %s and %s (see backend/.env.example, docker compose up -d)", ownerEnv, appEnv)
 	}
 	ctx := context.Background()
-	quiet := platform.NewLogger(io.Discard)
-	migrateOnce.Do(func() { errMigrate = platform.Migrate(ctx, quiet, ownerURL) })
+	migrateOnce.Do(func() { errMigrate = Migrate(ctx, ownerURL) })
 	if errMigrate != nil {
 		t.Fatalf("migrate test database: %v", errMigrate)
 	}
@@ -60,11 +57,20 @@ func Open(t testing.TB) *DB {
 	return &DB{OwnerURL: ownerURL, AppURL: appURL, Owner: owner, App: app}
 }
 
-// UniqueID returns prefix plus random hex, so parallel test runs do not share rows.
+// Migrate applies the migrations as the owner role, as the server does at start.
+func Migrate(ctx context.Context, ownerURL string) error {
+	db, err := migrations.Open(ownerURL)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = migrations.Apply(ctx, db)
+	return err
+}
+
+// UniqueID returns prefix plus random text, so parallel test runs do not share rows.
 func UniqueID(prefix string) string {
-	b := make([]byte, 8)
-	_, _ = rand.Read(b)
-	return prefix + hex.EncodeToString(b)
+	return prefix + rand.Text()
 }
 
 // MustExec runs setup SQL as the owner role.

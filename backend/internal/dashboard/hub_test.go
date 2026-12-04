@@ -1,8 +1,7 @@
-package logs_test
+package dashboard_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,43 +10,43 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/logs"
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
+	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
+	"github.com/mdijkstra-oss/nosey/backend/internal/wiretime"
 )
 
 // fakeStore serves fixed rows; only the methods the hub and the stream use do anything.
 type fakeStore struct {
-	logs.Store
-	events   map[string]logs.Event
-	sessions map[string]logs.Session
-	backlog  []logs.Event
+	dashboard.Store
+	events   map[string]dashboard.Event
+	sessions map[string]dashboard.Session
+	backlog  []dashboard.Event
 	readErr  error
 	afters   []int64
 }
 
-func (f *fakeStore) Event(_ context.Context, id string) (logs.Event, error) {
+func (f *fakeStore) Event(_ context.Context, id string) (dashboard.Event, error) {
 	if f.readErr != nil {
-		return logs.Event{}, f.readErr
+		return dashboard.Event{}, f.readErr
 	}
 	e, ok := f.events[id]
 	if !ok {
-		return logs.Event{}, logs.ErrNotFound
+		return dashboard.Event{}, dashboard.ErrNotFound
 	}
 	return e, nil
 }
 
-func (f *fakeStore) Session(_ context.Context, id string) (logs.Session, error) {
+func (f *fakeStore) Session(_ context.Context, id string) (dashboard.Session, error) {
 	s, ok := f.sessions[id]
 	if !ok {
-		return logs.Session{}, logs.ErrNotFound
+		return dashboard.Session{}, dashboard.ErrNotFound
 	}
 	return s, nil
 }
 
 // EventsAfter assumes backlog is in seq order, as the database returns it.
-func (f *fakeStore) EventsAfter(_ context.Context, _ logs.EventFilter, after int64, limit int) ([]logs.Event, error) {
+func (f *fakeStore) EventsAfter(_ context.Context, _ dashboard.EventFilter, after int64, limit int) ([]dashboard.Event, error) {
 	f.afters = append(f.afters, after)
-	var out []logs.Event
+	var out []dashboard.Event
 	for _, e := range f.backlog {
 		if e.Seq > after && len(out) < limit {
 			out = append(out, e)
@@ -58,9 +57,9 @@ func (f *fakeStore) EventsAfter(_ context.Context, _ logs.EventFilter, after int
 
 var at = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 
-func event(id, session string, kind logs.Kind, seq int64) logs.Event {
-	return logs.Event{
-		ID: id, Seq: seq, SessionID: session, Kind: kind, OccurredAt: platform.NewTimestamp(at), ReceivedAt: platform.NewTimestamp(at),
+func event(id, session string, kind dashboard.Kind, seq int64) dashboard.Event {
+	return dashboard.Event{
+		ID: id, Seq: seq, SessionID: session, Kind: kind, OccurredAt: wiretime.New(at), ReceivedAt: wiretime.New(at),
 		URL: "https://shop.example.com/cart", Host: "shop.example.com", Path: "/cart", PathPattern: "/cart",
 	}
 }
@@ -72,18 +71,18 @@ const (
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		events: map[string]logs.Event{
-			idA: event(idA, "s1", logs.KindNavigation, 10),
-			idB: event(idB, "s2", logs.KindNavigation, 11),
+		events: map[string]dashboard.Event{
+			idA: event(idA, "s1", dashboard.KindNavigation, 10),
+			idB: event(idB, "s2", dashboard.KindNavigation, 11),
 		},
-		sessions: map[string]logs.Session{
-			"s1": {SessionID: "s1", SpaceID: "23", StartedAt: platform.NewTimestamp(at), Status: logs.StatusLive},
+		sessions: map[string]dashboard.Session{
+			"s1": {SessionID: "s1", SpaceID: "23", StartedAt: wiretime.New(at), Status: dashboard.StatusLive},
 		},
 	}
 }
 
-func drain(ch <-chan logs.Message) []logs.Message {
-	var out []logs.Message
+func drain(ch <-chan dashboard.Message) []dashboard.Message {
+	var out []dashboard.Message
 	for {
 		select {
 		case m := <-ch:
@@ -96,9 +95,9 @@ func drain(ch <-chan logs.Message) []logs.Message {
 
 func TestHubSendsEventsToMatchingStreamsOnly(t *testing.T) {
 	// 📦 Given one stream filtered on session s1 and one without a filter
-	hub := logs.NewHub(newFakeStore(), quietLog())
-	s1 := hub.Subscribe(logs.EventFilter{SessionIDs: []string{"s1"}})
-	all := hub.Subscribe(logs.EventFilter{})
+	hub := dashboard.NewHub(newFakeStore(), quietLog())
+	s1 := hub.Subscribe(dashboard.EventFilter{SessionIDs: []string{"s1"}})
+	all := hub.Subscribe(dashboard.EventFilter{})
 
 	// ⚡ When events of s1 and s2 are notified
 	hub.OnEvent(context.Background(), idA)
@@ -109,42 +108,33 @@ func TestHubSendsEventsToMatchingStreamsOnly(t *testing.T) {
 	if len(gotS1) != 1 || len(gotAll) != 2 {
 		t.Fatalf("filtered got %d, unfiltered got %d", len(gotS1), len(gotAll))
 	}
-	if gotS1[0].Event != "audit_event" || !strings.Contains(string(gotS1[0].Data), idA) || gotS1[0].ID != logs.SeqCursor(10) {
+	if e, ok := gotS1[0].Data.(dashboard.Event); !ok || e.ID != idA || gotS1[0].ID != dashboard.SeqCursor(10) {
 		t.Errorf("message = %+v", gotS1[0])
 	}
 }
 
 func TestHubSendsSessionsToEveryStream(t *testing.T) {
 	// 📦 Given a stream filtered on another session
-	hub := logs.NewHub(newFakeStore(), quietLog())
-	other := hub.Subscribe(logs.EventFilter{SessionIDs: []string{"s2"}})
+	hub := dashboard.NewHub(newFakeStore(), quietLog())
+	other := hub.Subscribe(dashboard.EventFilter{SessionIDs: []string{"s2"}})
 
 	// ⚡ When session s1 changes
 	hub.OnSession(context.Background(), "s1")
 	got := drain(other.Messages())
-	var sess logs.Session
-	decodeErr := json.Unmarshal(firstData(got), &sess)
 
 	// ✅ Then the stream still gets the session message, without an id
-	if len(got) != 1 || got[0].Event != "session" || got[0].ID != "" {
+	if len(got) != 1 || got[0].ID != "" {
 		t.Fatalf("messages = %+v", got)
 	}
-	if decodeErr != nil || sess.SessionID != "s1" {
-		t.Errorf("session = %+v (%v)", sess, decodeErr)
+	if sess, ok := got[0].Data.(dashboard.Session); !ok || sess.SessionID != "s1" {
+		t.Errorf("data = %+v", got[0].Data)
 	}
-}
-
-func firstData(ms []logs.Message) []byte {
-	if len(ms) == 0 {
-		return nil
-	}
-	return ms[0].Data
 }
 
 func TestHubDropsAStreamThatFallsBehind(t *testing.T) {
 	// 📦 Given a stream that reads nothing
-	hub := logs.NewHub(newFakeStore(), quietLog())
-	slow := hub.Subscribe(logs.EventFilter{})
+	hub := dashboard.NewHub(newFakeStore(), quietLog())
+	slow := hub.Subscribe(dashboard.EventFilter{})
 
 	// ⚡ When more events arrive than its buffer holds
 	for range 300 {
@@ -166,11 +156,11 @@ func TestHubDropsAStreamThatFallsBehind(t *testing.T) {
 func TestStreamSendsBacklogThenLiveRows(t *testing.T) {
 	// 📦 Given a backlog of one row, and a stream that starts from a cursor past it
 	store := newFakeStore()
-	store.backlog = []logs.Event{store.events[idA]}
-	hub := logs.NewHub(store, quietLog())
-	srv := streamServer(logs.NewAPI(store, hub, quietLog()))
+	store.backlog = []dashboard.Event{store.events[idA]}
+	hub := dashboard.NewHub(store, quietLog())
+	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()))
 	t.Cleanup(srv.Close)
-	stream := openStream(t, srv, url.Values{"after": {logs.SeqCursor(205)}}.Encode(), nil)
+	stream := openStream(t, srv, url.Values{"after": {dashboard.SeqCursor(205)}}.Encode(), nil)
 
 	// ⚡ When the backlog row is notified again and a new row arrives
 	hub.OnEvent(context.Background(), idA)
@@ -185,7 +175,7 @@ func TestStreamSendsBacklogThenLiveRows(t *testing.T) {
 	if !strings.Contains(got[0].Data, idA) || !strings.Contains(got[1].Data, idB) {
 		t.Errorf("messages = %+v", got)
 	}
-	if len(store.afters) != 1 || store.afters[0] != 205-logs.ResumeOverlap {
+	if len(store.afters) != 1 || store.afters[0] != 205-dashboard.ResumeOverlap {
 		t.Errorf("backlog queries started at %v", store.afters)
 	}
 }
@@ -193,35 +183,43 @@ func TestStreamSendsBacklogThenLiveRows(t *testing.T) {
 func TestStreamPrefersLastEventID(t *testing.T) {
 	// 📦 Given both a Last-Event-ID header and an after parameter
 	store := newFakeStore()
-	hub := logs.NewHub(store, quietLog())
-	srv := streamServer(logs.NewAPI(store, hub, quietLog()))
+	hub := dashboard.NewHub(store, quietLog())
+	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()))
 	t.Cleanup(srv.Close)
-	lastID := logs.SeqCursor(1000)
-	after := logs.SeqCursor(2000)
+	lastID := dashboard.SeqCursor(1000)
+	after := dashboard.SeqCursor(2000)
 
 	// ⚡ When the browser reconnects
 	openStream(t, srv, url.Values{"after": {after}}.Encode(), map[string][]string{"Last-Event-Id": {lastID}})
 
 	// ✅ Then the backlog starts at Last-Event-ID
-	if len(store.afters) == 0 || store.afters[0] != 1000-logs.ResumeOverlap {
+	if len(store.afters) == 0 || store.afters[0] != 1000-dashboard.ResumeOverlap {
 		t.Errorf("backlog queries started at %v", store.afters)
 	}
 }
 
 func TestStreamPings(t *testing.T) {
-	// 📦 Given a stream with a short ping interval
+	// 📦 Given a stream with a short ping interval and nothing to send
 	store := newFakeStore()
-	hub := logs.NewHub(store, quietLog())
-	srv := streamServer(logs.NewAPI(store, hub, quietLog()).WithPing(20 * time.Millisecond))
+	hub := dashboard.NewHub(store, quietLog())
+	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()))
 	t.Cleanup(srv.Close)
 	stream := openStream(t, srv, "", nil)
 
 	// ⚡ When nothing happens for a while
-	pinged := stream.nextComment(time.Second)
+	var pings int
+	for m := range stream.messages {
+		if m.Comment {
+			pings++
+		}
+		if pings == 3 {
+			break
+		}
+	}
 
-	// ✅ Then a ping comment arrives
-	if !pinged {
-		t.Error("no ping")
+	// ✅ Then ping comments keep arriving
+	if pings != 3 {
+		t.Errorf("pings = %d", pings)
 	}
 }
 
@@ -230,12 +228,12 @@ func TestStreamSendsTheBacklogInPagesUntilCaughtUp(t *testing.T) {
 	store := newFakeStore()
 	for i := range 5 {
 		id := fmt.Sprintf("00000000-0000-4000-8000-0000000001%02d", i)
-		store.backlog = append(store.backlog, event(id, "s1", logs.KindNavigation, int64(i+1)))
+		store.backlog = append(store.backlog, event(id, "s1", dashboard.KindNavigation, int64(i+1)))
 	}
-	hub := logs.NewHub(store, quietLog())
-	srv := streamServer(logs.NewAPI(store, hub, quietLog()).WithBacklogPage(2))
+	hub := dashboard.NewHub(store, quietLog())
+	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()).WithBacklogPage(2))
 	t.Cleanup(srv.Close)
-	stream := openStream(t, srv, url.Values{"after": {logs.SeqCursor(0)}}.Encode(), nil)
+	stream := openStream(t, srv, url.Values{"after": {dashboard.SeqCursor(0)}}.Encode(), nil)
 
 	// ⚡ When the backlog is read and a new row arrives after it
 	backlog := stream.next(5, 2*time.Second)
@@ -247,7 +245,7 @@ func TestStreamSendsTheBacklogInPagesUntilCaughtUp(t *testing.T) {
 		t.Fatalf("backlog %d, live %d", len(backlog), len(live))
 	}
 	for i, m := range backlog {
-		if m.ID != logs.SeqCursor(int64(i+1)) {
+		if m.ID != dashboard.SeqCursor(int64(i+1)) {
 			t.Errorf("message %d id = %q", i, m.ID)
 		}
 	}
@@ -262,23 +260,25 @@ func TestStreamSendsTheBacklogInPagesUntilCaughtUp(t *testing.T) {
 func TestStreamRefusesAPageCursor(t *testing.T) {
 	// 📦 Given a cursor of GET /v1/events paging, which is not a stream position
 	store := newFakeStore()
-	srv := streamServer(logs.NewAPI(store, logs.NewHub(store, quietLog()), quietLog()))
+	srv := streamServer(dashboard.NewAPI(store, dashboard.NewHub(store, quietLog()), testLogin, quietLog()))
 	t.Cleanup(srv.Close)
-	pageCursor := logs.Cursor{At: at, Key: idA}.Encode()
+	pageCursor := dashboard.Cursor{At: at, Key: idA}.Encode()
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/v1/events/stream?"+url.Values{"after": {pageCursor}}.Encode(), nil)
+	req.SetBasicAuth(testLogin.User, testLogin.Password)
 
 	// ⚡ When a stream starts from it
-	resp, err := srv.Client().Get(srv.URL + "/v1/events/stream?" + url.Values{"after": {pageCursor}}.Encode())
+	resp, err := srv.Client().Do(req)
 	if err == nil {
 		_ = resp.Body.Close()
 	}
 
-	// ✅ Then it gets 400
-	if err != nil || resp.StatusCode != http.StatusBadRequest {
+	// ✅ Then it gets 422
+	if err != nil || resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("resp %v, err %v", resp, err)
 	}
 }
 
-func dropped(s *logs.Subscription) bool {
+func dropped(s *dashboard.Subscription) bool {
 	select {
 	case <-s.Dropped():
 		return true
@@ -289,8 +289,8 @@ func dropped(s *logs.Subscription) bool {
 
 func TestHubDropAllDropsEveryStream(t *testing.T) {
 	// 📦 Given two open streams
-	hub := logs.NewHub(newFakeStore(), quietLog())
-	a, b := hub.Subscribe(logs.EventFilter{}), hub.Subscribe(logs.EventFilter{SessionIDs: []string{"s1"}})
+	hub := dashboard.NewHub(newFakeStore(), quietLog())
+	a, b := hub.Subscribe(dashboard.EventFilter{}), hub.Subscribe(dashboard.EventFilter{SessionIDs: []string{"s1"}})
 
 	// ⚡ When the LISTEN connection comes back after a loss
 	hub.DropAll()
@@ -309,8 +309,8 @@ func TestHubDropsEveryStreamWhenARowReadFails(t *testing.T) {
 	// 📦 Given an open stream and a database that fails the read
 	store := newFakeStore()
 	store.readErr = errors.New("connection reset")
-	hub := logs.NewHub(store, quietLog())
-	s := hub.Subscribe(logs.EventFilter{})
+	hub := dashboard.NewHub(store, quietLog())
+	s := hub.Subscribe(dashboard.EventFilter{})
 
 	// ⚡ When a row is notified
 	hub.OnEvent(context.Background(), idA)
@@ -323,8 +323,8 @@ func TestHubDropsEveryStreamWhenARowReadFails(t *testing.T) {
 
 func TestHubKeepsStreamsWhenANotifiedRowIsMissing(t *testing.T) {
 	// 📦 Given an open stream
-	hub := logs.NewHub(newFakeStore(), quietLog())
-	s := hub.Subscribe(logs.EventFilter{})
+	hub := dashboard.NewHub(newFakeStore(), quietLog())
+	s := hub.Subscribe(dashboard.EventFilter{})
 
 	// ⚡ When a row that does not exist is notified
 	hub.OnEvent(context.Background(), "00000000-0000-4000-8000-0000000000ff")

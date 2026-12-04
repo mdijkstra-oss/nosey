@@ -1,4 +1,4 @@
-package logs_test
+package dashboard_test
 
 import (
 	"bufio"
@@ -11,9 +11,30 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/logs"
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/chi/v5"
+
+	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
 )
+
+var testLogin = dashboard.Login{User: "nosey", Password: "test-password"}
+
+func quietLog() *slog.Logger { return slog.New(slog.DiscardHandler) }
+
+// newRouter serves the dashboard routes through Huma on chi, as the server does.
+func newRouter(api *dashboard.API) http.Handler {
+	router := chi.NewMux()
+	api.Register(humachi.New(router, huma.DefaultConfig("test", "1.0.0")))
+	return router
+}
+
+// streamServer must be closed with t.Cleanup before any stream opens: cleanups
+// run last-in first-out, so the streams end before Close waits for them. The
+// short ping lets openStream see when the stream is live.
+func streamServer(api *dashboard.API) *httptest.Server {
+	return httptest.NewServer(newRouter(api.WithPing(20 * time.Millisecond)))
+}
 
 type sseMessage struct {
 	Event, ID, Data string
@@ -23,18 +44,20 @@ type sseMessage struct {
 // sseStream is an open GET /v1/events/stream response read in the background.
 type sseStream struct {
 	messages chan sseMessage
-	cancel   context.CancelFunc
+	live     chan struct{}
 }
 
-// openStream starts the stream and returns once the headers arrived, which is
-// after the handler subscribed to the hub.
+// openStream returns once the first ping arrived. The stream sends it after it
+// subscribed to the hub and sent the backlog, so a row notified later reaches it.
 func openStream(t *testing.T, srv *httptest.Server, query string, header http.Header) *sseStream {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/v1/events/stream?"+query, nil)
 	if err != nil {
+		cancel()
 		t.Fatal(err)
 	}
+	req.SetBasicAuth(testLogin.User, testLogin.Password)
 	for k, v := range header {
 		req.Header[k] = v
 	}
@@ -43,28 +66,37 @@ func openStream(t *testing.T, srv *httptest.Server, query string, header http.He
 		cancel()
 		t.Fatalf("open stream: %v", err)
 	}
-	if resp.StatusCode != http.StatusOK {
-		cancel()
-		t.Fatalf("stream status %d", resp.StatusCode)
-	}
-	s := &sseStream{messages: make(chan sseMessage, 64), cancel: cancel}
-	go readSSE(resp.Body, s.messages)
 	t.Cleanup(func() {
 		cancel()
 		_ = resp.Body.Close()
 	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("stream status %d", resp.StatusCode)
+	}
+	s := &sseStream{messages: make(chan sseMessage, 1024), live: make(chan struct{})}
+	go readSSE(resp.Body, s)
+	select {
+	case <-s.live:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no ping from the stream")
+	}
 	return s
 }
 
-func readSSE(body io.Reader, out chan<- sseMessage) {
-	defer close(out)
+func readSSE(body io.Reader, s *sseStream) {
+	defer close(s.messages)
 	sc := bufio.NewScanner(body)
 	var m sseMessage
+	live := false
 	for sc.Scan() {
 		line := sc.Text()
 		switch {
 		case line == "":
-			out <- m
+			if m.Comment && !live {
+				live = true
+				close(s.live)
+			}
+			s.messages <- m
 			m = sseMessage{}
 		case strings.HasPrefix(line, ":"):
 			m.Comment = true
@@ -103,31 +135,3 @@ func (s *sseStream) nextMatching(n int, timeout time.Duration, keep func(sseMess
 	}
 	return got
 }
-
-// nextComment waits for a comment line such as ": ping".
-func (s *sseStream) nextComment(timeout time.Duration) bool {
-	deadline := time.After(timeout)
-	for {
-		select {
-		case m, ok := <-s.messages:
-			if !ok {
-				return false
-			}
-			if m.Comment {
-				return true
-			}
-		case <-deadline:
-			return false
-		}
-	}
-}
-
-// streamServer must be closed with t.Cleanup before any stream opens: cleanups
-// run last-in first-out, so the streams end before Close waits for them.
-func streamServer(api *logs.API) *httptest.Server {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/events/stream", api.Stream)
-	return httptest.NewServer(mux)
-}
-
-func quietLog() *slog.Logger { return platform.NewLogger(io.Discard) }

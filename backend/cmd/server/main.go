@@ -4,6 +4,8 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -12,19 +14,29 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/caarlos0/env/v11"
+	"github.com/cenkalti/backoff/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
+
+	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
 	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
-	"github.com/mdijkstra-oss/nosey/backend/internal/logs"
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
+	"github.com/mdijkstra-oss/nosey/backend/internal/migrations"
 	"github.com/mdijkstra-oss/nosey/backend/internal/webhook"
 )
 
 const (
-	shutdownGrace  = 10 * time.Second
+	shutdownGrace = 10 * time.Second
+	// migrateTimeout bounds the wait for the migration lock too, so a stuck
+	// peer fails the start instead of hanging it.
 	migrateTimeout = 2 * time.Minute
+	// connectBudget: Scaleway says private network connections "can
+	// occasionally fail" and asks for retries (BACKEND.md, Migration at start).
+	connectBudget = 60 * time.Second
 )
 
 func main() {
-	log := platform.NewLogger(os.Stdout)
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := run(log); err != nil {
 		log.Error("server stopped", slog.String("error", err.Error()))
 		os.Exit(1)
@@ -32,10 +44,11 @@ func main() {
 }
 
 func run(log *slog.Logger) error {
-	if err := platform.LoadDotEnv(".env"); err != nil {
+	// godotenv keeps variables the environment already holds. Production has no .env file.
+	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	cfg, err := platform.LoadConfig(os.Getenv)
+	cfg, err := env.ParseAs[config]()
 	if err != nil {
 		return err
 	}
@@ -43,64 +56,82 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Bounds the wait for the advisory lock too, so a stuck peer fails the start instead of hanging it.
-	migrateCtx, cancelMigrate := context.WithTimeout(ctx, migrateTimeout)
-	defer cancelMigrate()
-	if err := platform.Migrate(migrateCtx, log, cfg.DatabaseOwnerURL); err != nil {
+	if err := migrate(ctx, log, cfg.DatabaseOwnerURL); err != nil {
 		return err
 	}
-	pool, err := platform.OpenPool(ctx, log, cfg.DatabaseURL)
+	pool, err := openPool(ctx, log, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
-	logStore := logs.NewPgStore(pool)
-	hub := logs.NewHub(logStore, log)
-	listener := platform.NewListener(cfg.DatabaseURL, map[string]platform.NotifyFunc{
-		"nosey_events":   hub.OnEvent,
-		"nosey_sessions": hub.OnSession,
-	}, log).OnReconnect(hub.DropAll)
-	go listener.Run(ctx)
+	ingestHandler, err := ingest.New(ingest.NewPgStore(pool), ingest.Config{
+		SensitivePaths: cfg.SensitivePaths,
+		CORSOrigin:     cfg.CORSOrigin,
+		PerIP:          ingest.PerIPRate,
+		PerSession:     ingest.PerSessionRate,
+	}, log)
+	if err != nil {
+		return err
+	}
+	logStore := dashboard.NewPgStore(pool)
+	hub := dashboard.NewHub(logStore, log)
+	go func() { _ = dashboard.NewListener(cfg.DatabaseURL, hub, log).Listen(ctx) }()
 
-	mux := newMux(cfg, log, Slices{
-		Webhook: webhook.NewHandler(cfg.WebhookSecret, webhook.NewPgStore(pool), log),
-		Ingest:  ingest.NewHandler(ingest.NewPgStore(pool), cfg.SensitivePaths, log),
-		Logs:    logs.NewAPI(logStore, hub, log),
-	})
-	return serve(ctx, log, cfg.Port, platform.AccessLog(log, mux))
+	router := newRouter(log,
+		webhook.New([]byte(cfg.WebhookSecret), webhook.NewPgStore(pool), log),
+		ingestHandler,
+		dashboard.NewAPI(logStore, hub, dashboard.Login{User: cfg.BasicAuthUser, Password: cfg.BasicAuthPassword}, log),
+	)
+	return serve(ctx, log, cfg.Port, router)
 }
 
-// Slices holds the handler of each feature slice.
-type Slices struct {
-	Webhook http.Handler
-	Ingest  http.Handler
-	Logs    *logs.API
+func migrate(ctx context.Context, log *slog.Logger, ownerURL string) error {
+	ctx, cancel := context.WithTimeout(ctx, migrateTimeout)
+	defer cancel()
+	owner, err := migrations.Open(ownerURL)
+	if err != nil {
+		return err
+	}
+	defer owner.Close()
+	if err := waitFor(ctx, log, "owner database", owner.PingContext); err != nil {
+		return err
+	}
+	applied, err := migrations.Apply(ctx, owner)
+	if err != nil {
+		return err
+	}
+	log.Info("migration done", slog.Int("applied", applied))
+	return nil
 }
 
-// newMux is the route table of BACKEND.md (Endpoints).
-func newMux(cfg platform.Config, log *slog.Logger, s Slices) *http.ServeMux {
-	cors := platform.NewCORS(cfg.CORSOrigin, log)
-	auth := platform.BasicAuth(cfg.BasicAuthUser, cfg.BasicAuthPassword)
+func openPool(ctx context.Context, log *slog.Logger, url string) (*pgxpool.Pool, error) {
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
+	}
+	if err := waitFor(ctx, log, "app database", pool.Ping); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return pool, nil
+}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	mux.Handle("POST /webhooks/webfuse", s.Webhook)
-	// cors.Wrap answers a real preflight itself. An OPTIONS without Access-Control-Request-Method reaches the 204 below.
-	mux.Handle("OPTIONS /v1/events", cors.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})))
-	mux.Handle("POST /v1/events", cors.Wrap(s.Ingest))
-	mux.Handle("GET /v1/auth", auth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})))
-	mux.Handle("GET /v1/sessions", auth(http.HandlerFunc(s.Logs.Sessions)))
-	mux.Handle("GET /v1/events", auth(http.HandlerFunc(s.Logs.Events)))
-	mux.Handle("GET /v1/events/facets", auth(http.HandlerFunc(s.Logs.Facets)))
-	mux.Handle("GET /v1/events/stream", auth(http.HandlerFunc(s.Logs.Stream)))
-	return mux
+// waitFor retries ping with backoff: 1 s, doubling, at most 10 s, for up to connectBudget.
+func waitFor(ctx context.Context, log *slog.Logger, what string, ping func(context.Context) error) error {
+	_, err := backoff.Retry(ctx,
+		func() (struct{}, error) { return struct{}{}, ping(ctx) },
+		backoff.WithBackOff(&backoff.ExponentialBackOff{
+			InitialInterval: time.Second,
+			Multiplier:      2,
+			MaxInterval:     10 * time.Second,
+		}),
+		backoff.WithMaxElapsedTime(connectBudget),
+		backoff.WithNotify(func(err error, delay time.Duration) {
+			log.Warn("retrying", slog.String("what", what), slog.Duration("delay", delay), slog.String("error", err.Error()))
+		}),
+	)
+	return err
 }
 
 func serve(ctx context.Context, log *slog.Logger, port string, h http.Handler) error {

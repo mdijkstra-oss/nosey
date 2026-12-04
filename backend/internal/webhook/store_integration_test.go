@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform/pgtest"
+	"github.com/mdijkstra-oss/nosey/backend/internal/pgtest"
 	"github.com/mdijkstra-oss/nosey/backend/internal/webhook"
 )
 

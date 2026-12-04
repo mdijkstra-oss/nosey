@@ -1,4 +1,4 @@
-package logs_test
+package dashboard_test
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/logs"
+	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
 )
 
 // The dashboard boundary of the wire contract (ARCHITECTURE.md, Wire contract).
@@ -36,10 +36,10 @@ func decodeAs[T validator](b []byte) (any, error) {
 }
 
 var decoders = map[string]func([]byte) (any, error){
-	"dashboard.sessions_page": decodeAs[logs.SessionsPage],
-	"dashboard.events_page":   decodeAs[logs.EventsPage],
-	"dashboard.facets":        decodeAs[logs.Facets],
-	"dashboard.sse_session":   decodeAs[logs.Session],
+	"dashboard.sessions_page": decodeAs[dashboard.SessionsPage],
+	"dashboard.events_page":   decodeAs[dashboard.EventsPage],
+	"dashboard.facets":        decodeAs[dashboard.Facets],
+	"dashboard.sse_session":   decodeAs[dashboard.Session],
 }
 
 // variant maps "dashboard.events_page.bad_kind.json" to "dashboard.events_page".

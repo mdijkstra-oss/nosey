@@ -1,10 +1,10 @@
-package logs
+package dashboard
 
 import (
 	"errors"
 	"fmt"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
+	"github.com/mdijkstra-oss/nosey/backend/internal/wiretime"
 )
 
 // The response types of the dashboard API (BACKEND.md, Log queries). Validate
@@ -21,8 +21,8 @@ const (
 type Session struct {
 	SessionID string              `json:"session_id"`
 	SpaceID   string              `json:"space_id"`
-	StartedAt platform.Timestamp  `json:"started_at"`
-	EndedAt   *platform.Timestamp `json:"ended_at"`
+	StartedAt wiretime.Timestamp  `json:"started_at"`
+	EndedAt   *wiretime.Timestamp `json:"ended_at"`
 	Status    Status              `json:"status"`
 }
 
@@ -42,8 +42,8 @@ type Event struct {
 	ID          string             `json:"id"`
 	SessionID   string             `json:"session_id"`
 	Kind        Kind               `json:"kind"`
-	OccurredAt  platform.Timestamp `json:"occurred_at"`
-	ReceivedAt  platform.Timestamp `json:"received_at"`
+	OccurredAt  wiretime.Timestamp `json:"occurred_at"`
+	ReceivedAt  wiretime.Timestamp `json:"received_at"`
 	URL         string             `json:"url"`
 	Host        string             `json:"host"`
 	Path        string             `json:"path"`

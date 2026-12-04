@@ -1,11 +1,10 @@
-package platform_test
+package wiretime_test
 
 import (
 	"encoding/json"
 	"testing"
-	"time"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
+	"github.com/mdijkstra-oss/nosey/backend/internal/wiretime"
 )
 
 func TestTimestampRoundTripsMilliseconds(t *testing.T) {
@@ -13,7 +12,7 @@ func TestTimestampRoundTripsMilliseconds(t *testing.T) {
 	in := []byte(`"2026-12-03T12:00:05.120Z"`)
 
 	// ⚡ When it is decoded and encoded again
-	var ts platform.Timestamp
+	var ts wiretime.Timestamp
 	errDecode := json.Unmarshal(in, &ts)
 	out, errEncode := json.Marshal(ts)
 
@@ -30,7 +29,7 @@ func TestTimestampRejectsOtherLayouts(t *testing.T) {
 	for _, in := range []string{`"2026-12-03T12:00:05Z"`, `"2026-12-03T12:00:05.120+01:00"`, `1733227205`} {
 		t.Run(in, func(t *testing.T) {
 			// 📦 Given a time that is not RFC 3339 UTC with milliseconds
-			var ts platform.Timestamp
+			var ts wiretime.Timestamp
 
 			// ⚡ When it is decoded
 			err := json.Unmarshal([]byte(in), &ts)
@@ -40,26 +39,5 @@ func TestTimestampRejectsOtherLayouts(t *testing.T) {
 				t.Errorf("accepted %s", in)
 			}
 		})
-	}
-}
-
-func TestBackoffDoublesToTheCap(t *testing.T) {
-	// 📦 Given the start-up backoff
-	b := platform.DefaultBackoff
-	want := []time.Duration{1, 2, 4, 8, 10, 10}
-
-	// ⚡ When six delays are taken
-	var got []time.Duration
-	var d time.Duration
-	for range 6 {
-		d = b.Next(d)
-		got = append(got, d)
-	}
-
-	// ✅ Then they are 1, 2, 4, 8, 10 and 10 seconds
-	for i := range want {
-		if got[i] != want[i]*time.Second {
-			t.Errorf("delay %d = %v, want %v", i, got[i], want[i]*time.Second)
-		}
 	}
 }

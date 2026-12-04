@@ -1,9 +1,9 @@
 # The one source of the backend import rules (AGENTS.md, Backend structure).
-# - A slice imports platform only.
+# - A slice imports only the shared packages wiretime and, in tests, pgtest.
 # - Slices do not import each other.
-# - platform imports no slice.
+# - Shared packages import no slice.
 # - Only cmd imports slices.
-# platform/pgtest is the platform test helper (a migrated database or a skip); only tests import it.
+# pgtest is the test helper (a migrated database or a skip); only tests import it.
 version: 3
 workdir: .
 
@@ -16,29 +16,31 @@ excludeFiles:
 
 components:
   cmd:           { in: cmd/** }
-  platform:      { in: internal/platform }
-  pgtest:        { in: internal/platform/pgtest }
-  migrations:    { in: migrations }
   webhook:       { in: internal/webhook/** }
   ingest:        { in: internal/ingest/** }
-  logs:          { in: internal/logs/** }
+  dashboard:     { in: internal/dashboard/** }
+  wiretime:      { in: internal/wiretime }
+  migrations:    { in: internal/migrations }
+  pgtest:        { in: internal/pgtest }
   analyzers:     { in: [analyzers/givenwhenthen, analyzers/nooffset] }
   vettool:       { in: analyzers/cmd/** }
 
 # A component lists itself so its external test package (package x_test) may import it.
 deps:
   cmd:
-    mayDependOn: [platform, webhook, ingest, logs]
-  platform:
-    mayDependOn: [platform, migrations]
-  pgtest:
-    mayDependOn: [pgtest, platform]
+    mayDependOn: [webhook, ingest, dashboard, migrations]
   webhook:
-    mayDependOn: [webhook, platform, pgtest]
+    mayDependOn: [webhook, pgtest]
   ingest:
-    mayDependOn: [ingest, platform, pgtest]
-  logs:
-    mayDependOn: [logs, platform, pgtest]
+    mayDependOn: [ingest, wiretime, pgtest]
+  dashboard:
+    mayDependOn: [dashboard, wiretime, pgtest]
+  wiretime:
+    mayDependOn: [wiretime]
+  migrations:
+    mayDependOn: [migrations, pgtest]
+  pgtest:
+    mayDependOn: [migrations]
   analyzers:
     mayDependOn: [analyzers]
   vettool:

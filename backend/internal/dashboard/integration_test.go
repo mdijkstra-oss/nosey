@@ -1,4 +1,4 @@
-package logs_test
+package dashboard_test
 
 import (
 	"context"
@@ -11,9 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/logs"
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform/pgtest"
+	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
+	"github.com/mdijkstra-oss/nosey/backend/internal/pgtest"
 )
 
 type seedEvent struct {
@@ -67,7 +66,7 @@ var fiveEvents = []seedEvent{
 }
 
 // allPages follows next_cursor and returns the ids in the order they came.
-func allPages(ctx context.Context, store *logs.PgStore, q logs.EventQuery) ([]string, int, error) {
+func allPages(ctx context.Context, store *dashboard.PgStore, q dashboard.EventQuery) ([]string, int, error) {
 	var ids []string
 	pages := 0
 	for {
@@ -82,11 +81,7 @@ func allPages(ctx context.Context, store *logs.PgStore, q logs.EventQuery) ([]st
 		if page.NextCursor == nil {
 			return ids, pages, nil
 		}
-		c, err := logs.DecodeCursor(*page.NextCursor)
-		if err != nil {
-			return nil, pages, err
-		}
-		q.Cursor = &c
+		q.Cursor = *page.NextCursor
 	}
 }
 
@@ -95,7 +90,7 @@ func sameOrder(a, b []string) bool {
 }
 
 func TestEventsKeysetPagination(t *testing.T) {
-	for _, order := range []logs.Order{logs.OrderAsc, logs.OrderDesc} {
+	for _, order := range []dashboard.Order{dashboard.OrderAsc, dashboard.OrderDesc} {
 		t.Run(string(order), func(t *testing.T) {
 			// 📦 Given five events of one session, two with the same time
 			db := pgtest.Open(t)
@@ -103,13 +98,13 @@ func TestEventsKeysetPagination(t *testing.T) {
 			base := time.Now().UTC().Truncate(time.Millisecond)
 			session := seedSession(t, db, "s-page-", base)
 			seedEvents(t, db, session, base, fiveEvents)
-			store := logs.NewPgStore(db.App)
+			store := dashboard.NewPgStore(db.App)
 
 			// ⚡ When the pages of two are followed to the end, and the same rows are read as one page
-			got, pages, pageErr := allPages(ctx, store, logs.EventQuery{
-				Filter: logs.EventFilter{SessionIDs: []string{session}}, Order: order, Limit: 2,
+			got, pages, pageErr := allPages(ctx, store, dashboard.EventQuery{
+				EventFilter: dashboard.EventFilter{SessionIDs: []string{session}}, Order: order, Limit: 2,
 			})
-			everything, oneErr := store.Events(ctx, logs.EventQuery{Filter: logs.EventFilter{SessionIDs: []string{session}}, Order: order, Limit: 10})
+			everything, oneErr := store.Events(ctx, dashboard.EventQuery{EventFilter: dashboard.EventFilter{SessionIDs: []string{session}}, Order: order, Limit: 10})
 			var want []string
 			for _, e := range everything.Items {
 				want = append(want, e.ID)
@@ -129,7 +124,7 @@ func TestEventsKeysetPagination(t *testing.T) {
 			if pages != 3 || len(got) != 5 || !sameOrder(got, want) {
 				t.Errorf("pages %d, got %v, want %v", pages, got, want)
 			}
-			if ascending != (order == logs.OrderAsc) {
+			if ascending != (order == dashboard.OrderAsc) {
 				t.Errorf("order %s, ascending %v", order, ascending)
 			}
 		})
@@ -145,21 +140,21 @@ func TestEventsPageHeadCursor(t *testing.T) {
 	empty := seedSession(t, db, "s-head-empty-", base)
 	ids := seedEvents(t, db, session, base, fiveEvents[:2])
 	newest := seqOf(t, db, ids[1])
-	store := logs.NewPgStore(db.App)
+	store := dashboard.NewPgStore(db.App)
 
 	// ⚡ When the newest page of each is read
-	page, err := store.Events(ctx, logs.EventQuery{
-		Filter: logs.EventFilter{SessionIDs: []string{session}}, Order: logs.OrderDesc, Limit: 100,
+	page, err := store.Events(ctx, dashboard.EventQuery{
+		EventFilter: dashboard.EventFilter{SessionIDs: []string{session}}, Order: dashboard.OrderDesc, Limit: 100,
 	})
-	emptyPage, emptyErr := store.Events(ctx, logs.EventQuery{
-		Filter: logs.EventFilter{SessionIDs: []string{empty}}, Order: logs.OrderDesc, Limit: 100,
+	emptyPage, emptyErr := store.Events(ctx, dashboard.EventQuery{
+		EventFilter: dashboard.EventFilter{SessionIDs: []string{empty}}, Order: dashboard.OrderDesc, Limit: 100,
 	})
 	var head, emptyHead int64
 	if err == nil && page.HeadCursor != nil {
-		head, err = logs.DecodeSeqCursor(*page.HeadCursor)
+		head, err = dashboard.DecodeSeqCursor(*page.HeadCursor)
 	}
 	if emptyErr == nil && emptyPage.HeadCursor != nil {
-		emptyHead, emptyErr = logs.DecodeSeqCursor(*emptyPage.HeadCursor)
+		emptyHead, emptyErr = dashboard.DecodeSeqCursor(*emptyPage.HeadCursor)
 	}
 
 	// ✅ Then both head cursors are stream positions at or past the newest row, and there is no next page
@@ -171,7 +166,7 @@ func TestEventsPageHeadCursor(t *testing.T) {
 	}
 }
 
-func facetCounts[T string | bool](values []logs.FacetValue[T]) map[T]int64 {
+func facetCounts[T string | bool](values []dashboard.FacetValue[T]) map[T]int64 {
 	out := map[T]int64{}
 	for _, v := range values {
 		out[v.Value] = v.Count
@@ -185,8 +180,8 @@ func TestFacetsExcludeTheirOwnFilter(t *testing.T) {
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	session := seedSession(t, db, "s-facet-", base)
 	seedEvents(t, db, session, base, fiveEvents)
-	store := logs.NewPgStore(db.App)
-	filter := logs.EventFilter{
+	store := dashboard.NewPgStore(db.App)
+	filter := dashboard.EventFilter{
 		SessionIDs: []string{session},
 		Kinds:      []string{"navigation"},
 		Hosts:      []string{"shop.example.com"},
@@ -227,17 +222,16 @@ func TestSessionsPaginationAndStatus(t *testing.T) {
 		ids = append(ids, seedSession(t, db, "s-list-", from.Add(time.Duration(i)*time.Minute+123456*time.Microsecond)))
 	}
 	db.MustExec(t, "UPDATE sessions SET ended_at = started_at + interval '1 minute' WHERE session_id = $1", ids[0])
-	store := logs.NewPgStore(db.App)
+	store := dashboard.NewPgStore(db.App)
 
 	// ⚡ When the window is read in pages of two, and then for live sessions only
-	first, err1 := store.Sessions(ctx, logs.SessionQuery{Live: true, Ended: true, From: &from, To: &to, Limit: 2})
-	var second logs.SessionsPage
+	first, err1 := store.Sessions(ctx, dashboard.SessionQuery{From: from, To: to, Limit: 2})
+	var second dashboard.SessionsPage
 	var err2 error
 	if err1 == nil && first.NextCursor != nil {
-		c, _ := logs.DecodeCursor(*first.NextCursor)
-		second, err2 = store.Sessions(ctx, logs.SessionQuery{Live: true, Ended: true, From: &from, To: &to, Cursor: &c, Limit: 2})
+		second, err2 = store.Sessions(ctx, dashboard.SessionQuery{From: from, To: to, Cursor: *first.NextCursor, Limit: 2})
 	}
-	live, err3 := store.Sessions(ctx, logs.SessionQuery{Live: true, From: &from, To: &to, Limit: 10})
+	live, err3 := store.Sessions(ctx, dashboard.SessionQuery{Statuses: []dashboard.Status{dashboard.StatusLive}, From: from, To: to, Limit: 10})
 	var got []string
 	for _, s := range append(first.Items, second.Items...) {
 		got = append(got, s.SessionID)
@@ -253,28 +247,62 @@ func TestSessionsPaginationAndStatus(t *testing.T) {
 	if !sameOrder(got, []string{ids[2], ids[1], ids[0]}) {
 		t.Errorf("order = %v", got)
 	}
-	if second.Items[0].Status != logs.StatusEnded || second.Items[0].EndedAt == nil {
+	if second.Items[0].Status != dashboard.StatusEnded || second.Items[0].EndedAt == nil {
 		t.Errorf("ended session = %+v", second.Items[0])
 	}
-	if len(live.Items) != 2 || live.Items[0].Status != logs.StatusLive {
+	if len(live.Items) != 2 || live.Items[0].Status != dashboard.StatusLive {
 		t.Errorf("live = %+v", live.Items)
 	}
+}
+
+// startListener runs the LISTEN connection as the owner role under the name,
+// so the test can end that database session. It returns once LISTEN is in place.
+func startListener(t *testing.T, db *pgtest.DB, hub *dashboard.Hub, name string) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	l := dashboard.NewListener(withAppName(db.OwnerURL, name), hub, quietLog())
+	l.ReconnectDelay = 100 * time.Millisecond
+	go func() { _ = l.Listen(ctx) }()
+	waitUntilListening(t, db, hub)
+}
+
+func withAppName(url, name string) string {
+	sep := "?"
+	if strings.Contains(url, "?") {
+		sep = "&"
+	}
+	return url + sep + "application_name=" + name
+}
+
+// waitUntilListening notifies a session change until a subscriber gets it.
+// The hub drops every subscriber when LISTEN is in place, so each try subscribes again.
+func waitUntilListening(t *testing.T, db *pgtest.DB, hub *dashboard.Hub) {
+	t.Helper()
+	session := seedSession(t, db, "s-ready-", time.Now().UTC())
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		sub := hub.Subscribe(dashboard.EventFilter{SessionIDs: []string{"none"}})
+		db.MustExec(t, "SELECT pg_notify('nosey_sessions', $1)", session)
+		select {
+		case <-sub.Messages():
+			hub.Unsubscribe(sub)
+			return
+		case <-sub.Dropped():
+		case <-time.After(200 * time.Millisecond):
+		}
+		hub.Unsubscribe(sub)
+	}
+	t.Fatal("the listener did not start")
 }
 
 func TestStreamReceivesNotifiedRows(t *testing.T) {
 	// 📦 Given the LISTEN connection, the hub and a stream filtered on one session
 	db := pgtest.Open(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	store := logs.NewPgStore(db.App)
-	hub := logs.NewHub(store, quietLog())
-	listener := platform.NewListener(db.AppURL, map[string]platform.NotifyFunc{
-		"nosey_events":   hub.OnEvent,
-		"nosey_sessions": hub.OnSession,
-	}, quietLog())
-	go listener.Run(ctx)
-	<-listener.Ready()
-	srv := streamServer(logs.NewAPI(store, hub, quietLog()))
+	store := dashboard.NewPgStore(db.App)
+	hub := dashboard.NewHub(store, quietLog())
+	startListener(t, db, hub, pgtest.UniqueID("listen-"))
+	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()))
 	t.Cleanup(srv.Close)
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	session := seedSession(t, db, "s-sse-", base)
@@ -299,16 +327,39 @@ func TestStreamReceivesNotifiedRows(t *testing.T) {
 	}
 }
 
+func TestHubDropsStreamsWhenTheListenConnectionComesBack(t *testing.T) {
+	// 📦 Given a listening hub with one open subscription, on a connection the owner role can end
+	db := pgtest.Open(t)
+	hub := dashboard.NewHub(dashboard.NewPgStore(db.App), quietLog())
+	name := pgtest.UniqueID("listen-")
+	startListener(t, db, hub, name)
+	sub := hub.Subscribe(dashboard.EventFilter{})
+
+	// ⚡ When the LISTEN connection is terminated
+	db.MustExec(t, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1", name)
+	dropped := false
+	select {
+	case <-sub.Dropped():
+		dropped = true
+	case <-time.After(10 * time.Second):
+	}
+
+	// ✅ Then the subscription is dropped once LISTEN is in place again, so the browser resumes from the database
+	if !dropped {
+		t.Error("subscription was not dropped")
+	}
+}
+
 func TestStreamResumesFromHeadCursor(t *testing.T) {
 	// 📦 Given one row read by a REST page, and a stream server
 	db := pgtest.Open(t)
-	store := logs.NewPgStore(db.App)
-	hub := logs.NewHub(store, quietLog())
-	srv := streamServer(logs.NewAPI(store, hub, quietLog()))
+	store := dashboard.NewPgStore(db.App)
+	hub := dashboard.NewHub(store, quietLog())
+	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()))
 	t.Cleanup(srv.Close)
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	session := seedSession(t, db, "s-head-", base)
-	filter := logs.EventFilter{SessionIDs: []string{session}}
+	filter := dashboard.EventFilter{SessionIDs: []string{session}}
 	seen := seedEvents(t, db, session, base, fiveEvents[:1])
 	head := headCursor(t, store, filter)
 
@@ -335,9 +386,9 @@ func TestStreamResumeSendsARowThatCommittedOutOfSeqOrder(t *testing.T) {
 	// 📦 Given a row whose transaction draws a seq first but has not committed yet
 	db := pgtest.Open(t)
 	ctx := context.Background()
-	store := logs.NewPgStore(db.App)
-	hub := logs.NewHub(store, quietLog())
-	srv := streamServer(logs.NewAPI(store, hub, quietLog()))
+	store := dashboard.NewPgStore(db.App)
+	hub := dashboard.NewHub(store, quietLog())
+	srv := streamServer(dashboard.NewAPI(store, hub, testLogin, quietLog()))
 	t.Cleanup(srv.Close)
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	session := seedSession(t, db, "s-order-", base)
@@ -345,7 +396,7 @@ func TestStreamResumeSendsARowThatCommittedOutOfSeqOrder(t *testing.T) {
 
 	// ⚡ When a later row commits, the client takes its cursor, the first row commits, and the client resumes
 	fast := seedEvents(t, db, session, base, fiveEvents[:1])
-	page, pageErr := store.Events(ctx, logs.EventQuery{Filter: logs.EventFilter{SessionIDs: []string{session}}, Order: logs.OrderDesc, Limit: 10})
+	page, pageErr := store.Events(ctx, dashboard.EventQuery{EventFilter: dashboard.EventFilter{SessionIDs: []string{session}}, Order: dashboard.OrderDesc, Limit: 10})
 	commitErr := slow.Commit(ctx)
 	after := ""
 	if page.HeadCursor != nil {
@@ -375,9 +426,9 @@ func seqOf(t *testing.T, db *pgtest.DB, id string) int64 {
 	return seq
 }
 
-func headCursor(t *testing.T, store *logs.PgStore, f logs.EventFilter) string {
+func headCursor(t *testing.T, store *dashboard.PgStore, f dashboard.EventFilter) string {
 	t.Helper()
-	page, err := store.Events(context.Background(), logs.EventQuery{Filter: f, Order: logs.OrderDesc, Limit: 1})
+	page, err := store.Events(context.Background(), dashboard.EventQuery{EventFilter: f, Order: dashboard.OrderDesc, Limit: 1})
 	if err != nil || page.HeadCursor == nil {
 		t.Fatalf("head cursor: %+v, %v", page, err)
 	}

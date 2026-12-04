@@ -1,16 +1,14 @@
-package pgtest_test
+package migrations_test
 
 import (
 	"context"
 	"errors"
-	"io"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform/pgtest"
+	"github.com/mdijkstra-oss/nosey/backend/internal/pgtest"
 )
 
 // These tests hold the audit log rules of AGENTS.md (Audit log) against a real Postgres.
@@ -21,11 +19,10 @@ func TestMigrationRunsTwiceCleanly(t *testing.T) {
 	// 📦 Given a database that is already migrated
 	db := pgtest.Open(t)
 	ctx := context.Background()
-	log := platform.NewLogger(io.Discard)
 
 	// ⚡ When the migration runs two more times
-	first := platform.Migrate(ctx, log, db.OwnerURL)
-	second := platform.Migrate(ctx, log, db.OwnerURL)
+	first := pgtest.Migrate(ctx, db.OwnerURL)
+	second := pgtest.Migrate(ctx, db.OwnerURL)
 
 	// ✅ Then both runs succeed
 	if first != nil || second != nil {
