@@ -30,10 +30,10 @@ func recorder(t *testing.T, store *fakeStore) *events.Recorder {
 }
 
 func TestRecordStoresTheEntryAtItsWebhookTime(t *testing.T) {
-	// 📦 Given a known session and an entry whose URL holds a query and a fragment
+	// 📦 Given a known session and an entry whose URL holds an id, a query and a fragment
 	store := &fakeStore{known: map[string]bool{"sLive": true}}
 	h := recorder(t, store)
-	want := events.Location{Host: "shop.example.com", Path: "/checkout/42", PathPattern: "/checkout/:id", Sensitive: true}
+	want := events.Location{Host: "shop.example.com", Path: "/checkout/:id", PathPattern: "/checkout/:id", Sensitive: true}
 
 	// ⚡ When the entry is recorded
 	err := h.Record(context.Background(), entry(navigation, "sLive"), created)
@@ -45,7 +45,7 @@ func TestRecordStoresTheEntryAtItsWebhookTime(t *testing.T) {
 	if r := store.inserted[0]; r.SessionID != "sLive" || !r.OccurredAt.Equal(created) || !r.ReceivedAt.Equal(now) || r.Location != want {
 		t.Errorf("record = %+v", r)
 	}
-	if u := store.inserted[0].Payload.URL; u != "https://Shop.example.com/checkout/42?step" {
+	if u := store.inserted[0].Payload.URL; u != "https://shop.example.com/checkout/:id" {
 		t.Errorf("url = %s", u)
 	}
 }
@@ -55,14 +55,14 @@ func TestRecordRedactsTheFormAction(t *testing.T) {
 	store := &fakeStore{known: map[string]bool{"sLive": true}}
 	h := recorder(t, store)
 
-	// ⚡ When a form submit whose action holds a value is recorded
+	// ⚡ When a form submit whose action holds a query value is recorded
 	err := h.Record(context.Background(), entry(formWithSecretAction, "sLive"), created)
 
-	// ✅ Then the stored action keeps the query key only
+	// ✅ Then the stored action has no query
 	if err != nil || len(store.inserted) != 1 {
 		t.Fatalf("err %v, stored %d", err, len(store.inserted))
 	}
-	if f, _ := store.inserted[0].Payload.Detail.(events.FormSubmitted); f.Form.Action == nil || *f.Form.Action != "https://shop.example.com/pay?card" {
+	if f, _ := store.inserted[0].Payload.Detail.(events.FormSubmitted); f.Form.Action == nil || *f.Form.Action != "https://shop.example.com/pay" {
 		t.Errorf("detail = %+v", store.inserted[0].Payload.Detail)
 	}
 }

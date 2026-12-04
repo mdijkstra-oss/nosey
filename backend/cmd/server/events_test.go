@@ -65,7 +65,7 @@ func TestClientLogBecomesOneAuditEventAtItsCreatedAt(t *testing.T) {
 	if first != http.StatusOK || repeat != http.StatusOK || err != nil {
 		t.Fatalf("codes %d, %d, err %v", first, repeat, err)
 	}
-	if count != 1 || !occurred.Equal(created) || url != "https://shop.example.com/checkout?step" {
+	if count != 1 || !occurred.Equal(created) || url != "https://shop.example.com/checkout" {
 		t.Errorf("count %d, occurred %v (want %v), url %s", count, occurred, created, url)
 	}
 }

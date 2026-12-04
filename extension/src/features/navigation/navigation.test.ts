@@ -27,16 +27,16 @@ describe('startNavigation', () => {
     stop = startNavigation((event) => events.push(event))
   }
 
-  it('sends a navigation without the fragment at start', () => {
-    // 📦 Given a page at /start with a fragment
-    history.replaceState(null, '', '/start?q=1#top')
+  it('sends a navigation with the redacted address at start', () => {
+    // 📦 Given a page at /start/42 with a query and a fragment
+    history.replaceState(null, '', '/start/42?q=1#top')
 
     // ⚡ When navigation capture starts
     start()
 
-    // ✅ Then one navigation with the URL without its fragment is sent
+    // ✅ Then one navigation is sent, with the origin and the path pattern only
     expect(events).toEqual([
-      { id: expect.any(String) as string, kind: 'navigation', at: expect.any(String) as string, url: `${location.origin}/start?q=1` },
+      { id: expect.any(String) as string, kind: 'navigation', at: expect.any(String) as string, url: `${location.origin}/start/:id` },
     ])
   })
 
@@ -51,6 +51,22 @@ describe('startNavigation', () => {
 
     // ✅ Then each page load sends one navigation
     expect(paths(events)).toEqual(['/cart', '/cart'])
+  })
+
+  it('sends a navigation when only the query or an id changes, with the same address', () => {
+    // 📦 Given running capture on /user/1
+    history.replaceState(null, '', '/user/1')
+    start()
+
+    // ⚡ When the id changes, then the query, and each fires popstate
+    history.replaceState(null, '', '/user/2')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    history.replaceState(null, '', '/user/2?tab=orders')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+
+    // ✅ Then each page change sends a navigation, and no id or query leaves the page
+    expect(paths(events)).toEqual(['/user/:id', '/user/:id', '/user/:id'])
+    expect(events.map((event) => new URL(event.url).search)).toEqual(['', '', ''])
   })
 
   it('sends on popstate when the URL changed and ignores a fragment change', () => {

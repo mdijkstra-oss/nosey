@@ -141,11 +141,13 @@ func decodeEntry(entry []byte) (string, Event, error) {
 
 // redact runs before the insert: the audit log is append-only.
 func (r *Recorder) redact(sessionID string, occurred time.Time, e Event) (Record, error) {
-	loc, err := Locate(e.URL, r.sensitive)
-	if err != nil {
+	var err error
+	if e.URL, err = Redact(e.URL); err != nil {
 		return Record{}, &InvalidError{"url", err.Error()}
 	}
-	if e.URL, err = Redact(e.URL); err != nil {
+	// The filter columns come from the redacted URL, so they hold no id either.
+	loc, err := Locate(e.URL, r.sensitive)
+	if err != nil {
 		return Record{}, &InvalidError{"url", err.Error()}
 	}
 	if f, ok := e.Detail.(FormSubmitted); ok && f.Form.Action != nil {

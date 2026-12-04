@@ -73,6 +73,23 @@ describe('classify', () => {
     expect(keyEvent.form.method).toBe(expected)
   })
 
+  it('sends the page and the action without query, fragment or ids', () => {
+    // 📦 Given a submit on a page and to an action that both hold an id and a query value
+    const activity: ActivityEvent = {
+      ...submit,
+      url: 'https://shop.example.com/order/42?token=abc#pay',
+      form: { action: 'https://shop.example.com/pay/9f2c41aa?card=4111', method: 'post', fieldCount: 2 },
+    }
+
+    // ⚡ When it is classified
+    const keyEvent = classify(activity)
+
+    // ✅ Then only the origin and the path pattern of each leave the page
+    assert(keyEvent?.kind === 'form_submitted')
+    expect(keyEvent.url).toBe('https://shop.example.com/order/:id')
+    expect(keyEvent.form.action).toBe('https://shop.example.com/pay/:id')
+  })
+
   it('drops a submit the backend would reject', () => {
     // 📦 Given a submit on a page that is not http or https
     const activity: ActivityEvent = { ...submit, url: 'file:///tmp/form.html' }

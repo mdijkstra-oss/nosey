@@ -1,6 +1,6 @@
 import type { KeyEvent, KeyEventForm } from '@nosey/api'
 import type { ActivityEvent, SubmittedForm } from '../../shared/activity.ts'
-import { isHttpUrl } from '../../shared/url.ts'
+import { redactUrl } from '../../shared/url.ts'
 
 // Limits of events.Form in backend/openapi.json. Page values are cut to fit, so one long form id does not cost the event.
 const MAX_FORM_TEXT_LENGTH = 256
@@ -13,10 +13,11 @@ function wireMethod(method: string): KeyEventForm['method'] {
 }
 
 function wireForm(form: SubmittedForm): KeyEventForm {
+  const action = form.action === undefined ? null : redactUrl(form.action)
   return {
     ...(form.id === undefined ? {} : { id: form.id.slice(0, MAX_FORM_TEXT_LENGTH) }),
     ...(form.name === undefined ? {} : { name: form.name.slice(0, MAX_FORM_TEXT_LENGTH) }),
-    ...(form.action === undefined || !isHttpUrl(form.action) ? {} : { action: form.action }),
+    ...(action === null ? {} : { action }),
     method: wireMethod(form.method),
     field_count: Math.min(form.fieldCount, MAX_FORM_FIELD_COUNT),
   }
@@ -24,6 +25,8 @@ function wireForm(form: SubmittedForm): KeyEventForm {
 
 // Decides which activity goes to the audit log. Only a form submit on an http or https page does.
 export function classify(event: ActivityEvent): KeyEvent | null {
-  if (event.kind !== 'submit' || event.form === undefined || !isHttpUrl(event.url)) return null
-  return { id: event.id, kind: 'form_submitted', at: event.at, url: event.url, form: wireForm(event.form) }
+  if (event.kind !== 'submit' || event.form === undefined) return null
+  const url = redactUrl(event.url)
+  if (url === null) return null
+  return { id: event.id, kind: 'form_submitted', at: event.at, url, form: wireForm(event.form) }
 }

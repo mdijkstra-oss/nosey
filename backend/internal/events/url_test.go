@@ -1,6 +1,8 @@
 package events_test
 
 import (
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -65,30 +67,50 @@ func TestIsSensitive(t *testing.T) {
 	}
 }
 
+// The extension test (extension/src/shared/url.test.ts) reads the same file,
+// so the two rules cannot drift.
+const urlCasesFile = "../../../packages/api/url-cases.json"
+
 func TestRedact(t *testing.T) {
+	raw, err := os.ReadFile(urlCasesFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ In, Out string }
+	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("%s: %d cases, %v", urlCasesFile, len(cases), err)
+	}
+	for _, c := range cases {
+		t.Run(c.In, func(t *testing.T) {
+			// 📦 Given an address from the shared cases
+			in := c.In
+
+			// ⚡ When it is redacted
+			got, err := events.Redact(in)
+
+			// ✅ Then only the origin and the path remain, with :id for each id-like segment
+			if err != nil || got != c.Out {
+				t.Errorf("got %q (%v), want %q", got, err, c.Out)
+			}
+		})
+	}
+}
+
+func TestRedactKeepsARelativeReferenceRelative(t *testing.T) {
 	cases := map[string]string{
-		"https://a.example/reset?token=abc&email=x%40y.z#top":             "https://a.example/reset?token&email",
-		"https://shop.example.com/checkout?step=2":                        "https://shop.example.com/checkout?step",
-		"https://user:pw@a.example/p":                                     "https://a.example/p",
-		"https://a.example/p?":                                            "https://a.example/p",
-		"https://a.example/p#only-fragment":                               "https://a.example/p",
-		"https://a.example:8443/p?flag":                                   "https://a.example:8443/p?flag",
-		"https://a.example/p?items[]=1&a.b_c-d":                           "https://a.example/p?items[]&a.b_c-d",
-		"https://a.example/p?eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0&page=2": "https://a.example/p?page",
-		"https://a.example/p?abc%2Fdef&flag":                              "https://a.example/p?flag",
-		"https://a.example/p?" + strings.Repeat("a", 33):                  "https://a.example/p",
-		"https://a.example/p?" + strings.Repeat("a", 32):                  "https://a.example/p?" + strings.Repeat("a", 32),
-		"https://a.example/p?" + strings.Repeat("a", 33) + "=1":           "https://a.example/p?" + strings.Repeat("a", 33),
+		"/pay/42?card=4111#x":              "/pay/:id",
+		"pay?card=4111":                    "pay",
+		"//Shop.example.com/pay?card=4111": "//shop.example.com/pay",
 	}
 	for in, want := range cases {
 		t.Run(in, func(t *testing.T) {
-			// 📦 Given a URL with values that must not reach the append-only log
+			// 📦 Given a form action without a scheme
 			raw := in
 
 			// ⚡ When it is redacted
 			got, err := events.Redact(raw)
 
-			// ✅ Then only the query keys remain, with no fragment or user info
+			// ✅ Then it stays relative, without its query and fragment
 			if err != nil || got != want {
 				t.Errorf("got %q (%v), want %q", got, err, want)
 			}

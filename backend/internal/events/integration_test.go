@@ -58,10 +58,10 @@ func TestRecordEndToEnd(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("rows %d, err %v", len(rows), err)
 	}
-	if got := rows[0]; got.Kind != "navigation" || got.Host != "shop.example.com" || got.Path != "/checkout/42" || got.Pattern != "/checkout/:id" || !got.Sensitive {
+	if got := rows[0]; got.Kind != "navigation" || got.Host != "shop.example.com" || got.Path != "/checkout/:id" || got.Pattern != "/checkout/:id" || !got.Sensitive {
 		t.Errorf("row = %+v", got)
 	}
-	if url := rows[0].Payload["url"]; url != "https://Shop.example.com/checkout/42?step" {
+	if url := rows[0].Payload["url"]; url != "https://shop.example.com/checkout/:id" {
 		t.Errorf("payload url = %v", url)
 	}
 }
