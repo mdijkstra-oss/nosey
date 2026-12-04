@@ -65,6 +65,35 @@ func TestPgStoreAnyOrderAndRepeatsEndInTheSameState(t *testing.T) {
 	}
 }
 
+func changeSeq(ctx context.Context, db *pgtest.DB, id string) (int64, error) {
+	var seq int64
+	err := db.Owner.QueryRow(ctx, "SELECT change_seq FROM sessions WHERE session_id = $1", id).Scan(&seq)
+	return seq, err
+}
+
+func TestPgStoreEndDrawsANewChangeSeq(t *testing.T) {
+	// 📦 Given a started session
+	db := pgtest.Open(t)
+	ctx := context.Background()
+	store := webhook.NewPgStore(db.App)
+	id := pgtest.UniqueID("s-change-")
+	started := time.Now().UTC()
+	_, startErr := store.Apply(ctx, webhook.Delivery{SequenceID: id + "-1", SessionID: id, SpaceID: "23", StartedAt: started})
+	before, beforeErr := changeSeq(ctx, db, id)
+
+	// ⚡ When the session ends
+	_, endErr := store.Apply(ctx, webhook.Delivery{SequenceID: id + "-2", SessionID: id, SpaceID: "23", StartedAt: started, Ended: true, EndedAt: started.Add(time.Minute)})
+	after, afterErr := changeSeq(ctx, db, id)
+
+	// ✅ Then its change_seq is higher, so the dashboard streams send the end
+	if startErr != nil || beforeErr != nil || endErr != nil || afterErr != nil {
+		t.Fatalf("errors: %v, %v, %v, %v", startErr, beforeErr, endErr, afterErr)
+	}
+	if after <= before {
+		t.Errorf("change_seq %d after the end, %d before", after, before)
+	}
+}
+
 func TestPgStoreDedupesBySequenceID(t *testing.T) {
 	// 📦 Given a started delivery that was applied once
 	db := pgtest.Open(t)

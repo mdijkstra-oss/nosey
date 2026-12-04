@@ -5,10 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
-	"github.com/mdijkstra-oss/nosey/backend/internal/wiretime"
 )
 
 // queryStore keeps the last query of each kind and answers with empty pages.
@@ -42,7 +40,7 @@ func get(h http.Handler, target string) *httptest.ResponseRecorder {
 }
 
 func queryRouter(store *queryStore) http.Handler {
-	return newRouter(dashboard.NewAPI(store, dashboard.NewHub(store, quietLog()), dashboard.Config{}, quietLog()))
+	return newRouter(dashboard.NewAPI(store, dashboard.Config{}, quietLog()))
 }
 
 func TestQueriesRefuseBadValues(t *testing.T) {
@@ -114,41 +112,5 @@ func TestCursorIsTheSeqNumber(t *testing.T) {
 	}
 	if store.events.Cursor != 1234 || store.events.Order != dashboard.OrderAsc || store.sessions.Cursor != 1234 {
 		t.Errorf("events %+v, sessions %+v", store.events, store.sessions)
-	}
-}
-
-func TestFilterMatches(t *testing.T) {
-	at := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
-	e := dashboard.Event{
-		SessionID: "s1", Kind: dashboard.KindNavigation, Host: "shop.example.com",
-		PathPattern: "/checkout", IsSensitive: true, OccurredAt: wiretime.New(at),
-	}
-	before, after := at.Add(-time.Minute), at.Add(time.Minute)
-	cases := []struct {
-		name   string
-		filter dashboard.EventFilter
-		want   bool
-	}{
-		{"no filter", dashboard.EventFilter{}, true},
-		{"one of two kinds", dashboard.EventFilter{Kinds: []string{"form_submitted", "navigation"}}, true},
-		{"other session", dashboard.EventFilter{SessionIDs: []string{"s2"}}, false},
-		{"other host", dashboard.EventFilter{Hosts: []string{"a.example"}}, false},
-		{"not sensitive only", dashboard.EventFilter{Sensitive: []string{"false"}}, false},
-		{"inside the range", dashboard.EventFilter{From: at, To: after}, true},
-		{"to is exclusive", dashboard.EventFilter{From: before, To: at}, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			// 📦 Given one event and a filter
-			f := tc.filter
-
-			// ⚡ When the filter is applied in memory
-			got := f.Matches(e)
-
-			// ✅ Then it agrees with the SQL rules: OR within a field, AND across fields
-			if got != tc.want {
-				t.Errorf("got %v, want %v", got, tc.want)
-			}
-		})
 	}
 }

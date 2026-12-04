@@ -9,63 +9,41 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/sse"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgxlisten"
 )
 
-// PingInterval keeps proxies from closing an idle stream (BACKEND.md, Live updates).
-const PingInterval = 15 * time.Second
-
-// ResumeOverlap is how many seq values before the cursor a stream start reads
-// again. Concurrent inserts draw seq in one order and can commit in another, so
-// a row below the cursor can commit after the client saw the cursor. The client
-// drops the rows it already holds by id.
-const ResumeOverlap = 200
-
-// Config sets the dashboard API. A zero Ping or BacklogPage means the default.
+// Config sets the dashboard API. A zero Ping, Poll or Page means the default.
 type Config struct {
-	Ping        time.Duration
-	BacklogPage int
+	Ping time.Duration
+	Poll time.Duration
+	Page int
+	// Shutdown closes when the server shuts down. Request contexts outlive the
+	// shutdown, so an open stream would hold it for the full grace period.
+	Shutdown <-chan struct{}
 }
 
-// API is the dashboard slice: its routes, the hub that feeds the streams, and
-// the LISTEN connection that feeds the hub.
+// API is the dashboard slice.
 type API struct {
-	store    Store
-	hub      *Hub
-	listener *pgxlisten.Listener
-	cfg      Config
-	log      *slog.Logger
+	store Store
+	cfg   Config
+	log   *slog.Logger
 }
 
-// New serves the dashboard on the app role pool. Call Listen to start the
-// live updates.
+// New serves the dashboard on the app role pool.
 func New(pool *pgxpool.Pool, cfg Config, log *slog.Logger) *API {
-	store := &pgStore{pool: pool}
-	hub := newHub(store, log)
-	a := newAPI(store, hub, cfg, log)
-	a.listener = newListener(pool, hub, log)
-	return a
+	return newAPI(&pgStore{pool: pool}, cfg, log)
 }
 
-// Listen holds the LISTEN connection of this instance until ctx ends
-// (BACKEND.md, Live updates). It blocks, so run it in its own goroutine. It
-// reconnects after a lost connection and returns only when ctx ends.
-func (a *API) Listen(ctx context.Context) error {
-	return a.listener.Listen(ctx)
-}
-
-// CloseStreams ends every open SSE stream. The server calls it when it shuts
-// down, so the streams do not hold the shutdown.
-func (a *API) CloseStreams() { a.hub.DropAll() }
-
-func newAPI(store Store, hub *Hub, cfg Config, log *slog.Logger) *API {
+func newAPI(store Store, cfg Config, log *slog.Logger) *API {
 	if cfg.Ping == 0 {
 		cfg.Ping = PingInterval
 	}
-	if cfg.BacklogPage == 0 {
-		cfg.BacklogPage = BacklogPage
+	if cfg.Poll == 0 {
+		cfg.Poll = PollInterval
 	}
-	return &API{store: store, hub: hub, cfg: cfg, log: log}
+	if cfg.Page == 0 {
+		cfg.Page = StreamPage
+	}
+	return &API{store: store, cfg: cfg, log: log}
 }
 
 type sessionsOutput struct{ Body SessionsPage }
@@ -136,63 +114,6 @@ func (a *API) facets(ctx context.Context, f *EventFilter) (*facetsOutput, error)
 		return nil, a.fail(ctx, "facets", err)
 	}
 	return &facetsOutput{Body: facets}, nil
-}
-
-// stream subscribes before it reads the backlog, so a row that commits in
-// between is not lost. The seen set drops the copy that then arrives twice.
-func (a *API) stream(ctx context.Context, q *StreamQuery, send sse.Sender) {
-	sub := a.hub.Subscribe(q.EventFilter)
-	defer a.hub.Unsubscribe(sub)
-
-	seen := map[string]bool{}
-	if !a.sendBacklog(ctx, send, q.EventFilter, max(q.start()-ResumeOverlap, 0), seen) {
-		return
-	}
-
-	ping := time.NewTicker(a.cfg.Ping)
-	defer ping.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-sub.Dropped():
-			return
-		case <-ping.C:
-			if send.Comment("ping") != nil {
-				return
-			}
-		case msg := <-sub.Messages():
-			if e, ok := msg.Data.(Event); ok && seen[e.ID] {
-				continue
-			}
-			if send(sse.Message{IDString: msg.ID, Data: msg.Data}) != nil {
-				return
-			}
-		}
-	}
-}
-
-// sendBacklog sends the rows after the given seq page by page until a page
-// comes back short. Live messages wait in the subscription buffer meanwhile.
-func (a *API) sendBacklog(ctx context.Context, send sse.Sender, f EventFilter, after int64, seen map[string]bool) bool {
-	for {
-		rows, err := a.store.EventsAfter(ctx, f, after, a.cfg.BacklogPage)
-		if err != nil {
-			a.log.ErrorContext(ctx, "stream backlog", slog.String("error", err.Error()))
-			return false
-		}
-		for _, e := range rows {
-			msg := eventMessage(e)
-			if send(sse.Message{IDString: msg.ID, Data: msg.Data}) != nil {
-				return false
-			}
-			seen[e.ID] = true
-			after = e.Seq
-		}
-		if len(rows) < a.cfg.BacklogPage {
-			return true
-		}
-	}
 }
 
 func (a *API) fail(ctx context.Context, what string, err error) error {

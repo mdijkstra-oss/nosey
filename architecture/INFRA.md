@@ -53,7 +53,7 @@ Price: `db-dev-s` is €0.0136 per hour in `nl-ams-1` (Scaleway public catalog),
 - The provider docs describe `https_connections_only` as a redirect from HTTP to HTTPS. They do not say if it applies to the private endpoint. Backend and web leave it at the default (`false`). Their public endpoint is off, so the setting would protect nothing. The gateway sets it to `true`.
 - `privacy = "public"` on all three means "no IAM token". It does not make a container public. The endpoint settings do.
 - The container `timeout` defaults to 300 seconds. It also cuts SSE streams. All three containers keep the default on purpose. Scaleway accepts 10 seconds to 60 minutes. The browser reconnects by itself, so the user sees at most a few seconds of delay. The gateway's timeout must not be lower than the backend's, because the gateway sits in the same request path.
-- Backend `min_scale` must be 1 or more. Scale to zero would stop the `LISTEN` connection.
+- Backend `min_scale` is 1. The live stream polls inside each request and holds no connection between requests (`BACKEND.md`, Live updates), so it does not need a running instance. Scale to zero is not tested.
 - Docker images are built for `linux/amd64`. A Mac builds `arm64` by default, so every build passes `--platform linux/amd64`.
 
 ## Database privileges

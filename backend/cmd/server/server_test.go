@@ -32,11 +32,10 @@ func TestShutdownLetsAnInFlightWriteFinish(t *testing.T) {
 		ctxErr.Store(context.Cause(r.Context()) == nil)
 		w.WriteHeader(http.StatusCreated)
 	})
-	var streamsClosed atomic.Bool
 	ctx, stop := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() {
-		served <- serve(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), ln, h, func() { streamsClosed.Store(true) })
+		served <- serve(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), ln, h)
 	}()
 	status := make(chan int, 1)
 	go func() {
@@ -57,7 +56,7 @@ func TestShutdownLetsAnInFlightWriteFinish(t *testing.T) {
 	got := <-status
 	serveErr := <-served
 
-	// ✅ Then the write kept its context, the client got its answer, and the streams were closed
+	// ✅ Then the write kept its context and the client got its answer
 	if live, _ := ctxErr.Load().(bool); !live {
 		t.Error("the request context ended during the shutdown")
 	}
@@ -66,8 +65,5 @@ func TestShutdownLetsAnInFlightWriteFinish(t *testing.T) {
 	}
 	if serveErr != nil {
 		t.Errorf("serve = %v, want nil", serveErr)
-	}
-	if !streamsClosed.Load() {
-		t.Error("closeStreams was not called")
 	}
 }

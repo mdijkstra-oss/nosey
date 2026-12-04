@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
 	"github.com/mdijkstra-oss/nosey/backend/internal/pgtest"
@@ -25,14 +24,10 @@ type seedEvent struct {
 	sensitive bool
 }
 
-// insertEventSQL mirrors the ingest insert: the NOTIFY commits with the row.
 const insertEventSQL = `
-WITH inserted AS (
-    INSERT INTO audit_events (session_id, client_event_id, kind, occurred_at, host, path, path_pattern, is_sensitive, payload)
-    VALUES ($1, gen_random_uuid(), $2, $3, $4, $5, $5, $6, $7::jsonb)
-    RETURNING id
-)
-SELECT id::text, pg_notify('nosey_events', id::text) FROM inserted`
+INSERT INTO audit_events (session_id, client_event_id, kind, occurred_at, host, path, path_pattern, is_sensitive, payload)
+VALUES ($1, gen_random_uuid(), $2, $3, $4, $5, $5, $6, $7::jsonb)
+RETURNING id::text`
 
 func seedSession(t *testing.T, db *pgtest.DB, prefix string, started time.Time) string {
 	t.Helper()
@@ -51,7 +46,7 @@ func seedEvents(t *testing.T, db *pgtest.DB, session string, base time.Time, eve
 		}
 		var id string
 		if err := db.Owner.QueryRow(context.Background(), insertEventSQL,
-			session, e.kind, base.Add(e.offset), e.host, e.pattern, e.sensitive, string(payload)).Scan(&id, new(string)); err != nil {
+			session, e.kind, base.Add(e.offset), e.host, e.pattern, e.sensitive, string(payload)).Scan(&id); err != nil {
 			t.Fatalf("seed event: %v", err)
 		}
 		ids = append(ids, id)
@@ -255,59 +250,11 @@ func TestSessionsPaginationAndStatus(t *testing.T) {
 	}
 }
 
-// startListener runs the LISTEN connection as the app role under the name, so
-// the app role can end its own database session. It returns once LISTEN is in place.
-func startListener(t *testing.T, db *pgtest.DB, hub *dashboard.Hub, name string) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	pool, err := pgxpool.New(ctx, withAppName(db.AppURL, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	l := dashboard.NewListener(pool, hub, quietLog())
-	l.ReconnectDelay = 100 * time.Millisecond
-	go func() { _ = l.Listen(ctx) }()
-	waitUntilListening(t, db, hub)
-}
-
-func withAppName(url, name string) string {
-	sep := "?"
-	if strings.Contains(url, "?") {
-		sep = "&"
-	}
-	return url + sep + "application_name=" + name
-}
-
-// waitUntilListening notifies a session change until a subscriber gets it.
-// The hub drops every subscriber when LISTEN is in place, so each try subscribes again.
-func waitUntilListening(t *testing.T, db *pgtest.DB, hub *dashboard.Hub) {
-	t.Helper()
-	session := seedSession(t, db, "s-ready-", time.Now().UTC())
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		sub := hub.Subscribe(dashboard.EventFilter{SessionIDs: []string{"none"}})
-		db.MustExec(t, "SELECT pg_notify('nosey_sessions', $1)", session)
-		select {
-		case <-sub.Messages():
-			hub.Unsubscribe(sub)
-			return
-		case <-sub.Dropped():
-		case <-time.After(200 * time.Millisecond):
-		}
-		hub.Unsubscribe(sub)
-	}
-	t.Fatal("the listener did not start")
-}
-
-func TestStreamReceivesNotifiedRows(t *testing.T) {
-	// 📦 Given the LISTEN connection, the hub and a stream filtered on one session
+func TestStreamSendsCommittedRowsAndSessionChanges(t *testing.T) {
+	// 📦 Given a stream filtered on one session
 	db := pgtest.Open(t)
 	store := dashboard.NewPgStore(db.App)
-	hub := dashboard.NewHub(store, quietLog())
-	startListener(t, db, hub, pgtest.UniqueID("listen-"))
-	srv := streamServer(store, hub, dashboard.Config{})
+	srv := streamServer(store, dashboard.Config{})
 	t.Cleanup(srv.Close)
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	session := seedSession(t, db, "s-sse-", base)
@@ -315,47 +262,22 @@ func TestStreamReceivesNotifiedRows(t *testing.T) {
 	head := headCursor(t, store, dashboard.EventFilter{SessionIDs: []string{session}})
 	stream := openStream(t, srv, url.Values{"session_id": {session}, "after": {head}}.Encode(), nil)
 
-	// ⚡ When a row of another session, a row of this session and a session change are committed with NOTIFY
+	// ⚡ When a row of another session and a row of this session commit, and then the session ends
 	seedEvents(t, db, other, base, fiveEvents[:1])
 	ids := seedEvents(t, db, session, base, fiveEvents[1:2])
-	db.MustExec(t, "SELECT pg_notify('nosey_sessions', $1)", session)
+	time.Sleep(100 * time.Millisecond)
+	db.MustExec(t, "UPDATE sessions SET ended_at = now(), change_seq = nextval('sessions_change_seq') WHERE session_id = $1", session)
 	got := stream.nextMatching(2, 5*time.Second, func(m sseMessage) bool { return strings.Contains(m.Data, session) })
 
-	// ✅ Then the stream gets this session's row with its seq as id, then the session message
+	// ✅ Then the stream gets this session's row with its seq as id, then the ended session
 	if len(got) != 2 {
 		t.Fatalf("messages = %+v", got)
 	}
 	if got[0].Event != "audit_event" || !strings.Contains(got[0].Data, ids[0]) || got[0].ID == "" {
 		t.Errorf("first message = %+v", got[0])
 	}
-	if got[1].Event != "session" || !strings.Contains(got[1].Data, session) || got[1].ID != "" {
+	if got[1].Event != "session" || !strings.Contains(got[1].Data, `"ended"`) || got[1].ID != "" {
 		t.Errorf("second message = %+v", got[1])
-	}
-}
-
-func TestHubDropsStreamsWhenTheListenConnectionComesBack(t *testing.T) {
-	// 📦 Given a listening hub with one open subscription, on a connection the owner role can end
-	db := pgtest.Open(t)
-	hub := dashboard.NewHub(dashboard.NewPgStore(db.App), quietLog())
-	name := pgtest.UniqueID("listen-")
-	startListener(t, db, hub, name)
-	sub := hub.Subscribe(dashboard.EventFilter{})
-
-	// ⚡ When the LISTEN connection is terminated
-	_, terminateErr := db.App.Exec(context.Background(), "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1", name)
-	dropped := false
-	select {
-	case <-sub.Dropped():
-		dropped = true
-	case <-time.After(10 * time.Second):
-	}
-
-	// ✅ Then the subscription is dropped once LISTEN is in place again, so the browser resumes from the database
-	if terminateErr != nil {
-		t.Fatalf("terminate: %v", terminateErr)
-	}
-	if !dropped {
-		t.Error("subscription was not dropped")
 	}
 }
 
@@ -363,8 +285,7 @@ func TestStreamResumesFromHeadCursor(t *testing.T) {
 	// 📦 Given one row read by a REST page, and a stream server
 	db := pgtest.Open(t)
 	store := dashboard.NewPgStore(db.App)
-	hub := dashboard.NewHub(store, quietLog())
-	srv := streamServer(store, hub, dashboard.Config{})
+	srv := streamServer(store, dashboard.Config{})
 	t.Cleanup(srv.Close)
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	session := seedSession(t, db, "s-head-", base)
@@ -385,7 +306,7 @@ func TestStreamResumesFromHeadCursor(t *testing.T) {
 		}
 	}
 
-	// ✅ Then the backlog sends the row already seen (the overlap) and both missed rows, in commit order
+	// ✅ Then the first poll sends the row already seen (the overlap) and both missed rows, in commit order
 	if !sameOrder(ids, append(seen, missed...)) {
 		t.Errorf("ids = %v, want %v", ids, append(seen, missed...))
 	}
@@ -396,8 +317,7 @@ func TestStreamResumeSendsARowThatCommittedOutOfSeqOrder(t *testing.T) {
 	db := pgtest.Open(t)
 	ctx := context.Background()
 	store := dashboard.NewPgStore(db.App)
-	hub := dashboard.NewHub(store, quietLog())
-	srv := streamServer(store, hub, dashboard.Config{})
+	srv := streamServer(store, dashboard.Config{})
 	t.Cleanup(srv.Close)
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	session := seedSession(t, db, "s-order-", base)
@@ -453,7 +373,7 @@ func beginInsert(t *testing.T, db *pgtest.DB, session string, at time.Time) (pgx
 	t.Cleanup(func() { _ = tx.Rollback(ctx) })
 	var id string
 	if err := tx.QueryRow(ctx, insertEventSQL, session, "navigation", at, "shop.example.com", "/late", false,
-		`{"url":"https://shop.example.com/late"}`).Scan(&id, new(string)); err != nil {
+		`{"url":"https://shop.example.com/late"}`).Scan(&id); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
 	return tx, id

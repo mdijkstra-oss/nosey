@@ -20,14 +20,13 @@ INSERT INTO sessions (session_id, space_id, started_at)
 VALUES ($1, $2, $3)
 ON CONFLICT (session_id) DO NOTHING`
 
-	// The WHERE keeps the first end time, so repeats and any delivery order end in the same state.
+	// The WHERE keeps the first end time, so repeats and any delivery order end
+	// in the same state. A new change_seq lets the dashboard streams see the end.
 	upsertEnded = `
 INSERT INTO sessions (session_id, space_id, started_at, ended_at)
 VALUES ($1, $2, $3, $4)
-ON CONFLICT (session_id) DO UPDATE SET ended_at = EXCLUDED.ended_at
+ON CONFLICT (session_id) DO UPDATE SET ended_at = EXCLUDED.ended_at, change_seq = nextval('sessions_change_seq')
 WHERE sessions.ended_at IS NULL`
-
-	notifySession = `SELECT pg_notify('nosey_sessions', $1)`
 )
 
 func (s *pgStore) Apply(ctx context.Context, d Delivery) (bool, error) {
@@ -42,17 +41,10 @@ func (s *pgStore) Apply(ctx context.Context, d Delivery) (bool, error) {
 		}
 		applied = true
 		if d.Ended {
-			tag, err = tx.Exec(ctx, upsertEnded, d.SessionID, d.SpaceID, d.StartedAt, d.EndedAt)
+			_, err = tx.Exec(ctx, upsertEnded, d.SessionID, d.SpaceID, d.StartedAt, d.EndedAt)
 		} else {
-			tag, err = tx.Exec(ctx, insertStarted, d.SessionID, d.SpaceID, d.StartedAt)
+			_, err = tx.Exec(ctx, insertStarted, d.SessionID, d.SpaceID, d.StartedAt)
 		}
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return nil // the session already existed or already ended: no change to notify
-		}
-		_, err = tx.Exec(ctx, notifySession, d.SessionID)
 		return err
 	})
 	return applied, err

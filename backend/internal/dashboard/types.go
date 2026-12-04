@@ -19,8 +19,10 @@ type Session struct {
 	StartedAt wiretime.Timestamp  `json:"started_at"`
 	EndedAt   *wiretime.Timestamp `json:"ended_at" nullable:"true"`
 	Status    Status              `json:"status" enum:"live,ended"`
-	// Seq is the page cursor. It is not part of the session JSON.
-	Seq int64 `json:"-"`
+	// Seq is the page cursor. ChangeSeq is the stream position: each insert
+	// and each end draws a new one. Neither is part of the session JSON.
+	Seq       int64 `json:"-"`
+	ChangeSeq int64 `json:"-"`
 }
 
 type SessionsPage struct {
