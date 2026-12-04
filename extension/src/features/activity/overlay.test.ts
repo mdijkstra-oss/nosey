@@ -27,7 +27,6 @@ describe('createOverlay', () => {
 
   it('adds a fixed host that never takes pointer events and hides its content', () => {
     // 📦 Given a page
-    const page = document
 
     // ⚡ When the overlay is created and shows an event with a hostile id
     const { overlay, last } = openOverlay()
@@ -35,12 +34,12 @@ describe('createOverlay', () => {
     vi.advanceTimersToNextFrame()
 
     // ✅ Then the host sits on the root element, styled not to block, with a closed shadow root and text only
-    expect(overlay.host.parentNode).toBe(page.documentElement)
+    expect(overlay.host.parentNode).toBe(document.documentElement)
     expect(overlay.host.style.position).toBe('fixed')
     expect(overlay.host.style.pointerEvents).toBe('none')
     expect(overlay.host.style.zIndex).toBe('2147483647')
     expect(overlay.host.shadowRoot).toBeNull()
-    expect(page.querySelector('img')).toBeNull()
+    expect(document.querySelector('img')).toBeNull()
     expect(last()).toBe('click b#<img src=x>')
   })
 

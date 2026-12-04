@@ -31,10 +31,9 @@ describe('format', () => {
     [-1, '0s'],
   ])('formats a session length of %i ms as %s', (ms, text) => {
     // 📦 Given a length
-    const input = ms
 
     // ⚡ When it is formatted
-    const result = formatDuration(input)
+    const result = formatDuration(ms)
 
     // ✅ Then it shows the largest units
     expect(result).toBe(text)
@@ -47,10 +46,9 @@ describe('format', () => {
     [-5, '00:00.000'],
   ])('formats a track position of %i ms as %s', (ms, text) => {
     // 📦 Given a position
-    const input = ms
 
     // ⚡ When it is formatted
-    const result = formatElapsed(input)
+    const result = formatElapsed(ms)
 
     // ✅ Then it reads as a clock
     expect(result).toBe(text)

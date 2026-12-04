@@ -19,11 +19,10 @@ func TestGoodTable(t *testing.T) {
 	cases := []int{1, 2}
 	for _, c := range cases {
 		t.Run("case", func(t *testing.T) {
-			// 📦 Given a case
-			in := c
+			// 📦 Given a case from the table
 
 			// ⚡ When it is doubled
-			out := in * 2
+			out := c * 2
 
 			// ✅ Then it is even
 			for _, v := range []int{out} {
@@ -141,6 +140,16 @@ func TestEmptySection(t *testing.T) {
 	if x != 1 {
 		t.Fatal("x")
 	}
+}
+
+func TestEmptyThen(t *testing.T) {
+	// 📦 Given a value
+	x := 1
+
+	// ⚡ When it is read
+	_ = x
+
+	// ✅ Then nothing is checked // want "✅ Then has no statement under it"
 }
 
 func TestMissingWhen(t *testing.T) { // want "missing ⚡ When marker"

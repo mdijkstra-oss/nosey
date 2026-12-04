@@ -42,10 +42,9 @@ func TestVerifyAcceptsHexOfPlainBody(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			// 📦 Given a header with the hex HMAC of the plain body
-			header := tc.header
 
 			// ⚡ When the signature is checked
-			ok := webhook.Verify([]byte(secret), header, plain)
+			ok := webhook.Verify([]byte(secret), tc.header, plain)
 
 			// ✅ Then it matches
 			if !ok {
@@ -75,10 +74,9 @@ func TestVerifyRejects(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			// 📦 Given a header that is not the hex HMAC of the plain body
-			header := tc.header
 
 			// ⚡ When the signature is checked
-			ok := webhook.Verify([]byte(secret), header, plain)
+			ok := webhook.Verify([]byte(secret), tc.header, plain)
 
 			// ✅ Then it does not match
 			if ok {

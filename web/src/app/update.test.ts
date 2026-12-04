@@ -137,10 +137,9 @@ describe('app filters and URL sync', () => {
 
   it.each(['', '?'])('reads %j as no filters, and writes no filters as an empty query', (search) => {
     // 📦 Given an empty query
-    const input = search
 
     // ⚡ When it is read and written
-    const filters = filtersFromSearch(input)
+    const filters = filtersFromSearch(search)
     const written = searchFromFilters(filters)
 
     // ✅ Then both are empty

@@ -26,10 +26,9 @@ func TestPathPattern(t *testing.T) {
 	for in, want := range cases {
 		t.Run(in, func(t *testing.T) {
 			// 📦 Given a path
-			p := in
 
 			// ⚡ When its pattern is made
-			got := events.PathPattern(p)
+			got := events.PathPattern(in)
 
 			// ✅ Then only id-like segments become :id
 			if got != want {
@@ -55,10 +54,9 @@ func TestIsSensitive(t *testing.T) {
 	for in, want := range cases {
 		t.Run(in, func(t *testing.T) {
 			// 📦 Given a path and the default prefixes
-			p := in
 
 			// ⚡ When it is checked
-			got := events.IsSensitive(p, sensitive)
+			got := events.IsSensitive(in, sensitive)
 
 			// ✅ Then a prefix matches itself and paths below it only
 			if got != want {

@@ -112,10 +112,9 @@ var required = map[string]string{
 
 func TestConfigAppliesDefaults(t *testing.T) {
 	// 📦 Given only the required variables
-	environment := required
 
 	// ⚡ When the config loads
-	cfg, err := env.ParseAsWithOptions[config](env.Options{Environment: environment})
+	cfg, err := env.ParseAsWithOptions[config](env.Options{Environment: required})
 
 	// ✅ Then the documented defaults fill the rest
 	if err != nil {

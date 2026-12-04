@@ -79,7 +79,7 @@ const rule: Rule.RuleModule = {
     type: 'problem',
     docs: {
       description:
-        'Require 📦 Given, ⚡ When and ✅ Then sections in every it/test callback, with expect(…) only under Then and only expect(…) or assert(…) after it',
+        'Require 📦 Given, ⚡ When and ✅ Then sections in every it/test callback, with a statement under When and under Then, expect(…) only under Then and only expect(…) or assert(…) after it',
     },
     schema: [],
     messages: {
@@ -153,7 +153,8 @@ const rule: Rule.RuleModule = {
         else bySection[section].push(statement)
       }
 
-      for (const marker of [given, when, then]) {
+      // Given can be empty: in a table test the input comes from the row.
+      for (const marker of [when, then]) {
         if (bySection[marker.section].length === 0) {
           reportAt(marker, 'emptySection', { label: LABEL[marker.section] })
         }

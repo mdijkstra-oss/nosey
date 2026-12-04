@@ -77,6 +77,16 @@ it('guards setup with assert', () => {
   // ✅ Then it is one
   expect(v).toBe(1)
 })`,
+    `
+it.each([1, 2])('doubles %i', (n) => {
+  // 📦 Given a number from the table
+
+  // ⚡ When it is doubled
+  const r = n * 2
+
+  // ✅ Then it is even
+  expect(r % 2).toBe(0)
+})`,
     "describe('group', () => { const x = 1 })",
     "it.todo('later')",
     "foo('not a test', () => { expect(1).toBe(1) })",
@@ -151,6 +161,16 @@ it('guards setup with assert', () => {
   expect(r).toBe(1)
 })`,
       errors: [{ messageId: 'emptySection', data: { label: '⚡ When' } }],
+    },
+    {
+      code: `it('x', () => {
+  // 📦 Given a value
+  const r = 1
+  // ⚡ When it runs
+  void r
+  // ✅ Then nothing is checked
+})`,
+      errors: [{ messageId: 'emptySection', data: { label: '✅ Then' } }],
     },
     {
       code: `it('x', () => {

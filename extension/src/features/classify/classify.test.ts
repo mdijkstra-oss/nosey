@@ -14,10 +14,9 @@ const submit: ActivityEvent = {
 describe('classify', () => {
   it('turns a submit into a valid form_submitted key event', () => {
     // 📦 Given a submit activity
-    const activity = submit
 
     // ⚡ When it is classified
-    const keyEvent = classify(activity)
+    const keyEvent = classify(submit)
 
     // ✅ Then it is the wire shape
     expect(keyEvent).toEqual({

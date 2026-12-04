@@ -40,10 +40,9 @@ describe('stream messages', () => {
     ['unknown', '{}', ''],
   ])('drops an invalid %s message (%s, id %s)', (type, data, lastEventId) => {
     // 📦 Given a message that is not JSON, has no seq, or has an unknown name
-    const id = lastEventId
 
     // ⚡ When it is parsed
-    const message = parseStreamMessage(type, data, id)
+    const message = parseStreamMessage(type, data, lastEventId)
 
     // ✅ Then nothing comes out
     expect(message).toBeNull()

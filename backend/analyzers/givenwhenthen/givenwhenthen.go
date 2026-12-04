@@ -1,6 +1,7 @@
 // Package givenwhenthen checks the test layout rule of ARCHITECTURE.md (Testing):
 // every test body has "// 📦 Given …", "// ⚡ When …" and "// ✅ Then …" in
-// that order, each with a description and a statement under it. Before Then,
+// that order, each with a description. When and Then have a statement under
+// them. Given can have none: in a table test the input comes from the row. Before Then,
 // only t.Fatal and t.Fatalf may appear, to stop on a setup error. After Then,
 // only assertions may appear.
 package givenwhenthen
@@ -185,7 +186,7 @@ func checkFunc(pass *analysis.Pass, f *fn) {
 		sections[sec] = append(sections[sec], stmt)
 	}
 	for _, m := range f.markers {
-		if len(sections[m.sec]) == 0 {
+		if m.sec != given && len(sections[m.sec]) == 0 {
 			pass.Reportf(m.pos, "%s has no statement under it", markerPrefixes[m.sec])
 		}
 	}
