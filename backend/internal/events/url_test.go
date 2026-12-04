@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -83,14 +84,17 @@ func TestRedact(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.In, func(t *testing.T) {
 			// 📦 Given an address from the shared cases
-			in := c.In
+			u, err := url.Parse(c.In)
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			// ⚡ When it is redacted
-			got, err := events.Redact(in)
+			got := events.Redact(u)
 
 			// ✅ Then only the origin and the path remain, with :id for each id-like segment
-			if err != nil || got != c.Out {
-				t.Errorf("got %q (%v), want %q", got, err, c.Out)
+			if got != c.Out {
+				t.Errorf("got %q, want %q", got, c.Out)
 			}
 		})
 	}
@@ -105,31 +109,34 @@ func TestRedactKeepsARelativeReferenceRelative(t *testing.T) {
 	for in, want := range cases {
 		t.Run(in, func(t *testing.T) {
 			// 📦 Given a form action without a scheme
-			raw := in
+			u, err := url.Parse(in)
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			// ⚡ When it is redacted
-			got, err := events.Redact(raw)
+			got := events.Redact(u)
 
 			// ✅ Then it stays relative, without its query and fragment
-			if err != nil || got != want {
-				t.Errorf("got %q (%v), want %q", got, err, want)
+			if got != want {
+				t.Errorf("got %q, want %q", got, want)
 			}
 		})
 	}
 }
 
 func TestLocate(t *testing.T) {
-	// 📦 Given an upper-case host with a port
-	raw := "https://Shop.Example.COM:443/User/42?q=1"
-	want := events.Location{Host: "shop.example.com", Path: "/User/42", PathPattern: "/User/:id", Sensitive: false}
-
-	// ⚡ When it is located
-	loc, err := events.Locate(raw, sensitive)
-
-	// ✅ Then the host is lower case without the port, and the path keeps its case
+	// 📦 Given an upper-case host with a port, and an id in the path
+	u, err := url.Parse("https://Shop.Example.COM:443/User/42?q=1")
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := events.Location{Host: "shop.example.com", Path: "/User/:id", PathPattern: "/User/:id", Sensitive: false}
+
+	// ⚡ When it is located
+	loc := events.Locate(u, sensitive)
+
+	// ✅ Then the host is lower case without the port, and the path keeps its case and loses its id
 	if loc != want {
 		t.Errorf("got %+v, want %+v", loc, want)
 	}

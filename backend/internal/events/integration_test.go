@@ -19,7 +19,7 @@ type storedEvent struct {
 
 func pgRecorder(t *testing.T, db *pgtest.DB) *events.Recorder {
 	t.Helper()
-	h, err := events.New(db.App, events.Config{SensitivePaths: sensitive, Now: func() time.Time { return now }})
+	h, err := events.New(db.App, sensitive)
 	if err != nil {
 		t.Fatal(err)
 	}

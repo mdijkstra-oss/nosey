@@ -23,7 +23,7 @@ func entry(event, session string) []byte {
 
 func recorder(t *testing.T, store *fakeStore) *events.Recorder {
 	t.Helper()
-	h, err := events.NewWithStore(store, events.Config{SensitivePaths: sensitive, Now: func() time.Time { return now }})
+	h, err := events.NewWithStore(store, sensitive)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,11 +39,11 @@ func TestRecordStoresTheEntryAtItsWebhookTime(t *testing.T) {
 	// ⚡ When the entry is recorded
 	err := h.Record(context.Background(), entry(navigation, "sLive"), created)
 
-	// ✅ Then one redacted row is stored at the webhook time, received now
+	// ✅ Then one redacted row is stored at the webhook time
 	if err != nil || len(store.inserted) != 1 {
 		t.Fatalf("err %v, stored %d", err, len(store.inserted))
 	}
-	if r := store.inserted[0]; r.SessionID != "sLive" || !r.OccurredAt.Equal(created) || !r.ReceivedAt.Equal(now) || r.Location != want {
+	if r := store.inserted[0]; r.SessionID != "sLive" || !r.OccurredAt.Equal(created) || r.Location != want {
 		t.Errorf("record = %+v", r)
 	}
 	if u := store.inserted[0].Payload.URL; u != "https://shop.example.com/checkout/:id" {

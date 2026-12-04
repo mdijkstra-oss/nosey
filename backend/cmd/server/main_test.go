@@ -37,7 +37,7 @@ func testFeatures(t *testing.T) []feature {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	recorder, err := events.New(pool, cfg.eventsConfig())
+	recorder, err := events.New(pool, cfg.SensitivePaths)
 	if err != nil {
 		t.Fatal(err)
 	}

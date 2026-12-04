@@ -26,18 +26,18 @@ var gzipMagic = []byte{0x1f, 0x8b}
 type Handler struct {
 	secret []byte
 	store  Store
-	events EventStore
+	record RecordFunc
 	now    func() time.Time
 	log    *slog.Logger
 }
 
-// New serves the webhook on the app role pool. events stores client log entries.
-func New(pool *pgxpool.Pool, events EventStore, secret []byte, log *slog.Logger) *Handler {
-	return newHandler(&pgStore{pool: pool}, events, secret, time.Now, log)
+// New serves the webhook on the app role pool. record stores client log entries.
+func New(pool *pgxpool.Pool, record RecordFunc, secret []byte, log *slog.Logger) *Handler {
+	return newHandler(&pgStore{pool: pool}, record, secret, time.Now, log)
 }
 
-func newHandler(store Store, events EventStore, secret []byte, now func() time.Time, log *slog.Logger) *Handler {
-	return &Handler{secret: secret, store: store, events: events, now: now, log: log}
+func newHandler(store Store, record RecordFunc, secret []byte, now func() time.Time, log *slog.Logger) *Handler {
+	return &Handler{secret: secret, store: store, record: record, now: now, log: log}
 }
 
 // deliveryInput keeps the body raw: the signature covers the exact bytes.

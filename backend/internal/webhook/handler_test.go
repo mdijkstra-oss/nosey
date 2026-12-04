@@ -71,10 +71,10 @@ func newHandler(store webhook.Store) http.Handler {
 	return newHandlerWithEvents(store, &fakeEvents{})
 }
 
-func newHandlerWithEvents(store webhook.Store, events webhook.EventStore) http.Handler {
+func newHandlerWithEvents(store webhook.Store, events *fakeEvents) http.Handler {
 	router := chi.NewMux()
 	api := humachi.New(router, huma.DefaultConfig("test", "1.0.0"))
-	webhook.NewWithStore(store, events, []byte(secret), func() time.Time { return webhookNow }, slog.New(slog.DiscardHandler)).Register(api)
+	webhook.NewWithStore(store, events.Record, []byte(secret), func() time.Time { return webhookNow }, slog.New(slog.DiscardHandler)).Register(api)
 	return router
 }
 

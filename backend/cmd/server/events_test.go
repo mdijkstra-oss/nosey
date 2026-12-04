@@ -23,7 +23,7 @@ const eventsSecret = "events-test-secret"
 func eventsRouter(t *testing.T, db *pgtest.DB) http.Handler {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
-	recorder, err := events.New(db.App, events.Config{SensitivePaths: []string{"/checkout"}})
+	recorder, err := events.New(db.App, []string{"/checkout"})
 	if err != nil {
 		t.Fatal(err)
 	}

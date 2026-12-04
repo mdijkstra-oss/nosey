@@ -40,8 +40,6 @@ func TestVerifyAcceptsHexOfPlainBody(t *testing.T) {
 	}{
 		{"lower-case hex", sum},
 		{"upper-case hex", strings.ToUpper(sum)},
-		{"sha256= prefix", "sha256=" + sum},
-		{"v1, prefix", "v1," + sum},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -68,7 +66,7 @@ func TestVerifyRejects(t *testing.T) {
 		header string
 	}{
 		{"empty header", ""},
-		{"prefix only", "sha256="},
+		{"sha256= prefix", "sha256=" + hex.EncodeToString(sign(plain))},
 		{"other secret", hex.EncodeToString(other.Sum(nil))},
 		{"signature of another body", hex.EncodeToString(sign([]byte("{}")))},
 		{"truncated", hex.EncodeToString(sign(plain))[:32]},

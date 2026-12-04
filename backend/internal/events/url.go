@@ -10,7 +10,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// Location is what the queries filter on (BACKEND.md, Event rules).
+// Location is what the queries filter on (BACKEND.md, Event rules). Path and
+// PathPattern are the same redacted path: a path with an id is never stored.
 type Location struct {
 	Host        string
 	Path        string
@@ -18,22 +19,22 @@ type Location struct {
 	Sensitive   bool
 }
 
-// Locate splits an absolute URL into the filter columns.
-func Locate(raw string, sensitivePrefixes []string) (Location, error) {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return Location{}, err
-	}
-	p := u.Path
-	if p == "" {
-		p = "/"
-	}
+// Locate gives the filter columns of a URL.
+func Locate(u *url.URL, sensitivePrefixes []string) Location {
+	pattern := PathPattern(escapedPath(u))
 	return Location{
 		Host:        strings.ToLower(u.Hostname()),
-		Path:        p,
-		PathPattern: PathPattern(u.EscapedPath()),
-		Sensitive:   IsSensitive(p, sensitivePrefixes),
-	}, nil
+		Path:        pattern,
+		PathPattern: pattern,
+		Sensitive:   IsSensitive(u.Path, sensitivePrefixes),
+	}
+}
+
+func escapedPath(u *url.URL) string {
+	if p := u.EscapedPath(); p != "" || u.Host == "" {
+		return p
+	}
+	return "/"
 }
 
 var (
@@ -107,16 +108,8 @@ func IsSensitive(p string, prefixes []string) bool {
 // removed. The extension makes the same cut before it sends
 // (extension/src/shared/url.ts). This is the second layer, for an entry that
 // did not come from the extension. Both must pass packages/api/url-cases.json.
-func Redact(raw string) (string, error) {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "", err
-	}
-	p := u.EscapedPath()
-	if p == "" && u.Host != "" {
-		p = "/"
-	}
-	return origin(u) + PathPattern(p), nil
+func Redact(u *url.URL) string {
+	return origin(u) + PathPattern(escapedPath(u))
 }
 
 // origin is the scheme and host as a browser writes them: lower case, without
@@ -136,18 +129,18 @@ func origin(u *url.URL) string {
 	return u.Scheme + "://" + host
 }
 
-// checkURL accepts an absolute http or https URL, and a relative reference
+// parseURL accepts an absolute http or https URL, and a relative reference
 // (no scheme) when relative is set. Any other scheme, such as javascript:, fails.
-func checkURL(raw string, relative bool) error {
+func parseURL(raw string, relative bool) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return errors.New("not a URL")
+		return nil, errors.New("not a URL")
 	}
 	if relative && u.Scheme == "" {
-		return nil
+		return u, nil
 	}
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return errors.New("not an absolute http or https URL")
+		return nil, errors.New("not an absolute http or https URL")
 	}
-	return nil
+	return u, nil
 }

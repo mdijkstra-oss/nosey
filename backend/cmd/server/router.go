@@ -61,8 +61,8 @@ func apiConfig(apiDocs bool) huma.Config {
 	return cfg
 }
 
-// schemaName prefixes the package: events and dashboard both declare an Event
-// type, and Huma refuses two schemas with one name.
+// schemaName prefixes the package, so two packages can use one type name:
+// Huma refuses two schemas with one name.
 func schemaName(t reflect.Type, hint string) string {
 	name := huma.DefaultSchemaNamer(t, hint)
 	for t.Kind() == reflect.Pointer {

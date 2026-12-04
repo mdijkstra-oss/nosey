@@ -6,8 +6,6 @@ import (
 
 	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
-
-	"github.com/mdijkstra-oss/nosey/backend/internal/events"
 )
 
 // config holds the runtime settings. The names match ARCHITECTURE.md
@@ -28,8 +26,4 @@ func loadConfig() (config, error) {
 		return config{}, err
 	}
 	return env.ParseAs[config]()
-}
-
-func (c config) eventsConfig() events.Config {
-	return events.Config{SensitivePaths: c.SensitivePaths}
 }

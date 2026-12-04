@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -12,6 +13,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/event"
+)
+
+// Live updates (BACKEND.md): each stream polls the database. It needs no
+// connection between instances and no state outside the request.
+const (
+	PollInterval = time.Second
+	// PingInterval keeps proxies from closing an idle stream.
+	PingInterval = 15 * time.Second
+	// StreamPage is the number of rows per stream query.
+	StreamPage = 500
 )
 
 // Config sets the dashboard handler. A zero Ping, Poll or Page means the default.
@@ -47,6 +58,55 @@ func newHandler(store Store, cfg Config, log *slog.Logger) *Handler {
 		cfg.Page = StreamPage
 	}
 	return &Handler{store: store, cfg: cfg, log: log}
+}
+
+// EventFilter holds the filters of GET /v1/events, /v1/events/facets and
+// /v1/events/stream. A filter takes several values as repeated keys
+// (kind=a&kind=b). Values of one field are OR, different fields are AND
+// (BACKEND.md, Common parameters).
+type EventFilter struct {
+	SessionIDs   []string `query:"session_id,explode"`
+	Kinds        []string `query:"kind,explode" enum:"navigation,form_submitted"`
+	Hosts        []string `query:"host,explode"`
+	PathPatterns []string `query:"path_pattern,explode"`
+	Sensitive    []string `query:"is_sensitive,explode" enum:"true,false"`
+}
+
+type Order string
+
+const (
+	OrderDesc Order = "desc"
+	OrderAsc  Order = "asc"
+)
+
+// EventQuery is one page request of GET /v1/events.
+type EventQuery struct {
+	EventFilter
+	Order  Order `query:"order" enum:"desc,asc" default:"desc"`
+	Cursor int64 `query:"cursor" minimum:"1" doc:"next_cursor of the previous page"`
+	Limit  int   `query:"limit" default:"100" minimum:"1" maximum:"500"`
+}
+
+// SessionQuery is one page request of GET /v1/sessions.
+type SessionQuery struct {
+	Cursor int64 `query:"cursor" minimum:"1" doc:"next_cursor of the previous page"`
+	Limit  int   `query:"limit" default:"100" minimum:"1" maximum:"500"`
+}
+
+// StreamQuery opens GET /v1/events/stream.
+type StreamQuery struct {
+	EventFilter
+	After       int64 `query:"after" required:"true" minimum:"0" doc:"head_cursor of a GET /v1/events page"`
+	LastEventID int64 `header:"Last-Event-ID" minimum:"1"`
+}
+
+// start is the seq to continue after. Last-Event-ID wins over after, because
+// EventSource sends it on every reconnect.
+func (q StreamQuery) start() int64 {
+	if q.LastEventID > 0 {
+		return q.LastEventID
+	}
+	return q.After
 }
 
 type sessionsOutput struct{ Body SessionsPage }
@@ -116,4 +176,65 @@ func (h *Handler) facets(ctx context.Context, f *EventFilter) (*facetsOutput, er
 		return nil, fmt.Errorf("count facets: %w", err)
 	}
 	return &facetsOutput{Body: facets}, nil
+}
+
+func (h *Handler) stream(ctx context.Context, q *StreamQuery, send sse.Sender) {
+	events := newCursor(q.start())
+	sessions, err := h.sessionCursor(ctx)
+	if err == nil {
+		err = h.sendChanges(ctx, send, q.EventFilter, events, sessions)
+	}
+
+	poll := time.NewTicker(h.cfg.Poll)
+	defer poll.Stop()
+	ping := time.NewTicker(h.cfg.Ping)
+	defer ping.Stop()
+	for err == nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-h.cfg.Shutdown:
+			return
+		case <-ping.C:
+			err = send.Comment("ping")
+		case <-poll.C:
+			err = h.sendChanges(ctx, send, q.EventFilter, events, sessions)
+		}
+	}
+	if ctx.Err() == nil {
+		h.log.WarnContext(ctx, "stream ended", slog.String("error", err.Error()))
+	}
+}
+
+// sessionCursor starts after the session changes the client loaded with GET
+// /v1/sessions. They count as sent, so a change that commits late below them
+// still goes out.
+func (h *Handler) sessionCursor(ctx context.Context) (*cursor, error) {
+	latest, err := h.store.LatestSessionChanges(ctx, ResumeOverlap)
+	c := newCursor(0)
+	for _, s := range latest {
+		c.take(s.SessionID, s.ChangeSeq)
+	}
+	return c, err
+}
+
+// sendChanges sends the event rows that match the filters and every session
+// change, each one once.
+func (h *Handler) sendChanges(ctx context.Context, send sse.Sender, f EventFilter, events, sessions *cursor) error {
+	err := sendNew(events, h.cfg.Page,
+		func(after int64, limit int) ([]event.AuditEvent, error) {
+			return h.store.EventsAfter(ctx, f, after, limit)
+		},
+		func(e event.AuditEvent) (string, int64) { return e.ID, e.Seq },
+		func(e event.AuditEvent) error {
+			return send(sse.Message{IDString: strconv.FormatInt(e.Seq, 10), Data: e})
+		})
+	if err != nil {
+		return err
+	}
+	// A session message has no id, so Last-Event-ID stays the seq of the last event.
+	return sendNew(sessions, h.cfg.Page,
+		func(after int64, limit int) ([]Session, error) { return h.store.SessionChangesAfter(ctx, after, limit) },
+		func(s Session) (string, int64) { return s.SessionID, s.ChangeSeq },
+		func(s Session) error { return send(sse.Message{Data: s}) })
 }

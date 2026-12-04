@@ -43,7 +43,7 @@ func run(log *slog.Logger) error {
 	}
 	defer pool.Close()
 
-	recorder, err := events.New(pool, cfg.eventsConfig())
+	recorder, err := events.New(pool, cfg.SensitivePaths)
 	if err != nil {
 		return err
 	}

@@ -4,7 +4,6 @@
 package events
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,39 +33,33 @@ type InvalidError struct{ Field, Message string }
 
 func (e *InvalidError) Error() string { return e.Field + ": " + e.Message }
 
-// Config sets the event rules. A zero Now means time.Now.
-type Config struct {
-	SensitivePaths []string
-	Now            func() time.Time
-}
-
 // Recorder stores client log entries as audit events.
 type Recorder struct {
 	store     Store
 	sensitive []string
-	now       func() time.Time
 }
 
-// New stores events on the app role pool.
-func New(pool *pgxpool.Pool, cfg Config) (*Recorder, error) {
-	return newRecorder(&pgStore{pool: pool}, cfg)
+// New stores events on the app role pool. sensitivePaths is BACKEND_SENSITIVE_PATHS.
+func New(pool *pgxpool.Pool, sensitivePaths []string) (*Recorder, error) {
+	return newRecorder(&pgStore{pool: pool}, sensitivePaths)
 }
 
-func newRecorder(store Store, cfg Config) (*Recorder, error) {
-	sensitive := SensitivePrefixes(cfg.SensitivePaths)
+func newRecorder(store Store, sensitivePaths []string) (*Recorder, error) {
+	sensitive := SensitivePrefixes(sensitivePaths)
 	if len(sensitive) == 0 {
 		return nil, errors.New("BACKEND_SENSITIVE_PATHS holds no path")
 	}
-	if cfg.Now == nil {
-		cfg.Now = time.Now
-	}
-	return &Recorder{store: store, sensitive: sensitive, now: cfg.Now}, nil
+	return &Recorder{store: store, sensitive: sensitive}, nil
 }
 
 // Record stores one client log entry of the Webfuse audit log. occurredAt is
 // the webhook created_at, a Webfuse server time.
 func (r *Recorder) Record(ctx context.Context, entry []byte, occurredAt time.Time) error {
 	sessionID, e, err := decodeEntry(entry)
+	if err != nil {
+		return err
+	}
+	rec, err := r.redact(sessionID, occurredAt, e)
 	if err != nil {
 		return err
 	}
@@ -79,10 +72,6 @@ func (r *Recorder) Record(ctx context.Context, entry []byte, occurredAt time.Tim
 	}
 	if occurredAt.Sub(started) > MaxSessionAge {
 		return &InvalidError{"session_id", "the session started more than 24 hours before the entry"}
-	}
-	rec, err := r.redact(sessionID, occurredAt, e)
-	if err != nil {
-		return err
 	}
 	if err := r.store.Insert(ctx, rec); err != nil {
 		return fmt.Errorf("insert event: %w", err)
@@ -122,43 +111,30 @@ func decodeEntry(entry []byte) (string, event.Event, error) {
 		}
 		return "", event.Event{}, &InvalidError{"entry", res.Errors[0].Error()}
 	}
+	// The decoder skips the extra keys.
 	var e event.Event
-	b, err := json.Marshal(raw)
-	if err == nil {
-		err = json.NewDecoder(bytes.NewReader(b)).Decode(&e)
-	}
-	if err != nil {
+	if err := json.Unmarshal(entry, &e); err != nil {
 		return "", event.Event{}, &InvalidError{"entry", err.Error()}
-	}
-	if err := checkURL(e.URL, false); err != nil {
-		return "", event.Event{}, &InvalidError{"url", err.Error()}
-	}
-	if f, ok := e.Detail.(event.FormSubmitted); ok && f.Form.Action != nil {
-		if err := checkURL(*f.Form.Action, true); err != nil {
-			return "", event.Event{}, &InvalidError{"form.action", err.Error()}
-		}
 	}
 	return sessionID, e, nil
 }
 
-// redact runs before the insert: the audit log is append-only.
+// redact checks the URLs and cuts them. It runs before the insert: the audit
+// log is append-only.
 func (r *Recorder) redact(sessionID string, occurred time.Time, e event.Event) (Record, error) {
-	var err error
-	if e.URL, err = Redact(e.URL); err != nil {
-		return Record{}, &InvalidError{"url", err.Error()}
-	}
-	// The filter columns come from the redacted URL, so they hold no id either.
-	loc, err := Locate(e.URL, r.sensitive)
+	u, err := parseURL(e.URL, false)
 	if err != nil {
 		return Record{}, &InvalidError{"url", err.Error()}
 	}
+	e.URL = Redact(u)
 	if f, ok := e.Detail.(event.FormSubmitted); ok && f.Form.Action != nil {
-		action, err := Redact(*f.Form.Action)
+		a, err := parseURL(*f.Form.Action, true)
 		if err != nil {
 			return Record{}, &InvalidError{"form.action", err.Error()}
 		}
+		action := Redact(a)
 		f.Form.Action = &action
 		e.Detail = f
 	}
-	return Record{SessionID: sessionID, OccurredAt: occurred, ReceivedAt: r.now(), Location: loc, Payload: e}, nil
+	return Record{SessionID: sessionID, OccurredAt: occurred, Location: Locate(u, r.sensitive), Payload: e}, nil
 }

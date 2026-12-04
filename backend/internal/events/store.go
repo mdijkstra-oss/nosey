@@ -16,7 +16,6 @@ import (
 type Record struct {
 	SessionID  string
 	OccurredAt time.Time
-	ReceivedAt time.Time
 	Location   Location
 	Payload    event.Event
 }
@@ -44,8 +43,8 @@ func (s *pgStore) SessionStart(ctx context.Context, sessionID string) (time.Time
 
 const insertEvent = `
 INSERT INTO audit_events
-    (session_id, client_event_id, kind, occurred_at, received_at, host, path, path_pattern, is_sensitive, payload)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+    (session_id, client_event_id, kind, occurred_at, host, path, path_pattern, is_sensitive, payload)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
 ON CONFLICT (session_id, client_event_id) DO NOTHING`
 
 func (s *pgStore) Insert(ctx context.Context, rec Record) error {
@@ -54,7 +53,7 @@ func (s *pgStore) Insert(ctx context.Context, rec Record) error {
 		return err
 	}
 	_, err = s.pool.Exec(ctx, insertEvent,
-		rec.SessionID, rec.Payload.ID, string(rec.Payload.Detail.EventKind()), rec.OccurredAt, rec.ReceivedAt,
+		rec.SessionID, rec.Payload.ID, string(rec.Payload.Detail.EventKind()), rec.OccurredAt,
 		rec.Location.Host, rec.Location.Path, rec.Location.PathPattern, rec.Location.Sensitive,
 		string(payload),
 	)

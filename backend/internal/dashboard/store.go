@@ -16,6 +16,55 @@ import (
 
 const maxFacetValues = 50
 
+// Facet names a filter that is also a facet. The column names come from this
+// closed set only, never from the request.
+type Facet string
+
+const (
+	FacetNone        Facet = ""
+	FacetKind        Facet = "kind"
+	FacetHost        Facet = "host"
+	FacetPathPattern Facet = "path_pattern"
+	FacetSensitive   Facet = "is_sensitive"
+	FacetSession     Facet = "session_id"
+)
+
+// psql builds Postgres statements with $n placeholders.
+var psql = sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
+
+// where is the filter as SQL, leaving out the one facet named by skip, so a
+// facet counts with every filter except its own.
+func (f EventFilter) where(skip Facet) sq.And {
+	w := sq.And{}
+	add := func(facet Facet, col string, values any, n int) {
+		if n > 0 && skip != facet {
+			w = append(w, sq.Eq{col: values})
+		}
+	}
+	add(FacetSession, "session_id", f.SessionIDs, len(f.SessionIDs))
+	add(FacetKind, "kind", f.Kinds, len(f.Kinds))
+	add(FacetHost, "host", f.Hosts, len(f.Hosts))
+	add(FacetPathPattern, "path_pattern", f.PathPatterns, len(f.PathPatterns))
+	add(FacetSensitive, "is_sensitive", f.sensitiveValues(), len(f.Sensitive))
+	return w
+}
+
+func (f EventFilter) sensitiveValues() []bool {
+	out := make([]bool, len(f.Sensitive))
+	for i, s := range f.Sensitive {
+		out[i] = s == "true"
+	}
+	return out
+}
+
+func (q SessionQuery) where() sq.And {
+	w := sq.And{}
+	if q.Cursor > 0 {
+		w = append(w, sq.Lt{"seq": q.Cursor})
+	}
+	return w
+}
+
 // Store reads the log. It only ever SELECTs.
 type Store interface {
 	Sessions(ctx context.Context, q SessionQuery) (SessionsPage, error)
