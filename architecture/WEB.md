@@ -122,10 +122,36 @@ web/
       events/       log list, SSE stream, older pages
       replay/       timeline, clock, highlight
     shared/
-      api/          fetch client, Zod schemas for the dashboard API
-      ui/           UI primitives
+      api/          ky client, SSE wrapper, Zod schemas for the dashboard API
+      elm/          the store that runs update.ts and its effects
+      ui/           UI primitives, Intl formats
+    testing/        builders for tests. Only *.test.ts files import it (dependency-cruiser rule)
 ```
 
 - Slices do not import each other. `app/` may import slices. Slices do not import `app/`.
 - The page holds the filter state, passes it to each slice as props, and receives messages from them. Example: the replay button sends a message to the page, and the page sets the session filter.
 - The dashboard API schemas are in `shared/api`, because more than one slice reads events.
+
+## Libraries
+
+Each concern has one library. The slices keep their own logic in pure `update.ts` files.
+
+| Concern | Library | Use |
+|---|---|---|
+| HTTP | [ky](https://github.com/sindresorhus/ky) | `GET` calls. `.json(schema)` checks each answer against its Zod schema. ky retries a `GET` 2 times on a network error and on 408, 413, 429, 500, 502, 503 and 504. A request times out after 10 seconds. |
+| Wire types | Zod 4 | Schemas in `shared/api/schemas.ts`. Zod runs `jitless`, because the CSP blocks `new Function`. |
+| Browser APIs | [VueUse](https://vueuse.org) | `useRafFn` (replay clock), `useElementSize` (timeline width), `useIntersectionObserver` (older pages), `useEventListener` (`popstate`), `useThrottleFn` (facet refresh). |
+| Dates and durations | `Intl.DateTimeFormat`, `Intl.DurationFormat` | `shared/ui/format.ts`. The log clock uses the `en-GB` locale, so it always reads `12:01:03.210`. |
+
+Two VueUse functions are not used:
+
+- `useEventSource` sets its status to `CLOSED` on every error, also while the browser reconnects. The stream badge needs "reconnecting" and "offline" as two states. It also gives only the last message as a ref, not one callback per message. `shared/api/stream.ts` wraps `EventSource` instead.
+- `useUrlSearchParams` cannot tell a back or forward step from a write of its own. Only back and forward end a replay. The page writes the URL with `history.pushState` and listens for `popstate`.
+
+`Intl.DurationFormat` needs Chrome 129, Firefox 136 or Safari 16.4 or newer.
+
+## Errors
+
+- The backend sends errors as RFC 9457 problem details (`application/problem+json`). A validation error has status `422`.
+- `errorMessage` in `shared/api/client.ts` turns a ky error into one line of text: the status, the `detail` and each `errors[]` entry (`location` and `message`). A `401` asks the user to reload the page.
+- The problem schema accepts members it does not know, because RFC 9457 lets a server add members. An error body that is not a problem still shows the status.

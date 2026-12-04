@@ -47,6 +47,7 @@ Architecture and decisions live in `architecture/`:
 - A feature does not import another feature. 🧹 `depcruise`
 - `shared/` imports no feature. 🧹 `depcruise`
 - `update.ts` is pure: no network, timers or Vue imports. 🧹 `depcruise`, ESLint `no-restricted-globals` (web)
+- Only `*.test.ts` files import `src/testing/` (web). 🧹 `depcruise` (`testing-only-in-tests`)
 
 **⚠️ Not enforced**
 - Side effects run only in the slice composable. 📝
