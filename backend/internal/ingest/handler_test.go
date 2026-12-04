@@ -178,8 +178,6 @@ func TestHandlerStoresTheBodyAsSent(t *testing.T) {
 
 			// ⚡ When the extension posts a valid body
 			rec := postEvent(api, body, "sLive")
-
-			// ✅ Then it is stored, and the stored payload is the same JSON
 			if rec.Code != http.StatusCreated || len(store.inserted) != 1 {
 				t.Fatalf("status %d, inserted %d: %s", rec.Code, len(store.inserted), rec.Body.String())
 			}
@@ -187,6 +185,8 @@ func TestHandlerStoresTheBodyAsSent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
+			// ✅ Then the stored payload is the same JSON
 			if !jsonEqual(stored, []byte(body)) {
 				t.Errorf("stored %s, want %s", stored, body)
 			}

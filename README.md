@@ -23,6 +23,7 @@ Real-time activity analyzer for Webfuse sessions.
 /extension            Webfuse extension (Manifest V3)
 /gateway              Caddy gateway, the only public entry
 /packages/api         TypeScript types generated from backend/openapi.json
+/packages/eslint-rules custom ESLint rule
 /infra                OpenTofu (Scaleway, DNS, GitHub Environment)
 ```
 

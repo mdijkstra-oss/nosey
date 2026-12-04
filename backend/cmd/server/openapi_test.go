@@ -24,8 +24,6 @@ func TestOpenAPIDocumentIsCommitted(t *testing.T) {
 	// ⚡ When the OpenAPI document is served
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openapi.json", nil))
-
-	// ✅ Then it equals the committed spec
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d", rec.Code)
 	}
@@ -44,6 +42,8 @@ func TestOpenAPIDocumentIsCommitted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// ✅ Then it equals the committed spec
 	if !bytes.Equal(spec.Bytes(), committed) {
 		t.Errorf("%s is out of date: run make openapi", specFile)
 	}

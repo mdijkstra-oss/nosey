@@ -18,6 +18,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@nosey/api": "workspace:*",
+    "@nosey/eslint-rules": "workspace:*",
     "@types/node": "^26.6.11",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/tsconfig": "^0.9.1",

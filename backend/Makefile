@@ -1,7 +1,12 @@
 .PHONY: vet lint test test-unit up down dev openapi
 
+GIVENWHENTHEN := $(CURDIR)/bin/givenwhenthen
+
+# go vet with the standard analyzers, then with givenwhenthen.
 vet:
 	go vet ./...
+	go build -o $(GIVENWHENTHEN) ./analyzers/cmd/givenwhenthen
+	go vet -vettool=$(GIVENWHENTHEN) ./...
 
 lint:
 	go-arch-lint check

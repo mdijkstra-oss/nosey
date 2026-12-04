@@ -55,8 +55,13 @@ Architecture and decisions live in `architecture/`:
 
 ## Tests
 
+**✅ Enforced**
+- Every Go and Vitest test has `📦 Given …`, `⚡ When …`, `✅ Then …` comments in that order. Each marker has a description and code under it. No code comes before Given. In table-driven tests, the innermost function with markers is checked. 🧹 `make vet` (`givenwhenthen`), ESLint `@nosey/given-when-then`
+- Go: before Then, `t.Fatal` and `t.Fatalf` can stop the test on a setup error. Other `testing.TB` assertions (`t.Error*`, `t.Fail*`) come only after Then. After Then, only assertions come: a `t.Error*` or `t.Fatal*` call, or an `if`, `for` or block that holds only assertions. 🧹 `make vet` (`givenwhenthen`)
+- Vitest: `expect(…)` comes only after Then. `assert(…)` can narrow a type in any section. After Then, only `expect(…)` and `assert(…)` statements come. 🧹 ESLint `@nosey/given-when-then`
+- Each custom check has its own tests. 🧪 `go test ./analyzers/...`, Vitest in `packages/eslint-rules`
+
 **⚠️ Not enforced**
-- Every Go and Vitest test has `📦 Given`, `⚡ When` and `✅ Then` comments in that order (`architecture/ARCHITECTURE.md`, Testing). 📝
 
 ## Wire contract
 

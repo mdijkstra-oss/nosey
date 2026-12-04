@@ -36,6 +36,7 @@ One monorepo:
 /gateway              Caddy gateway
 /scripts              deploy-container.sh (backend, gateway), deploy-web.sh
 /packages/api         TypeScript types generated from backend/openapi.json
+/packages/eslint-rules custom ESLint rule given-when-then
 /infra                OpenTofu
 ```
 
@@ -169,10 +170,10 @@ Every test body has three sections, marked with comments, in this order:
 
 ```
 // 📦 Given <description>
-<setup code, no assertions>
+<setup code, setup guards only>
 
 // ⚡ When <description>
-<the action under test, no assertions>
+<the action under test, setup guards only>
 
 // ✅ Then <description>
 <assertions only>
@@ -180,10 +181,17 @@ Every test body has three sections, marked with comments, in this order:
 
 - Each marker has a description on the same line and at least one statement under it.
 - No code comes before `📦 Given`.
-- In table-driven tests, the markers go in the `t.Run` closure or the `it` callback.
-- Then holds the checks of the behaviour. A setup or I/O error stops the test at once with `t.Fatal`, in any section.
-- To narrow a type in Then, use Vitest `assert(…)`, not a conditional inside `expect(…)`.
-- No check enforces this convention. Reviewers do.
+- A setup guard stops the test at once when setup or I/O fails. It does not check the behaviour under test.
+
+| | Go | TypeScript (Vitest) |
+|---|---|---|
+| Setup guard (any section) | `t.Fatal`, `t.Fatalf` | `assert(…)`, which also narrows a type |
+| Assertion (Then only) | `t.Error*`, `t.Fatal*`, `t.Fail*`, or an `if`, `for` or block that holds only these | `expect(…)` or `assert(…)` statement |
+| Errors and rejections | A setup error stops the test with `t.Fatal` where it occurs. An error under test is stored in When and checked in Then. | `expect(…).toThrow()` or `await expect(…).rejects` under Then |
+| Table-driven tests | The markers go in the `t.Run` closure. The check applies to the innermost function that has markers. | The markers go in the `it` / `test` callback. |
+| Check | `givenwhenthen` `go/analysis` analyzer, run by `make vet` | ESLint rule `@nosey/given-when-then` |
+
+Each check has its own tests.
 
 ## Wire contract between Go and TypeScript
 

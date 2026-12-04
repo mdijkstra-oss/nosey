@@ -56,8 +56,9 @@ func TestPgStoreAnyOrderAndRepeatsEndInTheSameState(t *testing.T) {
 				}
 			}
 
-			// ✅ Then the session has the start and the first end time
 			row := readSession(t, db, id)
+
+			// ✅ Then the session has the start and the first end time
 			if !row.Started.Equal(started) || row.Ended == nil || !row.Ended.Equal(ended) || row.SpaceID != "23" {
 				t.Errorf("row = %+v", row)
 			}

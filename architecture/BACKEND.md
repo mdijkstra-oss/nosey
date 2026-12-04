@@ -20,6 +20,9 @@ backend/
     migrations/        embedded goose migrations (00001_init.sql to 00004_session_change_seq.sql), grants.sql, Run
     postgres/          Connect: a pool, after a wait with backoff until the database answers
     pgtest/            test helper: a migrated test database per role, or a skip
+  analyzers/
+    givenwhenthen/     go/analysis analyzer for the test layout (ARCHITECTURE.md, Testing)
+    cmd/givenwhenthen/ vet tool that runs it (make vet)
   scripts/             fake-session.sh
   Dockerfile
   .go-arch-lint.yml

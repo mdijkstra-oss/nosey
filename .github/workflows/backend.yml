@@ -82,6 +82,11 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      - name: go vet with givenwhenthen
+        run: |
+          go build -o "${RUNNER_TEMP}/givenwhenthen" ./analyzers/cmd/givenwhenthen
+          go vet -vettool="${RUNNER_TEMP}/givenwhenthen" ./...
+
       - name: go-arch-lint
         run: |
           go install github.com/fe3dback/go-arch-lint@v1.19.3
