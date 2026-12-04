@@ -447,5 +447,5 @@ The hub closes streams instead of losing rows. A closed stream makes the browser
 ## Local development
 
 - `make up` in `backend/` starts `postgres:17` from `infra/local/compose.yaml` and creates the two roles (`INFRA.md`, Local database).
-- `make dev` in `backend/` runs the server with live reload (`air`, a Go `tool` in `go.mod`, config in `.air.toml`). It rebuilds and restarts on every `.go` or `.sql` change. It reads `backend/.env` (copy of `.env.example`). `github.com/joho/godotenv` loads it and does not replace a variable that the environment already holds. A missing file is not an error.
+- `make dev` in `backend/` runs the server with live reload (`air`, pinned in the `Makefile` and run with `go run`, so its dependencies stay out of `go.mod`. Config in `.air.toml`). It rebuilds and restarts on every `.go` or `.sql` change. It reads `backend/.env` (copy of `.env.example`). `github.com/joho/godotenv` loads it and does not replace a variable that the environment already holds. A missing file is not an error.
 - `scripts/fake-session.sh` sends a signed `space.session.started` webhook and a few ingest events, so the dashboard has data without Webfuse. `BASE_URL` selects the target: `http://localhost:8080` (default, `go run`) or `http://localhost:8380` (the local stack with the gateway, `GATEWAY.md`).

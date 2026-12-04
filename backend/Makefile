@@ -17,7 +17,7 @@ test:
 
 # The backend with live reload (air). Restarts on every .go or .sql change.
 dev:
-	go tool air
+	go run github.com/air-verse/air@v1.67.4
 
 up:
 	docker compose -f ../infra/local/compose.yaml up -d --wait
