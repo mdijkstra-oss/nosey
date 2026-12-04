@@ -6,13 +6,18 @@ Go module in `/backend`, module path `github.com/mdijkstra-oss/nosey/backend`. C
 
 ```
 backend/
-  cmd/server/          composition root: config, Huma API on chi, wiring, migration at start, HTTP server
+  cmd/server/
+    main.go            start-up: config, migrate, connect, build slices, serve
+    config.go          environment variables
+    router.go          Huma API on chi, /healthz, access log
+    server.go          HTTP server with graceful shutdown
   internal/
     webhook/           POST /webhooks/webfuse
     ingest/            POST /v1/events, URL handling
     dashboard/         basic auth, sessions, events, facets, SSE stream, LISTEN connection
     wiretime/          the wire time format, shared by ingest and dashboard
-    migrations/        embedded goose migrations (00001_init.sql, 00002_audit_event_seq.sql), grants.sql, Apply
+    migrations/        embedded goose migrations (00001_init.sql, 00002_audit_event_seq.sql), grants.sql, Run
+    postgres/          Connect: a pool, after a wait with backoff until the database answers
     pgtest/            test helper: a migrated test database per role, or a skip
   analyzers/
     cmd/noseyvet/      vet tool that runs givenwhenthen and nooffset (make vet)
@@ -24,7 +29,9 @@ backend/
 ```
 
 - One package per feature under `internal/`. Each slice holds its own Huma operations, storage and types. A slice has a `Register(huma.API)` method. `cmd/server` calls it.
-- The import rules are in `backend/.go-arch-lint.yml` only. Summary: a slice imports the shared package `wiretime` only (and `pgtest` in tests). A shared package imports no slice. Only `cmd/` imports slices.
+- Each slice builds its Postgres store from the app pool: `ingest.New(pool, cfg, log)`, `webhook.New(pool, secret, log)`, `dashboard.New(pool, cfg, log)`. The dashboard also owns the LISTEN connection. `cmd/server` runs its `Listen(ctx)` in a goroutine.
+- Tests replace a store through the `export_test.go` file of the slice (`NewWithStore`, or `NewAPI` and `NewHub` in `dashboard`). These seams are not in the production build.
+- The import rules are in `backend/.go-arch-lint.yml` only. Summary: a slice imports the shared package `wiretime` only (and `pgtest` in tests). A shared package imports no slice. Only `cmd/` and `migrations` import `postgres`. Only `cmd/` imports slices.
 - Libraries do the plumbing: Huma v2 on chi (routing, input parsing, validation, errors, SSE), `Masterminds/squirrel` (SQL builder), `caarlos0/env` (config), `rs/cors`, `tollbooth` (rate limits), `pgxlisten` (LISTEN), `cenkalti/backoff` (start retries), `pressly/goose` (migrations).
 - A slice that needs a capability from another slice declares a small interface. `cmd/server` injects the implementation.
 - The Go version is the latest stable release at build time, pinned with the `toolchain` line in `go.mod`.
@@ -286,11 +293,14 @@ REVOKE ALL ON SEQUENCE audit_events_seq_seq FROM PUBLIC, nosey_app;
 
 ### Migration at start
 
-1. Connect with `DATABASE_OWNER_URL`. Retry with backoff (1 s, doubling, at most 10 s) for up to 60 s, then exit with an error. Scaleway says private network connections "can occasionally fail" and tells you to add retry logic.
+`cmd/server` calls `migrations.Run(ctx, DATABASE_OWNER_URL, log)` before it opens the request pool. `Run` does these steps:
+
+1. Connect with `DATABASE_OWNER_URL`. `postgres.Connect` retries with backoff (1 s, doubling, at most 10 s) for up to 60 s, then the start fails. Scaleway says private network connections "can occasionally fail" and tells you to add retry logic.
 2. `github.com/pressly/goose/v3` applies the embedded migrations that are not applied yet, each in one transaction. Its Postgres session locker takes an advisory lock on a fixed key, so two instances that start together do not migrate at the same time.
 3. Run `grants.sql` in one transaction that holds `pg_advisory_xact_lock` on the same key.
 4. Unlock and close the owner connection. The start gives up after 2 minutes in total, including the wait for the lock.
-5. Open the request pool with `DATABASE_URL`.
+
+Then `cmd/server` opens the request pool with `postgres.Connect(ctx, DATABASE_URL, log)`, with the same retry rule.
 
 `00001_init.sql` uses `IF NOT EXISTS`, because databases created before goose already hold the tables.
 

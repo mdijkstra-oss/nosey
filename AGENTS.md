@@ -32,7 +32,7 @@ Architecture and decisions live in `architecture/`:
 - No import cycles between packages. 🔒 `go build`
 - A slice imports only the shared packages `wiretime` and, in tests, `pgtest`. 🧹 `go-arch-lint check`
 - Slices do not import each other. 🧹 `go-arch-lint check`
-- A shared package (`wiretime`, `migrations`, `pgtest`) imports no slice. 🧹 `go-arch-lint check`
+- A shared package (`wiretime`, `migrations`, `postgres`, `pgtest`) imports no slice. 🧹 `go-arch-lint check`
 - Only `cmd/` imports slices. 🧹 `go-arch-lint check`
 - Queries page with a keyset cursor, never `OFFSET` in SQL and never squirrel `Offset`. 🧹 `go vet -vettool=noseyvet` (`nooffset`)
 
