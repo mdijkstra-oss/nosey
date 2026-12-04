@@ -42,7 +42,7 @@ Where a decision goes:
 - Methods follow their type: constructors first, then exported methods, then unexported ones. So `Register` follows `New` in every handler. 🧹 `golangci-lint run` (`funcorder`)
 
 **⚠️ Not enforced**
-- Every slice uses the same file roles: `handler.go` for HTTP, `store.go` for SQL, a file per concept for the rules (`architecture/BACKEND.md`, Layout). 📝
+- A slice splits its files by role: `handler.go` for what it gives to Huma, `store.go` for all its SQL, one file per concept for the rest. A slice with no SQL and no rules is one file (`architecture/BACKEND.md`, Layout). 📝
 - A slice that needs another slice declares an interface. `cmd/server` injects the implementation. 📝
 - `GET /v1/events`, `/v1/events/stream` and `/v1/events/facets` parse their filters into one shared Go struct (`EventFilter`). No check fails when a route gets its own struct. 📝
 

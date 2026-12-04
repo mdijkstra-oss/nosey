@@ -5,7 +5,7 @@ Go module in `/backend`. Cross-part decisions (stack, wire contract, audit log, 
 ## Layout
 
 - One package per feature (slice) under `internal/`. A slice has a `Register(huma.API)` method. `cmd/server` calls it.
-- Every slice uses the same file roles. `handler.go` holds the HTTP side only: `Register`, the Huma operations, input and output structs, middleware, and the map from slice errors to status codes. `store.go` holds the SQL only: the `Store` interface and `pgStore`. Each other file holds the rules of one concept and has its name (`url.go`, `signature.go`, `cursor.go`).
+- A slice splits its files by role. `handler.go` holds what the slice gives to Huma: `Register` and, where the slice has them, the operations, their input structs, middleware, and the status code for a slice error. `store.go` holds all the SQL of the slice: the `Store` interface and `pgStore`. Each other file holds one concept and has its name (`url.go`, `signature.go`, `cursor.go`), or the name of the slice for its main rule (`events.go`, `webhook.go`). The response types that the store returns are in `types.go` (`dashboard`). A slice with one route, no SQL and no rules is one file with the slice name (`health`).
 - A slice that needs a capability from another slice declares a small interface. `cmd/server` injects the implementation.
 - The event type exists one time, in the shared package `internal/event`. The `events` slice (the entry that the extension logs) and the `dashboard` slice (the row that the dashboard reads) both use it, and a slice does not import another slice.
 - Tests replace a store through the `export_test.go` file of the slice (`NewWithStore`), so the seam is not in the production build.
