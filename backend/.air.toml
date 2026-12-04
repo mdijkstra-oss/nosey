@@ -1,0 +1,16 @@
+# Live reload for local development: make dev.
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o ./tmp/server ./cmd/server"
+  entrypoint = ["./tmp/server"]
+  include_ext = ["go", "sql"]
+  exclude_dir = ["tmp", "bin", "scripts", "analyzers"]
+  exclude_regex = ["_test\\.go$"]
+  # Gives the old process time for a graceful shutdown before the new one binds the port.
+  send_interrupt = true
+  kill_delay = "2s"
+
+[misc]
+  clean_on_exit = true

@@ -33,7 +33,7 @@ Needs Docker, Go, Node (current LTS) and pnpm.
 
 1. `cp backend/.env.example backend/.env`, `cp web/.env.example web/.env`.
 2. `make -C backend up` (PostgreSQL 17 with the two roles, from `infra/local/compose.yaml`).
-3. `cd backend && go run ./cmd/server` (runs the migration, listens on `:8080`).
+3. `make -C backend dev` (live reload; runs the migration, listens on `:8080`).
 4. `pnpm install && pnpm --filter web dev`, then open the URL Vite prints. The dev server asks for no login.
 5. `backend/scripts/fake-session.sh` sends a signed session-start webhook and a few events, so you see data without Webfuse.
 

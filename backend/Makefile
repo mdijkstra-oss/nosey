@@ -1,4 +1,4 @@
-.PHONY: vet lint test test-unit up down
+.PHONY: vet lint test test-unit up down dev
 
 NOSEYVET := $(CURDIR)/bin/noseyvet
 
@@ -14,6 +14,10 @@ lint:
 # Integration tests skip unless NOSEY_TEST_DATABASE_URL and NOSEY_TEST_APP_DATABASE_URL are set (see .env.example).
 test:
 	go test ./...
+
+# The backend with live reload (air). Restarts on every .go or .sql change.
+dev:
+	go tool air
 
 up:
 	docker compose -f ../infra/local/compose.yaml up -d --wait

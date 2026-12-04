@@ -113,6 +113,11 @@ Architecture and decisions live in `architecture/`:
 **⚠️ Not enforced**
 - Every config name the code reads is in that app's `.env.example`. Target: 🚪 CI script
 
+## Local development
+
+**⚠️ Not enforced**
+- A dev server always runs with live reload, so it never serves stale code: backend `make dev` (air), web `pnpm --filter web dev` (Vite). Do not run `go run` or a built image as the dev server. 📝
+
 ## Docs
 
 **✅ Enforced**
