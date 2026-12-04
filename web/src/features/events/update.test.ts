@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyFilters } from '../../shared/api/filters'
-import { makeEvent, makePage } from '../../shared/api/testing'
+import { makeEvent, makePage } from '../../testing/builders'
 import type { EventsModel } from './model'
 import { init, insertEvent, update } from './update'
 

@@ -77,14 +77,3 @@ export function clusterMarkers(
   flush()
   return markers
 }
-
-/** Elapsed time on the track, as m:ss.mmm (h:mm:ss.mmm from one hour). */
-export function formatElapsed(ms: number): string {
-  const total = Math.max(0, Math.floor(ms))
-  const millis = String(total % 1000).padStart(3, '0')
-  const seconds = Math.floor(total / 1000) % 60
-  const minutes = Math.floor(total / 60_000) % 60
-  const hours = Math.floor(total / 3_600_000)
-  const ss = String(seconds).padStart(2, '0')
-  return hours > 0 ? `${String(hours)}:${String(minutes).padStart(2, '0')}:${ss}.${millis}` : `${String(minutes)}:${ss}.${millis}`
-}

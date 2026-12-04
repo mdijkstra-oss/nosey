@@ -1,28 +1,37 @@
-const pad = (value: number, length = 2): string => String(value).padStart(length, '0')
+// The dashboard text is English, so the formats use a fixed English locale and do not follow the browser.
+const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hourCycle: 'h23' })
+const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
+const longDuration = new Intl.DurationFormat('en', { style: 'narrow' })
+const shortDuration = new Intl.DurationFormat('en', { style: 'narrow', secondsDisplay: 'always' })
+const elapsed = new Intl.DurationFormat('en', { style: 'digital', hoursDisplay: 'auto', fractionalDigits: 3 })
 
 /** Local wall-clock time with milliseconds, as in a log viewer: 12:01:03.210. */
 export function formatClock(iso: string): string {
-  const date = new Date(iso)
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`
+  return clock.format(new Date(iso))
 }
 
 export function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  })
+  return dateTime.format(new Date(iso))
 }
 
+/** A session length, to the second below one hour and to the minute above: 42s, 3m 5s, 1h 5m. */
 export function formatDuration(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000))
-  if (seconds < 60) return `${String(seconds)}s`
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${String(minutes)}m ${pad(seconds % 60)}s`
-  return `${String(Math.floor(minutes / 60))}h ${pad(minutes % 60)}m`
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor(seconds / 60) % 60
+  if (hours > 0) return longDuration.format({ hours, minutes })
+  return shortDuration.format({ minutes, seconds: seconds % 60 })
+}
+
+/** A position on the replay track: 01:05.123, or 1:02:05.007 from one hour. */
+export function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms))
+  return elapsed.format({
+    hours: Math.floor(total / 3_600_000),
+    minutes: Math.floor(total / 60_000) % 60,
+    seconds: Math.floor(total / 1000) % 60,
+    milliseconds: total % 1000,
+  })
 }
 
 export function shortId(id: string, length = 8): string {

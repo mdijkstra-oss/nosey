@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { makeSession } from '../../shared/api/testing'
+import { makeSession } from '../../testing/builders'
 import { orderedSessions } from './model'
 import { init, update } from './update'
 

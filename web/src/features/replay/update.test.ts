@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { makeEvent, makePage, makeSession } from '../../shared/api/testing'
+import { makeEvent, makePage, makeSession } from '../../testing/builders'
 import type { ReadyReplay, ReplayModel } from './model'
 import { init, PAGE_SIZE, update } from './update'
 

@@ -30,8 +30,15 @@ module.exports = {
       from: { path: '(^|/)update\\.ts$' },
       to: {
         reachable: true,
-        path: ['^vue$', 'node_modules/(vue|@vue)/', '(^|/)use[A-Z][^/]*\\.ts$', '^src/shared/api/(client|stream)\\.ts$', '^src/shared/elm/store\\.ts$', '\\.vue$'],
+        path: ['^vue$', 'node_modules/(vue|@vue|@vueuse)/', '^ky$', 'node_modules/ky/', '(^|/)use[A-Z][^/]*\\.ts$', '^src/shared/api/(client|stream)\\.ts$', '^src/shared/elm/store\\.ts$', '\\.vue$'],
       },
+    },
+    {
+      name: 'testing-only-in-tests',
+      comment: 'src/testing holds test builders. Only *.test.ts files import it, and those are excluded from this scan.',
+      severity: 'error',
+      from: { pathNot: '^src/testing/' },
+      to: { path: '^src/testing/' },
     },
     {
       name: 'no-circular',

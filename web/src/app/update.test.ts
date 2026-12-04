@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyFilters } from '../shared/api/filters'
-import { makeSession } from '../shared/api/testing'
+import { makeSession } from '../testing/builders'
 import { init, update } from './update'
 import { filtersFromSearch, searchFromFilters } from './url'
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { openStream, parseStreamMessage, type StreamMessage, type StreamSource } from './stream'
-import { makeEvent, makeSession } from './testing'
+import { makeEvent, makeSession } from '../../testing/builders'
 
 class FakeSource implements StreamSource {
   readyState = 0

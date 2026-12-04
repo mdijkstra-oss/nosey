@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
-import { formatDateTime, shortId } from '../../shared/ui/format'
+import { useElementSize } from '@vueuse/core'
+import { computed, useTemplateRef } from 'vue'
+import { formatDateTime, formatElapsed, shortId } from '../../shared/ui/format'
 import StatusNotice from '../../shared/ui/StatusNotice.vue'
 import { SPEEDS, type ReplayModel, type Speed } from './model'
 import type { ReplayMsg } from './msg'
-import { clamp, clusterMarkers, currentIndex, formatElapsed } from './timeline'
+import { clamp, clusterMarkers, currentIndex } from './timeline'
 
 const props = defineProps<{ model: Exclude<ReplayModel, { phase: 'idle' }> }>()
 const emit = defineEmits<{ msg: [ReplayMsg]; exit: [] }>()
@@ -12,16 +13,7 @@ const emit = defineEmits<{ msg: [ReplayMsg]; exit: [] }>()
 const MARKER_GAP_PX = 8
 
 const track = useTemplateRef<HTMLElement>('track')
-const trackWidth = ref(0)
-let resizeObserver: ResizeObserver | null = null
-
-onMounted(() => {
-  resizeObserver = new ResizeObserver(([entry]) => {
-    trackWidth.value = entry?.contentRect.width ?? 0
-  })
-  if (track.value) resizeObserver.observe(track.value)
-})
-onBeforeUnmount(() => resizeObserver?.disconnect())
+const { width: trackWidth } = useElementSize(track)
 
 const ready = computed(() => (props.model.phase === 'ready' ? props.model : null))
 

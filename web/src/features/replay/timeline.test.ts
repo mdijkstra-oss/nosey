@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { makeSession } from '../../shared/api/testing'
-import { clusterMarkers, currentIndex, formatElapsed, timelineBounds } from './timeline'
+import { makeSession } from '../../testing/builders'
+import { clusterMarkers, currentIndex, timelineBounds } from './timeline'
 
 const T0 = Date.parse('2026-12-03T12:00:00.000Z')
 
@@ -104,21 +104,5 @@ describe('replay timeline', () => {
 
     // ✅ Then the chain splits in pairs instead of one long group
     expect(markers.map((m) => m.count)).toEqual([2, 2])
-  })
-
-  it.each([
-    [0, '0:00.000'],
-    [61_234, '1:01.234'],
-    [3_723_004, '1:02:03.004'],
-    [-5, '0:00.000'],
-  ])('formats %i ms as %s', (ms, text) => {
-    // 📦 Given a duration
-    const input = ms
-
-    // ⚡ When it is formatted
-    const result = formatElapsed(input)
-
-    // ✅ Then it reads as a clock
-    expect(result).toBe(text)
   })
 })

@@ -1,6 +1,4 @@
-import type { AuditEvent, EventsPage, Session } from './schemas'
-
-// Builders for tests. Not imported by app code.
+import type { AuditEvent, EventsPage, Session } from '../shared/api/schemas'
 
 let counter = 0
 
