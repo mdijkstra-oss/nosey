@@ -34,9 +34,29 @@ export function startNavigation(onNavigation: (event: KeyEvent) => void): () => 
   }
 
   check()
-  window.addEventListener('popstate', check, { signal })
-  document.addEventListener('visibilitychange', pollWhileVisible, { signal })
-  pollWhileVisible()
+  // The DOM types say the Navigation API is always there. Firefox before 147 and Safari before 26.2 do not have it
+  // (https://caniuse.com/mdn-api_navigation).
+  const navigation = (window as Partial<Pick<Window, 'navigation'>>).navigation
+  if (navigation !== undefined) {
+    // Fires after each same-document change of the URL, also for pushState and replaceState, when location holds
+    // the new URL. The navigate event fires before that, and a page can still cancel it.
+    navigation.addEventListener('currententrychange', check, { signal })
+  } else {
+    window.addEventListener('popstate', check, { signal })
+    document.addEventListener('visibilitychange', pollWhileVisible, { signal })
+    pollWhileVisible()
+  }
+  // A page from the back/forward cache runs no script again and keeps its last URL, so nothing above sees it
+  // (https://web.dev/articles/bfcache).
+  window.addEventListener(
+    'pageshow',
+    (event) => {
+      if (!event.persisted) return
+      lastUrl = undefined
+      check()
+    },
+    { signal },
+  )
 
   return () => {
     controller.abort()

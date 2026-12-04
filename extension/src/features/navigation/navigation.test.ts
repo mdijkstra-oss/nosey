@@ -7,6 +7,18 @@ function setVisibility(state: DocumentVisibilityState): void {
   document.dispatchEvent(new Event('visibilitychange'))
 }
 
+// happy-dom has no Navigation API. This stands in for it: a route change fires currententrychange.
+function withNavigationApi(): { route(path: string): void } {
+  const navigation = new EventTarget()
+  Object.defineProperty(window, 'navigation', { configurable: true, value: navigation })
+  return {
+    route(path) {
+      history.pushState(null, '', path)
+      navigation.dispatchEvent(new Event('currententrychange'))
+    },
+  }
+}
+
 const paths = (events: readonly KeyEvent[]): string[] => events.map((event) => new URL(event.url).pathname)
 
 describe('startNavigation', () => {
@@ -18,6 +30,7 @@ describe('startNavigation', () => {
   })
   afterEach(() => {
     stop()
+    Reflect.deleteProperty(window, 'navigation')
     vi.useRealTimers()
     setVisibility('visible')
     history.replaceState(null, '', '/')
@@ -84,7 +97,40 @@ describe('startNavigation', () => {
     expect(paths(events)).toEqual(['/a', '/b'])
   })
 
-  it('polls every 500 ms only while the page is visible', () => {
+  it('sends one navigation for each of two fast route changes when the browser has the Navigation API', () => {
+    // 📦 Given running capture in a browser with the Navigation API
+    const api = withNavigationApi()
+    history.replaceState(null, '', '/')
+    start()
+
+    // ⚡ When the app changes the route twice in one task, then only the fragment
+    api.route('/a')
+    api.route('/b')
+    api.route('/b#part')
+    const timers = vi.getTimerCount()
+
+    // ✅ Then each route change sent its navigation at once, and no poll runs
+    expect(paths(events)).toEqual(['/', '/a', '/b'])
+    expect(timers).toBe(0)
+  })
+
+  it.each([
+    [true, ['/cart', '/cart']],
+    [false, ['/cart']],
+  ])('sends a navigation on pageshow only when the page came from the back/forward cache (persisted %s)', (persisted, expected) => {
+    // 📦 Given a page that sent its navigation
+    history.replaceState(null, '', '/cart')
+    start()
+
+    // ⚡ When the page is shown again
+    // happy-dom's PageTransitionEvent does not take persisted from its init.
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }))
+
+    // ✅ Then only a restored page sends a new navigation for the same URL
+    expect(paths(events)).toEqual(expected)
+  })
+
+  it('polls every 500 ms only while the page is visible, in a browser without the Navigation API', () => {
     // 📦 Given running capture on a visible page
     setVisibility('visible')
     start()
