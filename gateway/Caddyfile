@@ -16,7 +16,6 @@
 		header_up Host {http.reverse_proxy.upstream.host}
 		header_up X-Forwarded-For {client_ip}
 		header_up -Authorization
-		flush_interval -1
 	}
 }
 
