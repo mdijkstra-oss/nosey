@@ -9,6 +9,7 @@ vet:
 	go vet -vettool=$(GIVENWHENTHEN) ./...
 
 lint:
+	golangci-lint run ./...
 	go-arch-lint check
 
 # Integration tests skip unless NOSEY_TEST_DATABASE_URL and NOSEY_TEST_APP_DATABASE_URL are set (see .env.example).

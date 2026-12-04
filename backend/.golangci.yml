@@ -1,0 +1,8 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    # A type, then its constructors, then its exported methods, then the unexported ones.
+    # So Register comes right after New in every handler.
+    - funcorder

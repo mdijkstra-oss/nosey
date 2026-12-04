@@ -25,26 +25,6 @@ type fakeStore struct {
 	afters   []int64
 }
 
-func (f *fakeStore) addEvents(events ...dashboard.Event) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.events = append(f.events, events...)
-	slices.SortFunc(f.events, func(a, b dashboard.Event) int { return int(a.Seq - b.Seq) })
-}
-
-func (f *fakeStore) addSessions(sessions ...dashboard.Session) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.sessions = append(f.sessions, sessions...)
-	slices.SortFunc(f.sessions, func(a, b dashboard.Session) int { return int(a.ChangeSeq - b.ChangeSeq) })
-}
-
-func (f *fakeStore) eventQueryStarts() []int64 {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.afters)
-}
-
 func (f *fakeStore) EventsAfter(_ context.Context, filter dashboard.EventFilter, after int64, limit int) ([]dashboard.Event, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -283,4 +263,24 @@ func endsWithin(s *sseStream, timeout time.Duration) bool {
 			return false
 		}
 	}
+}
+
+func (f *fakeStore) addEvents(events ...dashboard.Event) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, events...)
+	slices.SortFunc(f.events, func(a, b dashboard.Event) int { return int(a.Seq - b.Seq) })
+}
+
+func (f *fakeStore) addSessions(sessions ...dashboard.Session) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sessions = append(f.sessions, sessions...)
+	slices.SortFunc(f.sessions, func(a, b dashboard.Session) int { return int(a.ChangeSeq - b.ChangeSeq) })
+}
+
+func (f *fakeStore) eventQueryStarts() []int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.afters)
 }

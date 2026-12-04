@@ -56,18 +56,6 @@ func (s *pgStore) LatestSessionChanges(ctx context.Context, limit int) ([]Sessio
 		OrderBy("change_seq DESC").Limit(uint64(limit)))
 }
 
-func (s *pgStore) querySessions(ctx context.Context, sel sq.SelectBuilder) ([]Session, error) {
-	sql, args, err := sel.ToSql()
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.pool.Query(ctx, sql, args...)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, scanSession)
-}
-
 func scanSession(row pgx.CollectableRow) (Session, error) {
 	var (
 		s       Session
@@ -130,18 +118,6 @@ func (s *pgStore) EventsAfter(ctx context.Context, f EventFilter, after int64, l
 	return s.queryEvents(ctx, psql.Select(eventColumns).From("audit_events").
 		Where(f.where(FacetNone)).Where(sq.Gt{"seq": after}).
 		OrderBy("seq ASC").Limit(uint64(limit)))
-}
-
-func (s *pgStore) queryEvents(ctx context.Context, sel sq.SelectBuilder) ([]Event, error) {
-	sql, args, err := sel.ToSql()
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.pool.Query(ctx, sql, args...)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, scanEvent)
 }
 
 func scanEvent(row pgx.CollectableRow) (Event, error) {
@@ -223,4 +199,28 @@ func collectFacet[T string | bool](results pgx.BatchResults) ([]FacetValue[T], e
 		err := row.Scan(&v.Value, &v.Count)
 		return v, err
 	})
+}
+
+func (s *pgStore) querySessions(ctx context.Context, sel sq.SelectBuilder) ([]Session, error) {
+	sql, args, err := sel.ToSql()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanSession)
+}
+
+func (s *pgStore) queryEvents(ctx context.Context, sel sq.SelectBuilder) ([]Event, error) {
+	sql, args, err := sel.ToSql()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanEvent)
 }

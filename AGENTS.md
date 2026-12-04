@@ -34,6 +34,7 @@ Architecture and decisions live in `architecture/`:
 - Slices do not import each other. 🧹 `go-arch-lint check`
 - A shared package (`wiretime`, `migrations`, `postgres`, `pgtest`) imports no slice. 🧹 `go-arch-lint check`
 - Only `cmd/` imports slices. 🧹 `go-arch-lint check`
+- Methods follow their type: constructors first, then exported methods, then unexported ones. So `Register` follows `New` in every handler. 🧹 `golangci-lint run` (`funcorder`)
 
 **⚠️ Not enforced**
 - Every slice uses the same file roles: `handler.go` for HTTP, `store.go` for SQL, a file per concept for the rules (`architecture/BACKEND.md`, Layout). 📝
