@@ -46,10 +46,11 @@ Architecture and decisions live in `architecture/`:
 **✅ Enforced**
 - A feature does not import another feature. 🧹 `depcruise`
 - `shared/` imports no feature. 🧹 `depcruise`
-- `update.ts` is pure: no network, timers or Vue imports. 🧹 `depcruise`, ESLint `no-restricted-globals` (web)
+- `update.ts` is pure: no network, timers or Vue imports. Only web has `update.ts` files (`app`, `events`, `replay`). `facets`, `sessions` and the extension have none. 🧹 `depcruise` (`update-is-pure`), ESLint `no-restricted-globals` (web)
 - Only `*.test.ts` files import `src/testing/` (web). 🧹 `depcruise` (`testing-only-in-tests`)
 
 **⚠️ Not enforced**
+- A slice uses an Elm-style store only when its state has real transitions. Otherwise it is a plain composable (`architecture/WEB.md`, Slice state). 📝
 - Side effects run only in the slice composable. 📝
 - View components hold no business state. 📝
 
