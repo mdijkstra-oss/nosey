@@ -232,7 +232,6 @@ Two kinds of types stay outside the generated types:
 - `@nosey/api` (`packages/api`) holds the generated `openapi.d.ts` and `index.ts`, which gives the types short names (`Session`, `AuditEvent`, `KeyEvent`).
 - The package holds types only. No code from it goes into a bundle.
 - SSE: the spec lists each message as `{ event, data }`. `StreamData<'audit_event'>` is the data type of one event name.
-- TypeScript does not parse the responses of the backend, or the bodies that it sends.
 
 ### Rules
 

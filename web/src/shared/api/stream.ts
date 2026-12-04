@@ -5,8 +5,6 @@ export type StreamMessage =
   | { readonly type: 'audit_event'; readonly event: StreamData<'audit_event'>; readonly seq: number }
   | { readonly type: 'session'; readonly session: StreamData<'session'> }
 
-// The data is typed from the backend's OpenAPI document and not checked again. The seq comes from the id line.
-
 export function parseStreamMessage(type: string, data: string, lastEventId: string): StreamMessage | null {
   let json: unknown
   try {
@@ -15,6 +13,7 @@ export function parseStreamMessage(type: string, data: string, lastEventId: stri
     return null
   }
   if (type === 'audit_event') {
+    // The seq comes from the SSE id line, not from the data.
     const seq = Number(lastEventId)
     return lastEventId !== '' && Number.isSafeInteger(seq) && seq > 0 ? { type, event: json as StreamData<'audit_event'>, seq } : null
   }
