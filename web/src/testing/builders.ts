@@ -16,6 +16,7 @@ export function makeEvent(occurredAt: string, overrides: Partial<Omit<Navigation
     kind: 'navigation',
     occurred_at: occurredAt,
     received_at: occurredAt,
+    at: occurredAt,
     url: 'https://shop.example.com/cart',
     host: 'shop.example.com',
     path: '/cart',

@@ -162,6 +162,8 @@ export interface components {
             next_cursor: number | null;
         };
         "event.AuditFormSubmittedEvent": {
+            /** Format: date-time */
+            at: string;
             form: components["schemas"]["event.Form"];
             host: string;
             id: string;
@@ -181,6 +183,8 @@ export interface components {
             url: string;
         };
         "event.AuditNavigationEvent": {
+            /** Format: date-time */
+            at: string;
             host: string;
             id: string;
             is_sensitive: boolean;

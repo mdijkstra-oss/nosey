@@ -15,6 +15,7 @@ import (
 	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
 	"github.com/mdijkstra-oss/nosey/backend/internal/event"
 	"github.com/mdijkstra-oss/nosey/backend/internal/pgtest"
+	"github.com/mdijkstra-oss/nosey/backend/internal/wiretime"
 )
 
 type seedEvent struct {
@@ -24,6 +25,9 @@ type seedEvent struct {
 	pattern   string
 	sensitive bool
 }
+
+// browserClockLag sets the browser time of each seeded event apart from its Webfuse time.
+const browserClockLag = 1300 * time.Millisecond
 
 const insertEventSQL = `
 INSERT INTO audit_events (session_id, client_event_id, kind, occurred_at, host, path, path_pattern, is_sensitive, payload)
@@ -41,10 +45,11 @@ func seedEvents(t *testing.T, db *pgtest.DB, session string, base time.Time, eve
 	t.Helper()
 	var ids []string
 	for _, e := range events {
-		payload, _ := json.Marshal(map[string]any{"url": "https://" + e.host + e.pattern})
+		fields := map[string]any{"url": "https://" + e.host + e.pattern, "at": base.Add(e.offset - browserClockLag).Format(wiretime.Layout)}
 		if e.kind == "form_submitted" {
-			payload, _ = json.Marshal(map[string]any{"url": "https://" + e.host + e.pattern, "form": map[string]any{"method": "post", "field_count": 1}})
+			fields["form"] = map[string]any{"method": "post", "field_count": 1}
 		}
+		payload, _ := json.Marshal(fields)
 		var id string
 		if err := db.Owner.QueryRow(context.Background(), insertEventSQL,
 			session, e.kind, base.Add(e.offset), e.host, e.pattern, e.sensitive, string(payload)).Scan(&id); err != nil {
@@ -151,6 +156,28 @@ func TestEventsPageHeadCursor(t *testing.T) {
 	}
 	if page.HeadCursor < newest || emptyPage.HeadCursor < newest || page.NextCursor != nil {
 		t.Errorf("heads %d, %d, want at least %d; next %v", page.HeadCursor, emptyPage.HeadCursor, newest, page.NextCursor)
+	}
+}
+
+func TestEventsCarryTheBrowserTimeNextToTheWebfuseTime(t *testing.T) {
+	// 📦 Given one event whose browser time is browserClockLag before its Webfuse time
+	db := pgtest.Open(t)
+	base := time.Now().UTC().Truncate(time.Millisecond)
+	session := seedSession(t, db, "s-at-", base)
+	seedEvents(t, db, session, base, fiveEvents[:1])
+	store := dashboard.NewPgStore(db.App)
+
+	// ⚡ When its page is read
+	page, err := store.Events(context.Background(), dashboard.EventQuery{
+		EventFilter: dashboard.EventFilter{SessionIDs: []string{session}}, Order: dashboard.OrderAsc, Limit: 10,
+	})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("page %+v, err %v", page.Items, err)
+	}
+
+	// ✅ Then the event holds both times, each from its own clock
+	if e := page.Items[0]; !e.OccurredAt.Equal(base) || !e.At.Equal(base.Add(-browserClockLag)) {
+		t.Errorf("occurred_at %v, at %v, want %v and %v", e.OccurredAt, e.At, base, base.Add(-browserClockLag))
 	}
 }
 
@@ -424,7 +451,7 @@ func beginInsert(t *testing.T, db *pgtest.DB, session string, at time.Time) (pgx
 	t.Cleanup(func() { _ = tx.Rollback(ctx) })
 	var id string
 	if err := tx.QueryRow(ctx, insertEventSQL, session, "navigation", at, "shop.example.com", "/late", false,
-		`{"url":"https://shop.example.com/late"}`).Scan(&id); err != nil {
+		`{"url":"https://shop.example.com/late","at":"2026-12-03T12:00:00.000Z"}`).Scan(&id); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
 	return tx, id

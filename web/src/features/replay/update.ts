@@ -103,9 +103,9 @@ export function update(model: ReplayModel, msg: ReplayMsg): Result {
           [{ type: 'FetchPage', generation: model.generation, sessionId: model.session.session_id, cursor: msg.page.next_cursor }],
         ]
       }
-      // The pages come in arrival order. An event from a second tab can arrive after a later one, and the
-      // player needs ascending times. The sort is stable, so equal times keep their arrival order.
-      const ordered = [...items].sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at))
+      // The pages come in arrival order. An event can arrive after a later one (a retry, a second tab), and the
+      // player needs ascending browser times. The sort is stable, so equal times keep their arrival order.
+      const ordered = [...items].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
       const times = eventTimes(ordered)
       const { startMs, endMs } = timelineBounds(model.session, times)
       const player: Player = { startMs, endMs, positionMs: startMs, playing: false, speed: 1, lastTickAt: null, scrub: null }

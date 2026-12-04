@@ -17,8 +17,12 @@ export function timelineBounds(session: Session, times: readonly number[] /* asc
   return { startMs, endMs: Math.max(endMs, startMs + MIN_SPAN_MS) }
 }
 
+/**
+ * The replay runs on the browser time `at` of each event. The Webfuse time `occurred_at` moves with a slow network
+ * or a retry, so the gaps between events would be wrong.
+ */
 export function eventTimes(items: readonly AuditEvent[]): readonly number[] {
-  return items.map((item) => Date.parse(item.occurred_at))
+  return items.map((item) => Date.parse(item.at))
 }
 
 /** Index of the last event at or before the playhead, or -1 before the first event. `times` is ascending. */
@@ -43,7 +47,7 @@ export interface MarkerPoint {
 }
 
 export function markerPoints(items: readonly AuditEvent[]): readonly MarkerPoint[] {
-  return items.map((item) => ({ timeMs: Date.parse(item.occurred_at), sensitive: item.is_sensitive }))
+  return items.map((item) => ({ timeMs: Date.parse(item.at), sensitive: item.is_sensitive }))
 }
 
 export interface TimelineMarker {

@@ -134,7 +134,7 @@ func scanSession(row pgx.CollectableRow) (Session, error) {
 	return s, nil
 }
 
-const eventColumns = `id::text, session_id, kind, occurred_at, received_at, payload->>'url',
+const eventColumns = `id::text, session_id, kind, occurred_at, received_at, (payload->>'at')::timestamptz, payload->>'url',
 host, path, path_pattern, is_sensitive, payload->'form', seq`
 
 // Events reads the head before the page: a row that commits in between then
@@ -190,14 +190,16 @@ func scanEvent(row pgx.CollectableRow) (event.AuditEvent, error) {
 		e                  event.AuditEvent
 		kind               string
 		occurred, received time.Time
+		at                 time.Time
 		form               []byte
 	)
-	if err := row.Scan(&e.ID, &e.SessionID, &kind, &occurred, &received, &e.URL,
+	if err := row.Scan(&e.ID, &e.SessionID, &kind, &occurred, &received, &at, &e.URL,
 		&e.Host, &e.Path, &e.PathPattern, &e.IsSensitive, &form, &e.Seq); err != nil {
 		return event.AuditEvent{}, err
 	}
 	e.OccurredAt = wiretime.New(occurred)
 	e.ReceivedAt = wiretime.New(received)
+	e.At = wiretime.New(at)
 	switch event.Kind(kind) {
 	case event.KindNavigation:
 		e.Detail = event.Navigation{}

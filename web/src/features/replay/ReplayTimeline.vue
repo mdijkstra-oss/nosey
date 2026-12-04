@@ -78,7 +78,7 @@ function togglePlay(): void {
 function markerTitle(count: number, first: number): string {
   const event = ready.value?.items[first]
   if (event === undefined) return ''
-  return count > 1 ? `${formatCount(count)} events from ${formatDateTime(event.occurred_at)}` : `${event.kind} ${event.path}`
+  return count > 1 ? `${formatCount(count)} events from ${formatDateTime(event.at)}` : `${event.kind} ${event.path}`
 }
 </script>
 

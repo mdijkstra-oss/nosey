@@ -23,9 +23,9 @@ export type ReplayModel =
       readonly phase: 'ready'
       readonly generation: number
       readonly session: Session
-      /** Sorted by occurred_at, oldest first. */
+      /** Sorted by the browser time `at`, oldest first. */
       readonly items: readonly AuditEvent[]
-      /** occurred_at of each item in epoch ms, in the same order. */
+      /** `at` of each item in epoch ms, in the same order. */
       readonly times: readonly number[]
       readonly player: Player
     }

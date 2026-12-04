@@ -186,6 +186,11 @@
       "event.AuditFormSubmittedEvent": {
         "additionalProperties": false,
         "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "type": "string"
+          },
           "form": {
             "$ref": "#/components/schemas/event.Form"
           },
@@ -233,6 +238,7 @@
           "session_id",
           "occurred_at",
           "received_at",
+          "at",
           "url",
           "host",
           "path",
@@ -245,6 +251,11 @@
       "event.AuditNavigationEvent": {
         "additionalProperties": false,
         "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "type": "string"
+          },
           "host": {
             "type": "string"
           },
@@ -289,6 +300,7 @@
           "session_id",
           "occurred_at",
           "received_at",
+          "at",
           "url",
           "host",
           "path",

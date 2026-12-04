@@ -60,12 +60,17 @@ type Base struct {
 	URL string             `json:"url" maxLength:"2048"`
 }
 
-// AuditBase holds the fields every audit event has.
+// AuditBase holds the fields every audit event has. Each clock has one job.
+// OccurredAt is the Webfuse time of the log entry: the lists, the filters and
+// the backend rules use it. At is the browser time: it gives the order and
+// the pace in the replay of one session, and nothing else. A slow network or
+// a retry moves OccurredAt, not At. A wrong participant clock moves At.
 type AuditBase struct {
 	ID          string             `json:"id"`
 	SessionID   string             `json:"session_id"`
 	OccurredAt  wiretime.Timestamp `json:"occurred_at"`
 	ReceivedAt  wiretime.Timestamp `json:"received_at"`
+	At          wiretime.Timestamp `json:"at"`
 	URL         string             `json:"url"`
 	Host        string             `json:"host"`
 	Path        string             `json:"path"`

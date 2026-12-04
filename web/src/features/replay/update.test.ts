@@ -66,7 +66,22 @@ describe('replay loading', () => {
     expect(model.times).toEqual([T0 + 1000, T0 + 4000, T0 + 9000])
   })
 
-  it('orders the events by occurred_at when one arrived late', () => {
+  it('takes the order and the pace from the browser time, not from the Webfuse time', () => {
+    // 📦 Given two events 3 s apart in the browser, whose log entries arrived in the other order, 20 s apart
+    const [loading] = update(init()[0], { type: 'Started', session })
+    const second = makeEvent(at(1000), { at: at(5000) })
+    const first = makeEvent(at(21_000), { at: at(2000) })
+
+    // ⚡ When the page arrives in arrival order
+    const [model] = update(loading, { type: 'PageLoaded', generation: 1, page: makePage([second, first]) })
+
+    // ✅ Then the player holds them in browser order, at their browser times
+    assert(model.phase === 'ready')
+    expect(model.items).toEqual([first, second])
+    expect(model.times).toEqual([T0 + 2000, T0 + 5000])
+  })
+
+  it('orders the events by their browser time when one arrived late', () => {
     // 📦 Given a loading replay whose page holds a late event after a newer one
     const [loading] = update(init()[0], { type: 'Started', session })
     const page = makePage([makeEvent(at(1000)), makeEvent(at(6000)), makeEvent(at(4000))])
