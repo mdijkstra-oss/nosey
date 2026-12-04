@@ -8,9 +8,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// Check answers 200 while the process runs. It does not check Postgres: a
-// restart cannot fix a database outage, so a failing check would only restart
-// containers in a loop.
 type Check struct{}
 
 func New() Check { return Check{} }
