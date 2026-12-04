@@ -49,6 +49,7 @@ backend/
 | `BACKEND_BASIC_AUTH_USER`, `BACKEND_BASIC_AUTH_PASSWORD` | dashboard credentials | required |
 | `BACKEND_CORS_ORIGIN` | allowed origin for ingest | `*` |
 | `BACKEND_SENSITIVE_PATHS` | comma-separated path prefixes | `/checkout,/billing,/settings` |
+| `BACKEND_API_DOCS` | serves `/openapi.json`, `/openapi.yaml` and `/docs`. Local only, production leaves it unset | `false` |
 
 The backend does not hold `WEBFUSE_SPACE_KEY`. No backend flow calls the Webfuse REST API.
 

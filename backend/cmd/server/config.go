@@ -22,6 +22,7 @@ type config struct {
 	BasicAuthPassword string   `env:"BACKEND_BASIC_AUTH_PASSWORD,required,notEmpty"`
 	CORSOrigin        string   `env:"BACKEND_CORS_ORIGIN" envDefault:"*"`
 	SensitivePaths    []string `env:"BACKEND_SENSITIVE_PATHS" envDefault:"/checkout,/billing,/settings"`
+	APIDocs           bool     `env:"BACKEND_API_DOCS" envDefault:"false"`
 }
 
 // loadConfig reads a local .env file first, if there is one. godotenv keeps

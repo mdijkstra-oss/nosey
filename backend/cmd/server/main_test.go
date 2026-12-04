@@ -36,7 +36,7 @@ func testRouter(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return newRouter(log,
+	return newRouter(log, false,
 		health.New(),
 		webhook.New(pool, []byte(cfg.WebhookSecret), log),
 		ingestSlice,

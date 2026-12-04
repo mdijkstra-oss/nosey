@@ -60,5 +60,5 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	return serve(ctx, log, ln, newRouter(log, health.New(), webhookSlice, ingestSlice, dashboardSlice), dashboardSlice.CloseStreams)
+	return serve(ctx, log, ln, newRouter(log, cfg.APIDocs, health.New(), webhookSlice, ingestSlice, dashboardSlice), dashboardSlice.CloseStreams)
 }

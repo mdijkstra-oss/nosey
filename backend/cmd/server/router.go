@@ -20,11 +20,11 @@ type feature interface {
 
 // newRouter is the route table of BACKEND.md (Endpoints). Each slice adds its
 // own routes.
-func newRouter(log *slog.Logger, features ...feature) http.Handler {
+func newRouter(log *slog.Logger, apiDocs bool, features ...feature) http.Handler {
 	router := chi.NewMux()
 	router.Use(accessLog(log))
 
-	api := humachi.New(router, apiConfig())
+	api := humachi.New(router, apiConfig(apiDocs))
 	for _, f := range features {
 		f.Register(api)
 	}
@@ -32,13 +32,15 @@ func newRouter(log *slog.Logger, features ...feature) http.Handler {
 }
 
 // apiConfig keeps the Huma defaults (422 for validation, RFC 9457 problem
-// details) and turns off what this API does not serve: the OpenAPI, docs and
-// schema routes, and the $schema field and Link header in responses.
-func apiConfig() huma.Config {
+// details) and turns off the schema routes and the $schema field and Link
+// header in responses. The OpenAPI and docs routes are for local use only.
+func apiConfig(apiDocs bool) huma.Config {
 	cfg := huma.DefaultConfig("nosey", "1.0.0")
 	cfg.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", schemaName)
-	cfg.OpenAPIPath = ""
-	cfg.DocsPath = ""
+	if !apiDocs {
+		cfg.OpenAPIPath = ""
+		cfg.DocsPath = ""
+	}
 	cfg.SchemasPath = ""
 	cfg.CreateHooks = nil
 	return cfg
