@@ -16,7 +16,6 @@
 (web_files) {
 	header {
 		Content-Security-Policy "default-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
-		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 		# Deferred, so a value from the bucket cannot sit next to it.
 		defer
@@ -28,7 +27,19 @@
 	}
 }
 
+# On every answer. Deferred, so a value from an upstream cannot sit next to it.
+# A browser ignores HSTS over plain HTTP, so the local stack still works.
+(every_answer) {
+	header {
+		Strict-Transport-Security max-age=31536000
+		X-Content-Type-Options nosniff
+		defer
+	}
+}
+
 :{$PORT:8080} {
+	import every_answer
+
 	# Compresses the JSON and the dashboard files. The match leaves out
 	# text/event-stream, because compression would hold events back.
 	encode {
@@ -94,5 +105,11 @@
 			rewrite * /index.html
 			import web_files
 		}
+	}
+
+	# An error answer, such as the 401 of the login, skips the deferred headers
+	# of the routes above.
+	handle_errors {
+		import every_answer
 	}
 }

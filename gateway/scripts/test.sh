@@ -21,8 +21,8 @@ cleanup() {
 trap cleanup EXIT
 
 # Each stub answers with its name and the request headers the gateway set. It
-# also sends its own Cache-Control and CSP, which the gateway must replace on
-# dashboard files. The backend stub sends the stream path to an SSE server that
+# also sends its own Cache-Control, CSP, HSTS and nosniff, which the gateway
+# must replace. The backend stub sends the stream path to an SSE server that
 # sends one event and then holds the connection open.
 cat >"$stub_dir/Caddyfile" <<'EOF'
 :80 {
@@ -36,6 +36,8 @@ cat >"$stub_dir/Caddyfile" <<'EOF'
 	handle {
 		header Cache-Control "public, max-age=60"
 		header Content-Security-Policy "default-src *"
+		header Strict-Transport-Security max-age=1
+		header X-Content-Type-Options nosniff
 		respond "{env.NAME} {method} {path} xff=[{header.X-Forwarded-For}] auth=[{header.Authorization}] host=[{host}]"
 	}
 }
@@ -136,7 +138,20 @@ check_header "a page is revalidated on every load" Cache-Control "no-cache" "${l
 check_header "an asset is cached for a year" Cache-Control "private, max-age=31536000, immutable" "${login[@]}" "$base/assets/index-1a2b3c.js"
 check_header "a page has the gateway CSP" Content-Security-Policy "$csp" "${login[@]}" "$base/"
 check_header "an asset has the gateway CSP" Content-Security-Policy "$csp" "${login[@]}" "$base/assets/index-1a2b3c.js"
-check_header "a page has nosniff" X-Content-Type-Options "nosniff" "${login[@]}" "$base/"
+# every_answer <name> <curl arguments...>: the two site-level headers.
+every_answer() {
+  local name=$1
+  shift
+  check_header "$name has HSTS" Strict-Transport-Security "max-age=31536000" "$@"
+  check_header "$name has nosniff" X-Content-Type-Options "nosniff" "$@"
+}
+every_answer "the health check" "$base/healthz"
+every_answer "a 401" "$base/"
+every_answer "a 405" "${login[@]}" --request POST "$base/v1/events"
+every_answer "a page" "${login[@]}" "$base/"
+every_answer "an asset" "${login[@]}" "$base/assets/index-1a2b3c.js"
+every_answer "an API answer" "${login[@]}" "$base/v1/sessions"
+every_answer "a webhook answer" --request POST "$base/webhooks/webfuse"
 check_header "a page has no referrer" Referrer-Policy "no-referrer" "${login[@]}" "$base/"
 check_header "a JSON response is compressed" Content-Encoding "gzip" --header "Accept-Encoding: gzip" "${login[@]}" "$base/v1/big"
 check_header "the stream is not compressed" Content-Encoding "" --max-time 2 --header "Accept-Encoding: gzip" "${login[@]}" "$base/v1/events/stream"
