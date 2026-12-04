@@ -1,4 +1,4 @@
-import { onScopeDispose } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import { createStore } from '../shared/elm/store'
 import type { AppModel } from './model'
 import type { AppEffect, AppMsg } from './msg'
@@ -12,8 +12,7 @@ export function useApp() {
     }
   }
   const store = createStore<AppModel, AppMsg, AppEffect>(init(window.location.search), update, run)
-  const onPopState = (): void => { store.dispatch({ type: 'UrlChanged', search: window.location.search }) }
-  window.addEventListener('popstate', onPopState)
-  onScopeDispose(() => { window.removeEventListener('popstate', onPopState) })
+  // Only back and forward fire popstate, never pushState, so a filter change of our own does not end a replay.
+  useEventListener(window, 'popstate', () => { store.dispatch({ type: 'UrlChanged', search: window.location.search }) })
   return store
 }

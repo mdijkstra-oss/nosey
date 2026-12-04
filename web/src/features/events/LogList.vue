@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
+import { useIntersectionObserver } from '@vueuse/core'
+import { ref, useTemplateRef, watch } from 'vue'
 import EventHeader from '../../shared/ui/EventHeader.vue'
 import EventRow from '../../shared/ui/EventRow.vue'
 import StatusNotice from '../../shared/ui/StatusNotice.vue'
@@ -10,27 +11,17 @@ const props = defineProps<{ model: EventsModel }>()
 const emit = defineEmits<{ msg: [EventsMsg] }>()
 
 const sentinel = useTemplateRef<HTMLElement>('sentinel')
-let observer: IntersectionObserver | null = null
-let nearEnd = false
+const nearEnd = ref(false)
 
-function requestMoreIfNearEnd(): void {
-  if (nearEnd && props.model.nextCursor !== null && !props.model.loadingMore) emit('msg', { type: 'MoreRequested' })
-}
+// Starts loading the next page while the end of the list is still a screen away.
+useIntersectionObserver(sentinel, (entries) => { nearEnd.value = entries.some((entry) => entry.isIntersecting) }, { rootMargin: '600px 0px' })
 
-onMounted(() => {
-  // Starts loading the next page while the end of the list is still a screen away.
-  observer = new IntersectionObserver(
-    (entries) => {
-      nearEnd = entries.some((entry) => entry.isIntersecting)
-      requestMoreIfNearEnd()
-    },
-    { rootMargin: '600px 0px' },
-  )
-  if (sentinel.value) observer.observe(sentinel.value)
-})
-// The observer reports changes only; a short page leaves the sentinel in view without a new report.
-watch(() => [props.model.items.length, props.model.loadingMore], requestMoreIfNearEnd, { flush: 'post' })
-onBeforeUnmount(() => observer?.disconnect())
+// The observer reports changes only, so a short page leaves the sentinel in view without a new report.
+watch(
+  () => nearEnd.value && props.model.nextCursor !== null && !props.model.loadingMore && props.model.moreError === null,
+  (wanted) => { if (wanted) emit('msg', { type: 'MoreRequested' }) },
+  { flush: 'post' },
+)
 </script>
 
 <template>
