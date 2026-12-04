@@ -66,6 +66,7 @@ describe('backend client', () => {
     [500, 'retry'],
     [503, 'retry'],
     [400, 'drop'],
+    [422, 'drop'],
     [413, 'drop'],
   ] as const)('maps status %i to %s', (status, expected) => {
     // 📦 Given a response status

@@ -3,7 +3,7 @@ import type { KeyEvent } from '../../shared/contract.ts'
 export type Outcome = 'sent' | 'retry' | 'unknown-session' | 'drop'
 
 // 401: the session webhook can arrive after the first event (architecture/BACKEND.md, Session authentication).
-// 400 and 413: the body itself is wrong, so a retry cannot succeed.
+// Any other 4xx (for example 422 or 413): the body is wrong, so a retry cannot succeed.
 export function outcomeForStatus(status: number): Outcome {
   if (status >= 200 && status < 300) return 'sent'
   if (status === 401) return 'unknown-session'

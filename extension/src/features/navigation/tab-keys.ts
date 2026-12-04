@@ -13,7 +13,7 @@ export function createTabKeys(): TabKeys {
   return {
     fromSender(tabId) {
       if (tabId === undefined) single = true
-      return single || tabId === undefined ? SINGLE_TAB_KEY : String(tabId)
+      return single ? SINGLE_TAB_KEY : String(tabId)
     },
     fromTabsApi(tabId) {
       return single ? SINGLE_TAB_KEY : String(tabId)

@@ -41,8 +41,9 @@ export function createForwarder(send: (event: KeyEvent) => Promise<Outcome>, sto
     })
   }
 
-  const add = (events: Queue, position: 'front' | 'back'): void => {
-    const { kept, dropped } = keepNewest(position === 'back' ? [...queue, ...events] : [...events, ...queue])
+  /** Keeps the newest events, saves the queue and starts sending. */
+  const replaceQueue = (next: Queue): void => {
+    const { kept, dropped } = keepNewest(next)
     for (const event of dropped) warn('queue full, dropped the oldest event', event)
     setQueue(kept)
     startDraining()
@@ -85,11 +86,11 @@ export function createForwarder(send: (event: KeyEvent) => Promise<Outcome>, sto
 
   return {
     enqueue(event) {
-      add([event], 'back')
+      replaceQueue([...queue, event])
     },
     async restore() {
       const saved = await loadQueue(storage)
-      if (saved.length > 0) add(saved, 'front')
+      if (saved.length > 0) replaceQueue([...saved, ...queue])
     },
     async idle() {
       while (draining !== null) await draining

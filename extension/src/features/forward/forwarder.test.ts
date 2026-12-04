@@ -81,7 +81,7 @@ describe('forwarder', () => {
     expect(storage.saved.at(-1)).toEqual([])
   })
 
-  it('drops an event the backend rejects with 400 and continues with the next', async () => {
+  it('drops an event the backend rejects with 422 and continues with the next', async () => {
     // 📦 Given a backend that rejects the first event
     const backend = fakeBackend(['drop', 'sent'])
     const forwarder = createForwarder(backend.send, memoryStorage())

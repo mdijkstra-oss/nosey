@@ -121,7 +121,7 @@ type ActivityEvent = {
 | `429` | Retry, with no time limit. |
 | `5xx` | Retry, with no time limit. |
 | Network error | Retry, with no time limit. |
-| All other statuses (for example `400`, `413`) | Drop and log the event. A retry cannot fix it. |
+| Any other `4xx` (for example `422` for a validation error, `413`) | Drop and log the event. The body is wrong, so a retry cannot fix it. |
 
 - The 4-minute limit starts again for an event that a new service worker restores, because the queue does not store the time of the first attempt.
 - The queue holds at most 500 events. When it is full, the oldest event is dropped.
