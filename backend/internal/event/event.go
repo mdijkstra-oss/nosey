@@ -76,8 +76,9 @@ type AuditBase struct {
 	Path        string             `json:"path"`
 	PathPattern string             `json:"path_pattern"`
 	IsSensitive bool               `json:"is_sensitive"`
-	// Seq is the page cursor and the stream position. It is not part of the event JSON.
-	Seq int64 `json:"-"`
+	// Seq is the page cursor and the stream position. The dashboard keeps its
+	// rows in this order.
+	Seq int64 `json:"seq"`
 }
 
 // The wire shape of each kind: its kind value, the base fields and its detail.

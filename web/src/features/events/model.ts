@@ -14,6 +14,8 @@ export interface EventsModel {
   readonly error: string | null
   /** Newest seq first. */
   readonly items: readonly AuditEvent[]
+  /** The most rows the list keeps while the stream adds rows. It grows when the user loads older rows. */
+  readonly window: number
   readonly nextCursor: number | null
   readonly loadingMore: boolean
   readonly moreError: string | null

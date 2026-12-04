@@ -11,6 +11,7 @@ defineProps<{
   hasMore: boolean
   loadingMore: boolean
   moreError: string | null
+  liveOnly: boolean
   /** Session ids in the current filter. */
   selected: readonly string[]
   replaying: string | null
@@ -20,6 +21,7 @@ const emit = defineEmits<{
   more: []
   select: [Session]
   replay: [Session]
+  liveOnly: [boolean]
 }>()
 
 function duration(session: Session): string {
@@ -30,6 +32,10 @@ function duration(session: Session): string {
 <template>
   <section class="sessions" aria-labelledby="sessions-title">
     <h2 id="sessions-title" class="section-title">Sessions</h2>
+    <label class="live-only">
+      <input type="checkbox" :checked="liveOnly" @change="emit('liveOnly', ($event.target as HTMLInputElement).checked)" />
+      Live only
+    </label>
     <ul class="list">
       <li
         v-for="session in sessions"
@@ -66,7 +72,9 @@ function duration(session: Session): string {
     <StatusNotice v-else-if="status === 'failed'" tone="error" action="Retry" @action="emit('retry')">
       {{ error }}
     </StatusNotice>
-    <StatusNotice v-else-if="status === 'ready' && sessions.length === 0">No sessions yet.</StatusNotice>
+    <StatusNotice v-else-if="status === 'ready' && sessions.length === 0">
+      {{ liveOnly ? 'No live sessions.' : 'No sessions yet.' }}
+    </StatusNotice>
     <StatusNotice v-if="moreError" tone="error" action="Retry" @action="emit('more')">
       {{ moreError }}
     </StatusNotice>
@@ -83,6 +91,21 @@ function duration(session: Session): string {
 </template>
 
 <style scoped>
+.live-only {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 6px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.live-only input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
 .list {
   margin: 0;
   padding: 0 6px;

@@ -117,6 +117,31 @@ describe('useSessions', () => {
     expect(call(calls, 2).query).toEqual({ cursor: 8, limit: 50 })
   })
 
+  it('loads every live session when "Live only" is on, and drops one that ends', async () => {
+    // 📦 Given a loaded panel
+    const { sessions, calls } = start()
+    call(calls, 0).resolve({ items: [makeSession({ session_id: 'ended' })], next_cursor: null })
+    await settle()
+    const a = makeSession({ session_id: 'a', status: 'live', ended_at: null })
+    const b = makeSession({ session_id: 'b', status: 'live', ended_at: null, started_at: '2026-12-03T11:00:00.000Z' })
+
+    // ⚡ When the switch goes on, two pages of live sessions arrive, and the stream reports the end of one
+    sessions.setLiveOnly(true)
+    call(calls, 1).resolve({ items: [a], next_cursor: 8 })
+    await settle()
+    call(calls, 2).resolve({ items: [b], next_cursor: null })
+    await settle()
+    const loaded = sessions.items.value.map((s) => s.session_id)
+    sessions.sessionReceived({ ...a, status: 'ended', ended_at: '2026-12-03T12:05:00.000Z' })
+
+    // ✅ Then it followed the cursor to the end with the live filter, and only the live session stays
+    expect(call(calls, 1).query).toEqual({ status: ['live'], limit: 500 })
+    expect(call(calls, 2).query).toEqual({ status: ['live'], limit: 500, cursor: 8 })
+    expect(loaded).toEqual(['a', 'b'])
+    expect(sessions.hasMore.value).toBe(false)
+    expect(sessions.items.value.map((s) => s.session_id)).toEqual(['b'])
+  })
+
   it('updates a session from the stream', async () => {
     // 📦 Given a loaded live session
     const { sessions, calls } = start()

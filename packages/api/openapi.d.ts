@@ -179,6 +179,8 @@ export interface components {
             path_pattern: string;
             /** Format: date-time */
             received_at: string;
+            /** Format: int64 */
+            seq: number;
             session_id: string;
             url: string;
         };
@@ -199,6 +201,8 @@ export interface components {
             path_pattern: string;
             /** Format: date-time */
             received_at: string;
+            /** Format: int64 */
+            seq: number;
             session_id: string;
             url: string;
         };
@@ -452,6 +456,7 @@ export interface operations {
     "list-sessions": {
         parameters: {
             query?: {
+                status?: ("live" | "stale" | "ended")[] | null;
                 /** @description next_cursor of the previous page */
                 cursor?: number;
                 limit?: number;

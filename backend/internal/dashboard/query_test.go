@@ -59,6 +59,7 @@ func TestQueriesRefuseBadValues(t *testing.T) {
 		"/v1/events/facets?kind=click",
 		"/v1/sessions?cursor=not-a-cursor",
 		"/v1/sessions?cursor=1.5",
+		"/v1/sessions?status=open",
 	}
 	for _, target := range cases {
 		t.Run(target, func(t *testing.T) {

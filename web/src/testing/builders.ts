@@ -12,6 +12,7 @@ export function makeEvent(occurredAt: string, overrides: Partial<Omit<Navigation
   counter += 1
   return {
     id: uuid(counter),
+    seq: counter,
     session_id: 'session-a',
     kind: 'navigation',
     occurred_at: occurredAt,

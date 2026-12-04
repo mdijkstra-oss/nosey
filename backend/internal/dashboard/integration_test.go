@@ -317,6 +317,44 @@ func TestSessionWithoutAnEndIsStaleAfterMaxSessionAge(t *testing.T) {
 	}
 }
 
+func TestSessionsFilterOnStatus(t *testing.T) {
+	// 📦 Given a live, a stale and an ended session
+	db := pgtest.Open(t)
+	ctx := context.Background()
+	store := dashboard.NewPgStore(db.App)
+	now := time.Now().UTC()
+	live := seedSession(t, db, "s-status-live-", now)
+	stale := seedSession(t, db, "s-status-stale-", now.Add(-event.MaxSessionAge-time.Minute))
+	ended := seedSession(t, db, "s-status-ended-", now)
+	db.MustExec(t, "UPDATE sessions SET ended_at = started_at + interval '1 minute' WHERE session_id = $1", ended)
+	var newest int64
+	if err := db.Owner.QueryRow(ctx, "SELECT seq FROM sessions WHERE session_id = $1", ended).Scan(&newest); err != nil {
+		t.Fatalf("seq: %v", err)
+	}
+
+	// ⚡ When the three are read with each status filter, and with two
+	found := map[string][]string{}
+	for name, status := range map[string][]string{"live": {"live"}, "stale": {"stale"}, "ended": {"ended"}, "not live": {"stale", "ended"}} {
+		// Limit 500 from just above the newest of the three: the other tests add few sessions in between.
+		page, err := store.Sessions(ctx, dashboard.SessionQuery{Status: status, Cursor: newest + 1, Limit: 500})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, s := range page.Items {
+			if slices.Contains([]string{live, stale, ended}, s.SessionID) {
+				found[name] = append(found[name], s.SessionID)
+			}
+		}
+	}
+
+	// ✅ Then each filter gives only the sessions with that status, newest first
+	for name, ids := range map[string][]string{"live": {live}, "stale": {stale}, "ended": {ended}, "not live": {ended, stale}} {
+		if !slices.Equal(found[name], ids) {
+			t.Errorf("%s = %v, want %v", name, found[name], ids)
+		}
+	}
+}
+
 func TestStreamSendsCommittedRowsAndSessionChanges(t *testing.T) {
 	// 📦 Given a stream filtered on one session
 	db := pgtest.Open(t)

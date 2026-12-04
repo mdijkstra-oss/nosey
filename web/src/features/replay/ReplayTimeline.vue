@@ -17,19 +17,22 @@ const { width: trackWidth } = useElementSize(track)
 
 const ready = computed(() => (props.model.phase === 'ready' ? props.model : null))
 
-const points = computed(() => (ready.value === null ? [] : markerPoints(ready.value.items)))
+// The model is a new object at each frame of the clock. These three keep their value from frame to frame, so the
+// markers are calculated one time, and again only when the track gets a new width.
+const items = computed(() => ready.value?.items)
+const startMs = computed(() => ready.value?.player.startMs ?? 0)
+const endMs = computed(() => ready.value?.player.endMs ?? 0)
 
 const markers = computed(() => {
-  const r = ready.value
-  if (r === null || trackWidth.value === 0) return []
-  return clusterMarkers(points.value, r.player, { widthPx: trackWidth.value, minGapPx: MARKER_GAP_PX })
+  if (items.value === undefined || trackWidth.value === 0) return []
+  return clusterMarkers(markerPoints(items.value), { startMs: startMs.value, endMs: endMs.value }, { widthPx: trackWidth.value, minGapPx: MARKER_GAP_PX })
 })
 
 const current = computed(() => (ready.value === null ? -1 : currentIndex(ready.value.times, ready.value.player.positionMs)))
 
 /** Playhead and track length, measured from the start of the track. */
-const elapsedMs = computed(() => (ready.value === null ? 0 : ready.value.player.positionMs - ready.value.player.startMs))
-const spanMs = computed(() => (ready.value === null ? 0 : ready.value.player.endMs - ready.value.player.startMs))
+const elapsedMs = computed(() => (ready.value === null ? 0 : ready.value.player.positionMs - startMs.value))
+const spanMs = computed(() => endMs.value - startMs.value)
 const progress = computed(() => elapsedMs.value / Math.max(spanMs.value, 1))
 
 function positionAt(clientX: number): number {

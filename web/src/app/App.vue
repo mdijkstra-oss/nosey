@@ -25,7 +25,7 @@ const facets = useFacets(filters, api)
 const events = useEvents(filters, api, {
   onEventArrived: facets.eventArrived,
   onSession: sessions.sessionReceived,
-  onStreamResumed: sessions.reload,
+  onStreamOpened: sessions.reload,
 })
 const replay = useReplay(api)
 
@@ -68,10 +68,12 @@ function selectSession(session: Session): void {
         :has-more="sessions.hasMore.value"
         :loading-more="sessions.loadingMore.value"
         :more-error="sessions.moreError.value"
+        :live-only="sessions.liveOnly.value"
         :selected="filters.session_id"
         :replaying="replaying?.session.session_id ?? null"
         @retry="sessions.reload"
         @more="sessions.loadMore"
+        @live-only="sessions.setLiveOnly"
         @select="selectSession"
         @replay="(session) => app.dispatch({ type: 'ReplayRequested', session })"
       />

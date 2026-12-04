@@ -20,4 +20,4 @@ export type EventsEffect =
   | { readonly type: 'OpenStream'; readonly generation: number; readonly filters: Filters; readonly after: number }
   | { readonly type: 'CloseStream' }
   | { readonly type: 'NotifyEventArrived' }
-  | { readonly type: 'NotifyStreamResumed' }
+  | { readonly type: 'NotifyStreamOpened' }

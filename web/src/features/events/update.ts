@@ -6,6 +6,9 @@ import type { EventsEffect, EventsMsg } from './msg'
 
 type Result = readonly [EventsModel, readonly EventsEffect[]]
 
+/** A dashboard that stays open for days must not keep every row the stream sent. */
+export const WINDOW_ROWS = 500
+
 export function init(filters: Filters): Result {
   const model: EventsModel = {
     filters,
@@ -13,6 +16,7 @@ export function init(filters: Filters): Result {
     status: 'loading',
     error: null,
     items: [],
+    window: WINDOW_ROWS,
     nextCursor: null,
     loadingMore: false,
     moreError: null,
@@ -78,19 +82,18 @@ export function update(model: EventsModel, msg: EventsMsg): Result {
         [{ type: 'FetchMore', generation: model.generation, filters: model.filters, cursor: model.nextCursor }],
       ]
 
-    case 'MorePageLoaded':
-      return [
-        { ...model, loadingMore: false, items: appendPage(model.items, msg.page.items), nextCursor: msg.page.next_cursor },
-        [],
-      ]
+    case 'MorePageLoaded': {
+      const items = appendPage(model.items, msg.page.items)
+      // The user asked for these rows, so the window grows to hold them.
+      return [{ ...model, loadingMore: false, items, nextCursor: msg.page.next_cursor, window: Math.max(model.window, items.length) }, []]
+    }
 
     case 'MorePageFailed':
       return [{ ...model, loadingMore: false, moreError: msg.error }, []]
 
-    case 'StreamOpened': {
-      const resumed = model.stream === 'reconnecting' || model.stream === 'offline'
-      return [{ ...model, stream: 'live' }, resumed ? [{ type: 'NotifyStreamResumed' }] : []]
-    }
+    case 'StreamOpened':
+      // A stream sends no session change from before it opened, so the sessions load again at each open.
+      return [{ ...model, stream: 'live' }, [{ type: 'NotifyStreamOpened' }]]
 
     case 'StreamDropped':
       if (msg.closed) return [{ ...model, stream: 'offline' }, [{ type: 'CloseStream' }]]
@@ -103,15 +106,13 @@ export function update(model: EventsModel, msg: EventsMsg): Result {
         [{ type: 'OpenStream', generation: model.generation, filters: model.filters, after: model.streamCursor }],
       ]
 
-    case 'StreamEventReceived':
-      return [
-        {
-          ...model,
-          items: insertEvent(model.items, msg.event, msg.seq, model.nextCursor),
-          streamCursor: msg.seq,
-        },
-        [{ type: 'NotifyEventArrived' }],
-      ]
+    case 'StreamEventReceived': {
+      const items = insertEvent(model.items, msg.event, msg.seq, model.nextCursor)
+      const kept = items.slice(0, model.window)
+      // The rows that left the window are older than the last one kept. "Load older events" gets them again.
+      const nextCursor = kept.length < items.length ? (kept.at(-1)?.seq ?? model.nextCursor) : model.nextCursor
+      return [{ ...model, items: kept, nextCursor, streamCursor: msg.seq }, [{ type: 'NotifyEventArrived' }]]
+    }
 
     default:
       return assertNever(msg)

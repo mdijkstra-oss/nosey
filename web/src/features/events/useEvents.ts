@@ -12,7 +12,7 @@ import { init, update } from './update'
 export interface EventsHooks {
   onEventArrived(): void
   onSession(session: Session): void
-  onStreamResumed(): void
+  onStreamOpened(): void
 }
 
 const PAGE_SIZE = 100
@@ -56,8 +56,8 @@ export function useEvents(filters: Readonly<Ref<Filters>>, api: ApiClient, hooks
       case 'NotifyEventArrived':
         hooks.onEventArrived()
         return
-      case 'NotifyStreamResumed':
-        hooks.onStreamResumed()
+      case 'NotifyStreamOpened':
+        hooks.onStreamOpened()
         return
       default:
         assertNever(effect)

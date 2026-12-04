@@ -159,18 +159,49 @@ describe('events update', () => {
     expect(effects).toEqual([])
   })
 
-  it('reloads the sessions after the browser reconnects the stream', () => {
-    // 📦 Given a live stream
-    const model = update(loaded(), { type: 'StreamOpened', generation: 1 })[0]
+  it('reloads the sessions each time the stream opens', () => {
+    // 📦 Given a loaded slice whose stream is connecting
+    const model = loaded()
 
-    // ⚡ When it drops and opens again
-    const [dropped] = update(model, { type: 'StreamDropped', generation: 1, closed: false })
-    const [reopened, effects] = update(dropped, { type: 'StreamOpened', generation: 1 })
+    // ⚡ When the stream opens, drops and opens again
+    const [opened, firstEffects] = update(model, { type: 'StreamOpened', generation: 1 })
+    const [dropped] = update(opened, { type: 'StreamDropped', generation: 1, closed: false })
+    const [reopened, secondEffects] = update(dropped, { type: 'StreamOpened', generation: 1 })
 
-    // ✅ Then the first open said nothing and the second asks for a session reload
+    // ✅ Then each open asks for a session reload, also the first: a change before it is in no stream
     expect(dropped.stream).toBe('reconnecting')
     expect(reopened.stream).toBe('live')
-    expect(effects).toEqual([{ type: 'NotifyStreamResumed' }])
+    expect(firstEffects).toEqual([{ type: 'NotifyStreamOpened' }])
+    expect(secondEffects).toEqual([{ type: 'NotifyStreamOpened' }])
+  })
+
+  it('keeps a window of rows while the stream adds rows, and leaves the older ones to paging', () => {
+    // 📦 Given a list that is as long as its window of two rows, on its last page
+    const rows = [makeEvent(t(20), { seq: 49 }), makeEvent(t(10), { seq: 48 })]
+    const model = { ...loaded(rows), window: 2 }
+    const event = makeEvent(t(30), { seq: 51 })
+
+    // ⚡ When the stream sends a newer row
+    const [next] = update(model, { type: 'StreamEventReceived', generation: 1, event, seq: 51 })
+
+    // ✅ Then the oldest row leaves the list, and the next page starts below the last row kept
+    expect(next.items.map((item) => item.seq)).toEqual([51, 49])
+    expect(next.nextCursor).toBe(49)
+  })
+
+  it('grows the window when the user loads older rows', () => {
+    // 📦 Given a list at its window of two rows that loads more
+    const model = update({ ...loaded([makeEvent(t(20), { seq: 49 }), makeEvent(t(10), { seq: 48 })], 48), window: 2 }, { type: 'MoreRequested' })[0]
+    const page = makePage([makeEvent(t(5), { seq: 47 })], null)
+
+    // ⚡ When the older page arrives, and then a live row
+    const [more] = update(model, { type: 'MorePageLoaded', generation: 1, page })
+    const [next] = update(more, { type: 'StreamEventReceived', generation: 1, event: makeEvent(t(30), { seq: 51 }), seq: 51 })
+
+    // ✅ Then the window holds the rows the user asked for, and the live row pushes out one row only
+    expect(more.window).toBe(3)
+    expect(next.items.map((item) => item.seq)).toEqual([51, 49, 48])
+    expect(next.nextCursor).toBe(48)
   })
 
   it('restarts a stream that the browser gave up on from the last cursor', () => {

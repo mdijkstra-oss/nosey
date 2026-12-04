@@ -1,33 +1,17 @@
 <script setup lang="ts">
-import { useIntersectionObserver } from '@vueuse/core'
-import { ref, useTemplateRef, watch } from 'vue'
 import EventHeader from '../../shared/ui/EventHeader.vue'
 import EventRow from '../../shared/ui/EventRow.vue'
 import StatusNotice from '../../shared/ui/StatusNotice.vue'
 import type { EventsModel } from './model'
 import type { EventsMsg } from './msg'
 
-const props = defineProps<{ model: EventsModel }>()
+defineProps<{ model: EventsModel }>()
 const emit = defineEmits<{ msg: [EventsMsg] }>()
-
-const list = useTemplateRef<HTMLElement>('list')
-const sentinel = useTemplateRef<HTMLElement>('sentinel')
-const nearEnd = ref(false)
-
-// The list scrolls, not the page, so it is the root: the next page then loads while the end is still 600px away.
-useIntersectionObserver(sentinel, (entries) => { nearEnd.value = entries.some((entry) => entry.isIntersecting) }, { root: list, rootMargin: '600px 0px' })
-
-// The observer reports changes only, so a short page leaves the sentinel in view without a new report.
-watch(
-  () => nearEnd.value && props.model.nextCursor !== null && !props.model.loadingMore && props.model.moreError === null,
-  (wanted) => { if (wanted) emit('msg', { type: 'MoreRequested' }) },
-  { flush: 'post' },
-)
 </script>
 
 <template>
   <section class="log" aria-label="Events">
-    <div ref="list" class="list" role="table" aria-label="Events, newest first">
+    <div class="list" role="table" aria-label="Events, newest first">
       <EventHeader />
       <div role="rowgroup">
         <EventRow v-for="event in model.items" :key="event.id" :event="event" />
@@ -41,10 +25,15 @@ watch(
       <StatusNotice v-else-if="model.moreError" tone="error" action="Retry" @action="emit('msg', { type: 'MoreRequested' })">
         {{ model.moreError }}
       </StatusNotice>
-      <StatusNotice v-else-if="model.status === 'ready' && model.nextCursor === null && model.items.length > 0">
-        End of the log.
-      </StatusNotice>
-      <div ref="sentinel" class="sentinel" />
+      <button
+        v-else-if="model.status === 'ready' && model.nextCursor !== null"
+        type="button"
+        class="btn btn-ghost more"
+        @click="emit('msg', { type: 'MoreRequested' })"
+      >
+        Load older events
+      </button>
+      <StatusNotice v-else-if="model.status === 'ready' && model.items.length > 0">End of the log.</StatusNotice>
     </div>
   </section>
 </template>
@@ -62,7 +51,7 @@ watch(
   overflow-y: auto;
 }
 
-.sentinel {
-  height: 1px;
+.more {
+  margin: 6px 12px;
 }
 </style>

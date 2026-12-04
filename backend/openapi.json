@@ -225,6 +225,10 @@
             "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "type": "string"
           },
+          "seq": {
+            "format": "int64",
+            "type": "integer"
+          },
           "session_id": {
             "type": "string"
           },
@@ -244,6 +248,7 @@
           "path",
           "path_pattern",
           "is_sensitive",
+          "seq",
           "form"
         ],
         "type": "object"
@@ -287,6 +292,10 @@
             "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "type": "string"
           },
+          "seq": {
+            "format": "int64",
+            "type": "integer"
+          },
           "session_id": {
             "type": "string"
           },
@@ -305,7 +314,8 @@
           "host",
           "path",
           "path_pattern",
-          "is_sensitive"
+          "is_sensitive",
+          "seq"
         ],
         "type": "object"
       },
@@ -998,6 +1008,25 @@
       "get": {
         "operationId": "list-sessions",
         "parameters": [
+          {
+            "explode": true,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "items": {
+                "enum": [
+                  "live",
+                  "stale",
+                  "ended"
+                ],
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
           {
             "description": "next_cursor of the previous page",
             "explode": false,

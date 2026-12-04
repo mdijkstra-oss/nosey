@@ -62,6 +62,20 @@ func (q SessionQuery) where() sq.And {
 	if q.Cursor > 0 {
 		w = append(w, sq.Lt{"seq": q.Cursor})
 	}
+	if len(q.Status) > 0 {
+		status := sq.Or{}
+		for _, s := range q.Status {
+			switch Status(s) {
+			case StatusLive:
+				status = append(status, sq.Expr(liveSQL, event.MaxSessionAge))
+			case StatusStale:
+				status = append(status, sq.Expr(staleSQL, event.MaxSessionAge))
+			case StatusEnded:
+				status = append(status, sq.Expr("ended_at IS NOT NULL"))
+			}
+		}
+		w = append(w, status)
+	}
 	return w
 }
 
@@ -86,8 +100,11 @@ type pgStore struct{ pool *pgxpool.Pool }
 // Pagination is keyset only (BACKEND.md, Query rules): each page starts at an
 // index position, so it costs the same at any depth.
 
-// liveSQL holds for a session that is live. Its argument is event.MaxSessionAge.
-const liveSQL = "ended_at IS NULL AND started_at >= now() - ?::interval"
+// liveSQL and staleSQL hold for a session with that status. Their argument is event.MaxSessionAge.
+const (
+	liveSQL  = "ended_at IS NULL AND started_at >= now() - ?::interval"
+	staleSQL = "ended_at IS NULL AND started_at < now() - ?::interval"
+)
 
 // selectSessions reads the status with the database clock, so the store needs none.
 func selectSessions() sq.SelectBuilder {
