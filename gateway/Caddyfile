@@ -49,10 +49,12 @@
 		respond 200
 	}
 
-	# The webhook has its own check: the signature.
+	# The webhook has its own check: the signature. The match is on the raw
+	# request URI, because the path matcher also accepts another letter case,
+	# doubled slashes and percent-encoding.
 	@webhook {
-		path /webhooks/webfuse
 		method POST
+		expression `{http.request.uri}.matches("^/webhooks/webfuse([?].*)?$")`
 	}
 	handle @webhook {
 		import backend
