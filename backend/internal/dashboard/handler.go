@@ -221,7 +221,11 @@ func (h *Handler) sessionCursor(ctx context.Context) (*cursor, error) {
 // sendChanges sends the event rows that match the filters and every session
 // change, each one once.
 func (h *Handler) sendChanges(ctx context.Context, send sse.Sender, f EventFilter, events, sessions *cursor) error {
-	err := sendNew(events, h.cfg.Page,
+	head, err := h.store.EventHead(ctx)
+	if err != nil {
+		return err
+	}
+	err = sendNew(events, head, h.cfg.Page,
 		func(after int64, limit int) ([]event.AuditEvent, error) {
 			return h.store.EventsAfter(ctx, f, after, limit)
 		},
@@ -233,7 +237,8 @@ func (h *Handler) sendChanges(ctx context.Context, send sse.Sender, f EventFilte
 		return err
 	}
 	// A session message has no id, so Last-Event-ID stays the seq of the last event.
-	return sendNew(sessions, h.cfg.Page,
+	// Every session change is sent, so the cursor follows the rows and needs no head.
+	return sendNew(sessions, 0, h.cfg.Page,
 		func(after int64, limit int) ([]Session, error) { return h.store.SessionChangesAfter(ctx, after, limit) },
 		func(s Session) (string, int64) { return s.SessionID, s.ChangeSeq },
 		func(s Session) error { return send(sse.Message{Data: s}) })

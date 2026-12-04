@@ -70,6 +70,8 @@ type Store interface {
 	Sessions(ctx context.Context, q SessionQuery) (SessionsPage, error)
 	Events(ctx context.Context, q EventQuery) (EventsPage, error)
 	Facets(ctx context.Context, f EventFilter) (Facets, error)
+	// EventHead returns the newest seq of all events, whatever the filters.
+	EventHead(ctx context.Context) (int64, error)
 	// EventsAfter returns the rows with seq greater than after, in seq order.
 	EventsAfter(ctx context.Context, f EventFilter, after int64, limit int) ([]event.AuditEvent, error)
 	// SessionChangesAfter returns the sessions with change_seq greater than after, in change_seq order.
@@ -138,8 +140,8 @@ host, path, path_pattern, is_sensitive, payload->'form', seq`
 // Events reads the head before the page: a row that commits in between then
 // has a seq above the head, so the stream sends it. The client drops the copy.
 func (s *pgStore) Events(ctx context.Context, q EventQuery) (EventsPage, error) {
-	var head int64
-	if err := s.pool.QueryRow(ctx, "SELECT coalesce(max(seq), 0) FROM audit_events").Scan(&head); err != nil {
+	head, err := s.EventHead(ctx)
+	if err != nil {
 		return EventsPage{}, err
 	}
 	order, next := "seq DESC", sq.Sqlizer(sq.Lt{"seq": q.Cursor})
@@ -158,6 +160,12 @@ func (s *pgStore) Events(ctx context.Context, q EventQuery) (EventsPage, error) 
 	page := EventsPage{HeadCursor: head}
 	page.Items, page.NextCursor = trimPage(items, q.Limit, func(e event.AuditEvent) int64 { return e.Seq })
 	return page, nil
+}
+
+func (s *pgStore) EventHead(ctx context.Context) (int64, error) {
+	var head int64
+	err := s.pool.QueryRow(ctx, "SELECT coalesce(max(seq), 0) FROM audit_events").Scan(&head)
+	return head, err
 }
 
 // trimPage cuts a page read with limit+1 rows to limit, and returns the seq

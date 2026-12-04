@@ -40,6 +40,15 @@ func (f *fakeStore) EventsAfter(_ context.Context, filter dashboard.EventFilter,
 	return out, nil
 }
 
+func (f *fakeStore) EventHead(context.Context) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.events) == 0 {
+		return 0, nil
+	}
+	return f.events[len(f.events)-1].Seq, nil
+}
+
 // SessionChangesAfter and LatestSessionChanges keep only the newest change of each session, as the table does.
 func (f *fakeStore) SessionChangesAfter(_ context.Context, after int64, limit int) ([]dashboard.Session, error) {
 	var out []dashboard.Session
@@ -140,6 +149,27 @@ func TestStreamSendsARowThatCommitsBelowTheNewestSeq(t *testing.T) {
 	// ✅ Then the next poll sends seq 11, and nothing is sent twice
 	if len(sent) != 2 || len(late) != 1 || late[0].ID != "11" || len(extra) != 0 {
 		t.Errorf("sent %v, late %v, extra %v", sent, late, extra)
+	}
+}
+
+func TestStreamMovesPastRowsThatItsFilterSkips(t *testing.T) {
+	// 📦 Given a stream filtered on session s1, from the start of the log
+	store := &fakeStore{}
+	srv := streamServer(store, dashboard.Config{})
+	t.Cleanup(srv.Close)
+	stream := openStream(t, srv, url.Values{"session_id": {"s1"}, "after": {"0"}}.Encode(), nil)
+
+	// ⚡ When only another session gets a row, far ahead, and the stream polls a few times
+	store.addEvents(auditEvent(1, "s2", 1000))
+	got := stream.next(1, 200*time.Millisecond)
+	starts := store.eventQueryStarts()
+
+	// ✅ Then nothing is sent, and the reads now start ResumeOverlap below that row, not at the start
+	if len(got) != 0 {
+		t.Errorf("sent %v", got)
+	}
+	if last := starts[len(starts)-1]; last != 1000-dashboard.ResumeOverlap {
+		t.Errorf("last read started at %d", last)
 	}
 }
 
