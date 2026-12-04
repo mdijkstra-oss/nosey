@@ -12,22 +12,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
+	"github.com/mdijkstra-oss/nosey/backend/internal/events"
 	"github.com/mdijkstra-oss/nosey/backend/internal/pgtest"
 	"github.com/mdijkstra-oss/nosey/backend/internal/webhook"
 )
 
 const eventsSecret = "events-test-secret"
 
-// eventsRouter wires ingest into the webhook slice as main does.
+// eventsRouter wires the recorder into the webhook slice as main does.
 func eventsRouter(t *testing.T, db *pgtest.DB) http.Handler {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
-	ingestSlice, err := ingest.New(db.App, ingest.Config{SensitivePaths: []string{"/checkout"}}, log)
+	recorder, err := events.New(db.App, events.Config{SensitivePaths: []string{"/checkout"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return newRouter(log, false, webhook.New(db.App, recordEvents(ingestSlice), []byte(eventsSecret), log))
+	return newRouter(log, false, webhook.New(db.App, recordEvents(recorder), []byte(eventsSecret), log))
 }
 
 func postClientLog(h http.Handler, session string, createdAt time.Time) int {
@@ -45,7 +45,7 @@ func postClientLog(h http.Handler, session string, createdAt time.Time) int {
 }
 
 func TestClientLogBecomesOneAuditEventAtItsCreatedAt(t *testing.T) {
-	// 📦 Given a started session and the webhook wired to ingest on the app role
+	// 📦 Given a started session and the webhook wired to the recorder on the app role
 	db := pgtest.Open(t)
 	session := pgtest.UniqueID("s-log-")
 	db.MustExec(t, "INSERT INTO sessions (session_id, space_id, started_at) VALUES ($1, '4933', now() - interval '1 minute')", session)
@@ -89,7 +89,7 @@ func TestClientLogOfAnEndedSessionIsStored(t *testing.T) {
 }
 
 func TestClientLogOfAnUnknownSessionIsRetried(t *testing.T) {
-	// 📦 Given no session row and the webhook wired to ingest
+	// 📦 Given no session row and the webhook wired to the recorder
 	db := pgtest.Open(t)
 	h := eventsRouter(t, db)
 

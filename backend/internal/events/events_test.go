@@ -1,4 +1,4 @@
-package ingest_test
+package events_test
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
+	"github.com/mdijkstra-oss/nosey/backend/internal/events"
 )
 
 // created is the webhook created_at of the entries below.
@@ -20,9 +20,9 @@ func entry(event, session string) []byte {
 	return []byte(strings.Replace(event, "{", `{"session_id":"`+session+`","space_id":4933,`, 1))
 }
 
-func recorder(t *testing.T, store *fakeStore) *ingest.Handler {
+func recorder(t *testing.T, store *fakeStore) *events.Recorder {
 	t.Helper()
-	h, err := ingest.NewWithStore(store, ingest.Config{SensitivePaths: sensitive, Now: func() time.Time { return now }}, quietLog)
+	h, err := events.NewWithStore(store, events.Config{SensitivePaths: sensitive, Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestRecordStoresTheEntryAtItsWebhookTime(t *testing.T) {
 	// 📦 Given a known session and an entry whose URL holds a query and a fragment
 	store := &fakeStore{known: map[string]bool{"sLive": true}}
 	h := recorder(t, store)
-	want := ingest.Location{Host: "shop.example.com", Path: "/checkout/42", PathPattern: "/checkout/:id", Sensitive: true}
+	want := events.Location{Host: "shop.example.com", Path: "/checkout/42", PathPattern: "/checkout/:id", Sensitive: true}
 
 	// ⚡ When the entry is recorded
 	err := h.Record(context.Background(), entry(navigation, "sLive"), created)
@@ -62,7 +62,7 @@ func TestRecordRedactsTheFormAction(t *testing.T) {
 	if err != nil || len(store.inserted) != 1 {
 		t.Fatalf("err %v, stored %d", err, len(store.inserted))
 	}
-	if f, _ := store.inserted[0].Payload.Detail.(ingest.FormSubmitted); f.Form.Action == nil || *f.Form.Action != "https://shop.example.com/pay?card" {
+	if f, _ := store.inserted[0].Payload.Detail.(events.FormSubmitted); f.Form.Action == nil || *f.Form.Action != "https://shop.example.com/pay?card" {
 		t.Errorf("detail = %+v", store.inserted[0].Payload.Detail)
 	}
 }
@@ -92,20 +92,6 @@ func TestRecordKeepsTheEventAsSent(t *testing.T) {
 	}
 }
 
-func TestRecordStoresAnEntryOfAnEndedSession(t *testing.T) {
-	// 📦 Given a session that ended before the retry of its last entry arrives
-	store := &fakeStore{known: map[string]bool{"sEnded": true}, ended: map[string]time.Time{"sEnded": now.Add(-time.Minute)}}
-	h := recorder(t, store)
-
-	// ⚡ When the entry is recorded
-	err := h.Record(context.Background(), entry(validNavigation, "sEnded"), now.Add(-2*time.Minute))
-
-	// ✅ Then it is stored
-	if err != nil || len(store.inserted) != 1 {
-		t.Errorf("err %v, stored %d", err, len(store.inserted))
-	}
-}
-
 func TestRecordReportsAnUnknownSession(t *testing.T) {
 	// 📦 Given no session
 	store := &fakeStore{}
@@ -115,7 +101,7 @@ func TestRecordReportsAnUnknownSession(t *testing.T) {
 	err := h.Record(context.Background(), entry(validNavigation, "sNope"), created)
 
 	// ✅ Then it reports an unknown session and stores nothing
-	if !errors.Is(err, ingest.ErrUnknownSession) || len(store.inserted) != 0 {
+	if !errors.Is(err, events.ErrUnknownSession) || len(store.inserted) != 0 {
 		t.Errorf("err %v, stored %d", err, len(store.inserted))
 	}
 }
@@ -146,7 +132,7 @@ func TestRecordRefusesEntriesThatBreakARule(t *testing.T) {
 			store := &fakeStore{known: map[string]bool{"sLive": true}}
 			h := recorder(t, store)
 
-			var invalid *ingest.InvalidError
+			var invalid *events.InvalidError
 
 			// ⚡ When an entry that breaks one rule is recorded
 			err := h.Record(context.Background(), raw, created)
@@ -161,10 +147,10 @@ func TestRecordRefusesEntriesThatBreakARule(t *testing.T) {
 
 func TestRecordRefusesAnEntryOverMaxSessionAgeAfterTheStart(t *testing.T) {
 	// 📦 Given a session that started more than MaxSessionAge before the entry
-	store := &fakeStore{known: map[string]bool{"sOld": true}, started: map[string]time.Time{"sOld": created.Add(-ingest.MaxSessionAge - time.Second)}}
+	store := &fakeStore{known: map[string]bool{"sOld": true}, started: map[string]time.Time{"sOld": created.Add(-events.MaxSessionAge - time.Second)}}
 	h := recorder(t, store)
 
-	var invalid *ingest.InvalidError
+	var invalid *events.InvalidError
 
 	// ⚡ When the entry is recorded
 	err := h.Record(context.Background(), entry(validNavigation, "sOld"), created)

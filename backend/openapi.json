@@ -330,24 +330,24 @@
         ],
         "type": "object"
       },
-      "ingest.Event": {
+      "events.Event": {
         "discriminator": {
           "mapping": {
-            "form_submitted": "#/components/schemas/ingest.FormSubmittedEvent",
-            "navigation": "#/components/schemas/ingest.NavigationEvent"
+            "form_submitted": "#/components/schemas/events.FormSubmittedEvent",
+            "navigation": "#/components/schemas/events.NavigationEvent"
           },
           "propertyName": "kind"
         },
         "oneOf": [
           {
-            "$ref": "#/components/schemas/ingest.NavigationEvent"
+            "$ref": "#/components/schemas/events.NavigationEvent"
           },
           {
-            "$ref": "#/components/schemas/ingest.FormSubmittedEvent"
+            "$ref": "#/components/schemas/events.FormSubmittedEvent"
           }
         ]
       },
-      "ingest.Form": {
+      "events.Form": {
         "additionalProperties": false,
         "properties": {
           "action": {
@@ -383,7 +383,7 @@
         ],
         "type": "object"
       },
-      "ingest.FormSubmittedEvent": {
+      "events.FormSubmittedEvent": {
         "additionalProperties": false,
         "properties": {
           "at": {
@@ -392,7 +392,7 @@
             "type": "string"
           },
           "form": {
-            "$ref": "#/components/schemas/ingest.Form"
+            "$ref": "#/components/schemas/events.Form"
           },
           "id": {
             "format": "uuid",
@@ -418,7 +418,7 @@
         ],
         "type": "object"
       },
-      "ingest.NavigationEvent": {
+      "events.NavigationEvent": {
         "additionalProperties": false,
         "properties": {
           "at": {
@@ -1118,7 +1118,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ingest.Event"
+                "$ref": "#/components/schemas/events.Event"
               }
             }
           },

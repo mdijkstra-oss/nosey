@@ -1,24 +1,20 @@
-package ingest_test
+package events_test
 
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"reflect"
 	"time"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
+	"github.com/mdijkstra-oss/nosey/backend/internal/events"
 )
-
-var quietLog = slog.New(slog.DiscardHandler)
 
 var now = time.Date(2026, 12, 3, 12, 0, 1, 0, time.UTC)
 
 type fakeStore struct {
 	known    map[string]bool
 	started  map[string]time.Time
-	ended    map[string]time.Time
-	inserted []ingest.Record
+	inserted []events.Record
 }
 
 // SessionStart gives a known session a start one minute before now unless started sets one.
@@ -32,7 +28,7 @@ func (f *fakeStore) SessionStart(_ context.Context, id string) (time.Time, bool,
 	return now.Add(-time.Minute), true, nil
 }
 
-func (f *fakeStore) Insert(_ context.Context, rec ingest.Record) error {
+func (f *fakeStore) Insert(_ context.Context, rec events.Record) error {
 	f.inserted = append(f.inserted, rec)
 	return nil
 }

@@ -1,4 +1,4 @@
-package ingest_test
+package events_test
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
+	"github.com/mdijkstra-oss/nosey/backend/internal/events"
 	"github.com/mdijkstra-oss/nosey/backend/internal/pgtest"
 )
 
@@ -17,9 +17,9 @@ type storedEvent struct {
 	Payload                   map[string]any
 }
 
-func pgRecorder(t *testing.T, db *pgtest.DB) *ingest.Handler {
+func pgRecorder(t *testing.T, db *pgtest.DB) *events.Recorder {
 	t.Helper()
-	h, err := ingest.New(db.App, ingest.Config{SensitivePaths: sensitive, Now: func() time.Time { return now }}, quietLog)
+	h, err := events.New(db.App, events.Config{SensitivePaths: sensitive, Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestRecordEndToEnd(t *testing.T) {
 	// 📦 Given a started session in the database and the rules on the app role
 	db := pgtest.Open(t)
 	ctx := context.Background()
-	session := pgtest.UniqueID("s-ingest-")
+	session := pgtest.UniqueID("s-events-")
 	db.MustExec(t, "INSERT INTO sessions (session_id, space_id, started_at) VALUES ($1, '23', $2)", session, now.Add(-time.Minute))
 	h := pgRecorder(t, db)
 
@@ -75,7 +75,7 @@ func TestRecordReportsASessionWithoutARow(t *testing.T) {
 	err := h.Record(context.Background(), entry(validNavigation, pgtest.UniqueID("s-none-")), created)
 
 	// ✅ Then it reports an unknown session
-	if !errors.Is(err, ingest.ErrUnknownSession) {
+	if !errors.Is(err, events.ErrUnknownSession) {
 		t.Errorf("err %v", err)
 	}
 }

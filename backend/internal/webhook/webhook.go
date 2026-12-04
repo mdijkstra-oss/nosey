@@ -26,7 +26,7 @@ var (
 const UnknownSessionRetry = time.Hour
 
 // EventStore stores one client log entry as an audit event. cmd/server
-// injects the ingest slice.
+// injects the events recorder.
 type EventStore interface {
 	Record(ctx context.Context, entry []byte, occurredAt time.Time) error
 }

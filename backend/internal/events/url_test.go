@@ -1,10 +1,10 @@
-package ingest_test
+package events_test
 
 import (
 	"strings"
 	"testing"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
+	"github.com/mdijkstra-oss/nosey/backend/internal/events"
 )
 
 var sensitive = []string{"/checkout", "/billing", "/settings"}
@@ -26,7 +26,7 @@ func TestPathPattern(t *testing.T) {
 			p := in
 
 			// ⚡ When its pattern is made
-			got := ingest.PathPattern(p)
+			got := events.PathPattern(p)
 
 			// ✅ Then only id-like segments become :id
 			if got != want {
@@ -55,7 +55,7 @@ func TestIsSensitive(t *testing.T) {
 			p := in
 
 			// ⚡ When it is checked
-			got := ingest.IsSensitive(p, sensitive)
+			got := events.IsSensitive(p, sensitive)
 
 			// ✅ Then a prefix matches itself and paths below it only
 			if got != want {
@@ -86,7 +86,7 @@ func TestRedact(t *testing.T) {
 			raw := in
 
 			// ⚡ When it is redacted
-			got, err := ingest.Redact(raw)
+			got, err := events.Redact(raw)
 
 			// ✅ Then only the query keys remain, with no fragment or user info
 			if err != nil || got != want {
@@ -99,10 +99,10 @@ func TestRedact(t *testing.T) {
 func TestLocate(t *testing.T) {
 	// 📦 Given an upper-case host with a port
 	raw := "https://Shop.Example.COM:443/User/42?q=1"
-	want := ingest.Location{Host: "shop.example.com", Path: "/User/42", PathPattern: "/User/:id", Sensitive: false}
+	want := events.Location{Host: "shop.example.com", Path: "/User/42", PathPattern: "/User/:id", Sensitive: false}
 
 	// ⚡ When it is located
-	loc, err := ingest.Locate(raw, sensitive)
+	loc, err := events.Locate(raw, sensitive)
 
 	// ✅ Then the host is lower case without the port, and the path keeps its case
 	if err != nil {
@@ -118,7 +118,7 @@ func TestSensitivePrefixesNormalises(t *testing.T) {
 	raw := []string{" /Checkout/ ", "billing", "", " /settings"}
 
 	// ⚡ When it is normalised
-	got := ingest.SensitivePrefixes(raw)
+	got := events.SensitivePrefixes(raw)
 
 	// ✅ Then each entry is a lower-case prefix with one leading slash
 	if strings.Join(got, ",") != "/checkout,/billing,/settings" {

@@ -71,7 +71,7 @@ Where a decision goes:
 **✅ Enforced**
 - `backend/openapi.json` is the OpenAPI document that Huma builds from the Go types. The committed file matches the routes. 🧪 `go test ./cmd/server` (`TestOpenAPIDocumentIsCommitted`)
 - `packages/api/openapi.d.ts` is generated from `backend/openapi.json` and matches it. 🚪 `web.yml` (`pnpm --filter @nosey/api generate`, then `git diff --exit-code`)
-- A client log entry with an unknown field, other than `session_id` and `space_id`, is not stored (Huma `additionalProperties: false`). 🧪 `go test ./internal/ingest` (`TestRecordRefusesEntriesThatBreakARule`)
+- A client log entry with an unknown field, other than `session_id` and `space_id`, is not stored (Huma `additionalProperties: false`). 🧪 `go test ./internal/events` (`TestRecordRefusesEntriesThatBreakARule`)
 - Every `kind` enum in `backend/openapi.json` lists exactly the values of the SQL `CHECK` on `audit_events.kind`. 🧪 `go test ./cmd/server` (`TestEveryKindEnumMatchesTheDatabaseCheck`)
 - A wire format change starts with a change to a Go type. A hand edit of `backend/openapi.json` or `packages/api/openapi.d.ts` fails the two checks above. 🧪 `TestOpenAPIDocumentIsCommitted`, 🚪 `web.yml`
 - In web, only `src/shared/api/` calls the backend: no `fetch`, `XMLHttpRequest`, `EventSource`, `WebSocket`, `ky` or `openapi-fetch` elsewhere. 🧹 ESLint (`web/eslint.config.ts`)
@@ -91,10 +91,10 @@ Where a decision goes:
 
 **✅ Enforced**
 - The repository and the extension build hold no secret values. 🚪 `gitleaks` on the repository (`repo.yml`) and on `extension/build/` (`extension.yml`), and the pre-commit hook
-- The backend validates every client log entry at runtime. 🧪 `go test ./internal/ingest` (`TestRecordRefusesEntriesThatBreakARule`, `TestRecordReportsAnUnknownSession`)
+- The backend validates every client log entry at runtime. 🧪 `go test ./internal/events` (`TestRecordRefusesEntriesThatBreakARule`, `TestRecordReportsAnUnknownSession`)
 - A client log entry of an unknown session gets `503` while it is under 1 hour old, then `200`. Any other entry that cannot be stored gets `200`. 🧪 `go test ./internal/webhook` (`TestHandlerAnswersAClientLogItCannotStore`)
 - A stored event has `occurred_at` = the webhook `created_at`, and a repeat is stored once. 🧪 `go test ./cmd/server` (`TestClientLogBecomesOneAuditEventAtItsCreatedAt`)
-- A stored URL has no query values and no fragment. 🧪 `go test ./internal/ingest` (`TestRedact`, `TestRecordRedactsTheFormAction`, `TestRecordEndToEnd`)
+- A stored URL has no query values and no fragment. 🧪 `go test ./internal/events` (`TestRedact`, `TestRecordRedactsTheFormAction`, `TestRecordEndToEnd`)
 
 ## Gateway
 

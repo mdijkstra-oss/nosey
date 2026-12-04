@@ -61,7 +61,7 @@ func apiConfig(apiDocs bool) huma.Config {
 	return cfg
 }
 
-// schemaName prefixes the package: ingest and dashboard both declare an Event
+// schemaName prefixes the package: events and dashboard both declare an Event
 // type, and Huma refuses two schemas with one name.
 func schemaName(t reflect.Type, hint string) string {
 	name := huma.DefaultSchemaNamer(t, hint)

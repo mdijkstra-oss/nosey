@@ -11,8 +11,8 @@ import (
 	"syscall"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
+	"github.com/mdijkstra-oss/nosey/backend/internal/events"
 	"github.com/mdijkstra-oss/nosey/backend/internal/health"
-	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
 	"github.com/mdijkstra-oss/nosey/backend/internal/migrations"
 	"github.com/mdijkstra-oss/nosey/backend/internal/postgres"
 	"github.com/mdijkstra-oss/nosey/backend/internal/webhook"
@@ -43,16 +43,16 @@ func run(log *slog.Logger) error {
 	}
 	defer pool.Close()
 
-	ingestSlice, err := ingest.New(pool, cfg.ingestConfig(), log)
+	recorder, err := events.New(pool, cfg.eventsConfig())
 	if err != nil {
 		return err
 	}
-	webhookSlice := webhook.New(pool, recordEvents(ingestSlice), []byte(cfg.WebhookSecret), log)
+	webhookSlice := webhook.New(pool, recordEvents(recorder), []byte(cfg.WebhookSecret), log)
 	dashboardSlice := dashboard.New(pool, dashboard.Config{Shutdown: ctx.Done()}, log)
 
 	ln, err := net.Listen("tcp", ":"+cfg.Port)
 	if err != nil {
 		return err
 	}
-	return serve(ctx, log, ln, newRouter(log, cfg.APIDocs, health.New(), webhookSlice, ingestSlice, dashboardSlice))
+	return serve(ctx, log, ln, newRouter(log, cfg.APIDocs, health.New(), webhookSlice, recorder, dashboardSlice))
 }

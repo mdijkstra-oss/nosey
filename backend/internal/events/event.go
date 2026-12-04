@@ -1,4 +1,4 @@
-package ingest
+package events
 
 import (
 	"encoding/json"
@@ -63,8 +63,8 @@ type (
 	}
 )
 
-// Event is the ingest body (BACKEND.md, Ingest body): one of the kinds above,
-// chosen by kind. The tags hold the field rules. Resolve holds the URL rules.
+// Event is one key event: one of the kinds above, chosen by kind. The tags
+// hold the field rules. checkURL holds the URL rules.
 type Event struct {
 	Base
 	Detail Detail
@@ -109,20 +109,6 @@ func (e Event) MarshalJSON() ([]byte, error) {
 		return json.Marshal(FormSubmittedEvent{KindFormSubmitted, e.Base, d})
 	}
 	return nil, fmt.Errorf("event %s has no detail", e.ID)
-}
-
-// Resolve runs after the schema check, so Detail is set.
-func (e *Event) Resolve(_ huma.Context, prefix *huma.PathBuffer) []error {
-	var errs []error
-	if err := checkURL(e.URL, false); err != nil {
-		errs = append(errs, &huma.ErrorDetail{Location: prefix.With("url"), Message: err.Error(), Value: e.URL})
-	}
-	if f, ok := e.Detail.(FormSubmitted); ok && f.Form.Action != nil {
-		if err := checkURL(*f.Form.Action, true); err != nil {
-			errs = append(errs, &huma.ErrorDetail{Location: prefix.With("form.action"), Message: err.Error(), Value: *f.Form.Action})
-		}
-	}
-	return errs
 }
 
 // checkURL accepts an absolute http or https URL, and a relative reference

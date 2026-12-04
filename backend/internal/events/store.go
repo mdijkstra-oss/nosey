@@ -1,4 +1,4 @@
-package ingest
+package events
 
 import (
 	"context"
@@ -19,7 +19,7 @@ type Record struct {
 	Payload    Event
 }
 
-// Store is what the handler needs from the database.
+// Store is what the recorder needs from the database.
 type Store interface {
 	// SessionStart returns the start of a session that came from a signed
 	// webhook, ended or not. ok is false for any other session id.

@@ -207,8 +207,8 @@ export interface components {
             /** Format: int64 */
             next_cursor: number | null;
         };
-        "ingest.Event": components["schemas"]["ingest.NavigationEvent"] | components["schemas"]["ingest.FormSubmittedEvent"];
-        "ingest.Form": {
+        "events.Event": components["schemas"]["events.NavigationEvent"] | components["schemas"]["events.FormSubmittedEvent"];
+        "events.Form": {
             action?: string;
             /** Format: int64 */
             field_count: number;
@@ -217,10 +217,10 @@ export interface components {
             method: "get" | "post" | "dialog";
             name?: string;
         };
-        "ingest.FormSubmittedEvent": {
+        "events.FormSubmittedEvent": {
             /** Format: date-time */
             at: string;
-            form: components["schemas"]["ingest.Form"];
+            form: components["schemas"]["events.Form"];
             /** Format: uuid */
             id: string;
             /**
@@ -230,7 +230,7 @@ export interface components {
             kind: "form_submitted";
             url: string;
         };
-        "ingest.NavigationEvent": {
+        "events.NavigationEvent": {
             /** Format: date-time */
             at: string;
             /** Format: uuid */
@@ -529,7 +529,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ingest.Event"];
+                "application/json": components["schemas"]["events.Event"];
             };
         };
         responses: {

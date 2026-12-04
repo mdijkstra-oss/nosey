@@ -1,4 +1,4 @@
-package ingest
+package events
 
 import (
 	"net/url"
@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Location is what the queries filter on (BACKEND.md, URL handling at ingest).
+// Location is what the queries filter on (BACKEND.md, Event rules).
 type Location struct {
 	Host        string
 	Path        string

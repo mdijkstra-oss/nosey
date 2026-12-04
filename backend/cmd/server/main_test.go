@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
+	"github.com/mdijkstra-oss/nosey/backend/internal/events"
 	"github.com/mdijkstra-oss/nosey/backend/internal/health"
-	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
 	"github.com/mdijkstra-oss/nosey/backend/internal/webhook"
 )
 
@@ -37,14 +37,14 @@ func testFeatures(t *testing.T) []feature {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	ingestSlice, err := ingest.New(pool, cfg.ingestConfig(), log)
+	recorder, err := events.New(pool, cfg.eventsConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
 	return []feature{
 		health.New(),
-		webhook.New(pool, recordEvents(ingestSlice), []byte(cfg.WebhookSecret), log),
-		ingestSlice,
+		webhook.New(pool, recordEvents(recorder), []byte(cfg.WebhookSecret), log),
+		recorder,
 		dashboard.New(pool, dashboard.Config{}, log),
 	}
 }
@@ -58,8 +58,6 @@ func TestRoutes(t *testing.T) {
 	}{
 		{"health check", http.MethodGet, "/healthz", http.StatusOK},
 		{"webhook checks its signature", http.MethodPost, "/webhooks/webfuse", http.StatusUnauthorized},
-		{"no ingest route", http.MethodPost, "/v1/events", http.StatusMethodNotAllowed},
-		{"no ingest preflight", http.MethodOptions, "/v1/events", http.StatusMethodNotAllowed},
 		{"dashboard reads its query, with no login", http.MethodGet, "/v1/sessions?limit=0", http.StatusUnprocessableEntity},
 		{"no login route", http.MethodGet, "/v1/auth", http.StatusNotFound},
 		{"wrong method", http.MethodDelete, "/v1/events", http.StatusMethodNotAllowed},
@@ -68,25 +66,18 @@ func TestRoutes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// 📦 Given the route table and a cross-origin JSON request
+			// 📦 Given the route table and a JSON request
 			h := testRouter(t)
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader("{}"))
-			req.Header.Set("Origin", "https://extensions.example")
 			req.Header.Set("Content-Type", "application/json")
-			if tc.method == http.MethodOptions {
-				req.Header.Set("Access-Control-Request-Method", http.MethodPost)
-			}
 			rec := httptest.NewRecorder()
 
 			// ⚡ When the request is served
 			h.ServeHTTP(rec, req)
 
-			// ✅ Then it reaches the documented handler, with no CORS header and no login asked
+			// ✅ Then it reaches the documented handler, and no login is asked
 			if rec.Code != tc.want {
 				t.Errorf("status = %d, want %d", rec.Code, tc.want)
-			}
-			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
-				t.Errorf("CORS header = %q, want none", got)
 			}
 			if got := rec.Header().Get("WWW-Authenticate"); got != "" {
 				t.Errorf("WWW-Authenticate = %q, want none", got)

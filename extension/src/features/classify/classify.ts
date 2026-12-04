@@ -2,7 +2,7 @@ import type { KeyEvent, KeyEventForm } from '@nosey/api'
 import type { ActivityEvent, SubmittedForm } from '../../shared/activity.ts'
 import { isHttpUrl } from '../../shared/url.ts'
 
-// Limits of ingest.Form in backend/openapi.json. Page values are cut to fit, so one long form id does not cost the event.
+// Limits of events.Form in backend/openapi.json. Page values are cut to fit, so one long form id does not cost the event.
 const MAX_FORM_TEXT_LENGTH = 256
 const MAX_FORM_FIELD_COUNT = 500
 const FORM_METHODS: Readonly<Record<KeyEventForm['method'], true>> = { get: true, post: true, dialog: true }

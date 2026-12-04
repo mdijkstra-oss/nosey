@@ -72,7 +72,7 @@ type FormSubmitted struct {
 func (Navigation) kind() Kind    { return KindNavigation }
 func (FormSubmitted) kind() Kind { return KindFormSubmitted }
 
-// Form mirrors the ingest form; slices do not share types (AGENTS.md).
+// Form mirrors events.Form. Slices do not share types (AGENTS.md).
 type Form struct {
 	ID         *string `json:"id,omitempty"`
 	Name       *string `json:"name,omitempty"`
