@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgxlisten"
 )
 
@@ -19,10 +20,15 @@ const (
 // ReconnectDelay is the wait before the LISTEN connection tries again.
 const ReconnectDelay = 2 * time.Second
 
-// newListener returns the one LISTEN connection of an instance (BACKEND.md, Live updates).
-func newListener(connect func(context.Context) (*pgx.Conn, error), hub *Hub, log *slog.Logger) *pgxlisten.Listener {
+// newListener returns the one LISTEN connection of an instance (BACKEND.md,
+// Live updates). It uses the settings of the pool, but its own connection
+// outside the pool: LISTEN holds a connection for the life of the process.
+func newListener(pool *pgxpool.Pool, hub *Hub, log *slog.Logger) *pgxlisten.Listener {
+	conn := pool.Config().ConnConfig
 	l := &pgxlisten.Listener{
-		Connect: connect,
+		Connect: func(ctx context.Context) (*pgx.Conn, error) {
+			return pgx.ConnectConfig(ctx, conn.Copy())
+		},
 		LogError: func(ctx context.Context, err error) {
 			log.WarnContext(ctx, "listen", slog.String("error", err.Error()))
 		},

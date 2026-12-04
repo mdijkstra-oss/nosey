@@ -11,7 +11,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/danielgtaylor/huma/v2/sse"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgxlisten"
 )
@@ -54,15 +53,13 @@ func New(pool *pgxpool.Pool, cfg Config, log *slog.Logger) *API {
 	store := &pgStore{pool: pool}
 	hub := newHub(store, log)
 	a := newAPI(store, hub, cfg, log)
-	conn := pool.Config().ConnConfig
-	a.listener = newListener(func(ctx context.Context) (*pgx.Conn, error) {
-		return pgx.ConnectConfig(ctx, conn.Copy())
-	}, hub, log)
+	a.listener = newListener(pool, hub, log)
 	return a
 }
 
 // Listen holds the LISTEN connection of this instance until ctx ends
-// (BACKEND.md, Live updates). It blocks, so run it in its own goroutine.
+// (BACKEND.md, Live updates). It blocks, so run it in its own goroutine. It
+// reconnects after a lost connection and returns only when ctx ends.
 func (a *API) Listen(ctx context.Context) error {
 	return a.listener.Listen(ctx)
 }

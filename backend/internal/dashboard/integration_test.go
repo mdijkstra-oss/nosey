@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
 	"github.com/mdijkstra-oss/nosey/backend/internal/pgtest"
@@ -180,16 +181,19 @@ func facetCounts[T string | bool](values []dashboard.FacetValue[T]) map[T]int64 
 }
 
 func TestFacetsExcludeTheirOwnFilter(t *testing.T) {
-	// 📦 Given five events of one session, and a filter on kind and host
+	// 📦 Given five events of one session in a time window no other test uses, and a filter on kind and host
 	db := pgtest.Open(t)
-	base := time.Now().UTC().Truncate(time.Millisecond)
+	base := time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(rand.N(100*365*24)) * time.Hour)
 	session := seedSession(t, db, "s-facet-", base)
 	seedEvents(t, db, session, base, fiveEvents)
 	store := dashboard.NewPgStore(db.App)
+	// The window keeps the session facet, which ignores the session filter, to this test's rows.
 	filter := dashboard.EventFilter{
 		SessionIDs: []string{session},
 		Kinds:      []string{"navigation"},
 		Hosts:      []string{"shop.example.com"},
+		From:       base,
+		To:         base.Add(time.Minute),
 	}
 
 	// ⚡ When the facets are counted
@@ -263,13 +267,18 @@ func TestSessionsPaginationAndStatus(t *testing.T) {
 	}
 }
 
-// startListener runs the LISTEN connection as the owner role under the name,
-// so the test can end that database session. It returns once LISTEN is in place.
+// startListener runs the LISTEN connection as the app role under the name, so
+// the app role can end its own database session. It returns once LISTEN is in place.
 func startListener(t *testing.T, db *pgtest.DB, hub *dashboard.Hub, name string) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	l := dashboard.NewListener(withAppName(db.OwnerURL, name), hub, quietLog())
+	pool, err := pgxpool.New(ctx, withAppName(db.AppURL, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	l := dashboard.NewListener(pool, hub, quietLog())
 	l.ReconnectDelay = 100 * time.Millisecond
 	go func() { _ = l.Listen(ctx) }()
 	waitUntilListening(t, db, hub)
@@ -344,7 +353,7 @@ func TestHubDropsStreamsWhenTheListenConnectionComesBack(t *testing.T) {
 	sub := hub.Subscribe(dashboard.EventFilter{})
 
 	// ⚡ When the LISTEN connection is terminated
-	db.MustExec(t, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1", name)
+	_, terminateErr := db.App.Exec(context.Background(), "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1", name)
 	dropped := false
 	select {
 	case <-sub.Dropped():
@@ -353,6 +362,9 @@ func TestHubDropsStreamsWhenTheListenConnectionComesBack(t *testing.T) {
 	}
 
 	// ✅ Then the subscription is dropped once LISTEN is in place again, so the browser resumes from the database
+	if terminateErr != nil {
+		t.Fatalf("terminate: %v", terminateErr)
+	}
 	if !dropped {
 		t.Error("subscription was not dropped")
 	}
