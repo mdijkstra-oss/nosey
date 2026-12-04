@@ -191,18 +191,27 @@ func TestHandlerAnswersRepeatWith200(t *testing.T) {
 	}
 }
 
-func TestHandlerRefusesIncompleteSessionData(t *testing.T) {
-	// 📦 Given a signed started webhook without a session id
-	store := &fakeStore{}
-	h := newHandler(store)
-	body := []byte(`{"category":"space.session.started","sequence_id":8,"data":{"space_id":23,"started_at":"2026-12-03T12:00:00Z"}}`)
+func TestHandlerAnswers200ToASignedDeliveryItCannotUse(t *testing.T) {
+	cases := map[string]string{
+		"no session id":  `{"category":"space.session.started","sequence_id":8,"data":{"space_id":23,"started_at":"2026-12-03T12:00:00Z"}}`,
+		"not JSON":       `{"category":`,
+		"bad started_at": `{"category":"space.session.started","sequence_id":9,"data":{"session_id":"s","space_id":23,"started_at":12}}`,
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			// 📦 Given a signed delivery that a retry cannot fix
+			store := &fakeStore{}
+			h := newHandler(store)
+			body := []byte(raw)
 
-	// ⚡ When it is delivered
-	rec := post(h, body, hex.EncodeToString(sign(body)))
+			// ⚡ When it is delivered
+			rec := post(h, body, hex.EncodeToString(sign(body)))
 
-	// ✅ Then it gets 422 and nothing is stored
-	if rec.Code != http.StatusUnprocessableEntity || len(store.got) != 0 {
-		t.Errorf("status %d, stored %d", rec.Code, len(store.got))
+			// ✅ Then it gets 200, so Webfuse does not retry it, and nothing is stored
+			if rec.Code != http.StatusOK || len(store.got) != 0 {
+				t.Errorf("status %d, stored %d", rec.Code, len(store.got))
+			}
+		})
 	}
 }
 

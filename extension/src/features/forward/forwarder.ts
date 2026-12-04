@@ -3,9 +3,10 @@ import type { KeyEvent } from '@nosey/api'
 import type { Outcome } from './client.ts'
 import { keepNewest, loadQueue, saveQueue, type Queue } from './queue.ts'
 
-// The backend rejects an `occurred_at` more than 5 minutes from its clock (architecture/BACKEND.md), so a
-// session that is still unknown after 4 minutes is unlikely to become useful, and the event would block the queue.
-export const UNKNOWN_SESSION_RETRY_MS = 4 * 60_000
+// A started webhook that failed during a backend outage comes again hours later: Webfuse retries after 5 minutes,
+// then up to 12 hours apart (https://dev.webfu.se/webhooks/). The backend takes events until 24 hours after the
+// session start (architecture/BACKEND.md), so the limit matches. It counts from `at`, so a restart does not reset it.
+export const UNKNOWN_SESSION_RETRY_MS = 24 * 60 * 60_000
 const FIRST_RETRY_DELAY_MS = 1_000
 const MAX_RETRY_DELAY_MS = 30_000
 
@@ -67,7 +68,6 @@ export function createForwarder(send: (event: KeyEvent) => Promise<Outcome>, sto
 
   /** Sends until the event is sent or dropped (true), or until it is no longer the head of the queue (false). */
   const deliver = async (event: KeyEvent): Promise<boolean> => {
-    const firstAttempt = Date.now()
     for (let attempt = 0; queue[0] === event; attempt++) {
       const outcome = await send(event)
       if (outcome === 'sent') return true
@@ -75,7 +75,7 @@ export function createForwarder(send: (event: KeyEvent) => Promise<Outcome>, sto
         warn('backend rejected the event, dropped it', event)
         return true
       }
-      if (outcome === 'unknown-session' && Date.now() - firstAttempt >= UNKNOWN_SESSION_RETRY_MS) {
+      if (outcome === 'unknown-session' && Date.now() - Date.parse(event.at) >= UNKNOWN_SESSION_RETRY_MS) {
         warn('session still unknown to the backend, dropped the event', event)
         return true
       }

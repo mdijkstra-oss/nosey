@@ -16,20 +16,25 @@ import (
 )
 
 type fakeStore struct {
-	live     map[string]bool
+	known    map[string]bool
 	started  map[string]time.Time
+	ended    map[string]time.Time
 	inserted []ingest.Record
 }
 
-// LiveSession gives a live session a start one minute before now unless started sets one.
-func (f *fakeStore) LiveSession(_ context.Context, id string) (time.Time, bool, error) {
-	if !f.live[id] {
-		return time.Time{}, false, nil
+// Session gives a known session a start one minute before now unless started sets one.
+func (f *fakeStore) Session(_ context.Context, id string) (ingest.Session, bool, error) {
+	if !f.known[id] {
+		return ingest.Session{}, false, nil
 	}
-	if s, ok := f.started[id]; ok {
-		return s, true, nil
+	s := ingest.Session{ID: id, StartedAt: now.Add(-time.Minute)}
+	if t, ok := f.started[id]; ok {
+		s.StartedAt = t
 	}
-	return now.Add(-time.Minute), true, nil
+	if t, ok := f.ended[id]; ok {
+		s.EndedAt = &t
+	}
+	return s, true, nil
 }
 
 func (f *fakeStore) Insert(_ context.Context, rec ingest.Record) error {
@@ -63,10 +68,13 @@ const navigation = `{"id":"7f8c1c1e-1f0b-4a51-9d8e-2b6a8f2e9c11","kind":"navigat
 const formSubmitted = `{"id":"0c7b0a8e-5d3e-4c47-8f0a-6b0a3d9f1e22","kind":"form_submitted","at":"2026-12-03T12:00:00.500Z",
 "url":"https://shop.example.com/checkout","form":{"id":"checkout","action":"https://shop.example.com/pay?card=4111#x","method":"post","field_count":7}}`
 
+// sentNow is X-Sent-At from an extension whose clock matches now.
+const sentNow = "X-Sent-At: 2026-12-03T12:00:01.000Z"
+
 // postEvent sends an ingest request from one client address, as the gateway
 // reports it. headers are "Name: value" strings and override the defaults.
 func postEvent(api humatest.TestAPI, body, session string, headers ...string) *httptest.ResponseRecorder {
-	args := []any{"Content-Type: application/json", ingest.ClientIPHeader + ": 192.0.2.10"}
+	args := []any{"Content-Type: application/json", ingest.ClientIPHeader + ": 192.0.2.10", sentNow}
 	if session != "" {
 		args = append(args, "X-Session-Id: "+session)
 	}
@@ -79,7 +87,7 @@ func postEvent(api humatest.TestAPI, body, session string, headers ...string) *h
 
 func TestHandlerStoresRedactedNavigation(t *testing.T) {
 	// 📦 Given a live session
-	store := &fakeStore{live: map[string]bool{"sLive": true}}
+	store := &fakeStore{known: map[string]bool{"sLive": true}}
 	api := ingestAPI(t, store, generous, generous)
 	want := ingest.Location{Host: "shop.example.com", Path: "/checkout/42", PathPattern: "/checkout/:id", Sensitive: true}
 
@@ -103,7 +111,7 @@ func TestHandlerStoresRedactedNavigation(t *testing.T) {
 
 func TestHandlerRedactsFormAction(t *testing.T) {
 	// 📦 Given a live session
-	store := &fakeStore{live: map[string]bool{"sLive": true}}
+	store := &fakeStore{known: map[string]bool{"sLive": true}}
 	api := ingestAPI(t, store, generous, generous)
 
 	// ⚡ When the extension posts a form submit whose action holds a value
@@ -128,19 +136,17 @@ func TestHandlerRefusals(t *testing.T) {
 	}{
 		{"no session header", navigation, "", "application/json", http.StatusUnauthorized},
 		{"unknown session", navigation, "sNope", "application/json", http.StatusUnauthorized},
-		{"ended session", navigation, "sEnded", "application/json", http.StatusUnauthorized},
 		{"session older than MaxSessionAge", navigation, "sOld", "application/json", http.StatusUnauthorized},
 		{"text/plain body", navigation, "sLive", "text/plain", http.StatusUnsupportedMediaType},
 		{"invalid body", `{"kind":"click"}`, "sLive", "application/json", http.StatusUnprocessableEntity},
 		{"not JSON", `{"kind":`, "sLive", "application/json", http.StatusBadRequest},
 		{"too large", `{"pad":"` + strings.Repeat("a", ingest.MaxBodyBytes) + `"}`, "sLive", "application/json", http.StatusRequestEntityTooLarge},
-		{"clock skew", strings.Replace(navigation, "2026-12-03T12:00:00.000Z", "2026-12-03T11:54:00.000Z", 1), "sLive", "application/json", http.StatusUnprocessableEntity},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// 📦 Given a live session, an ended one, and a live one that started more than MaxSessionAge ago
+			// 📦 Given a live session and a live one that started more than MaxSessionAge ago
 			store := &fakeStore{
-				live:    map[string]bool{"sLive": true, "sEnded": false, "sOld": true},
+				known:   map[string]bool{"sLive": true, "sOld": true},
 				started: map[string]time.Time{"sOld": now.Add(-ingest.MaxSessionAge - time.Second)},
 			}
 			api := ingestAPI(t, store, generous, generous)
@@ -173,7 +179,7 @@ func TestHandlerStoresTheBodyAsSent(t *testing.T) {
 	for _, body := range []string{validNavigation, validForm} {
 		t.Run(body[:60], func(t *testing.T) {
 			// 📦 Given a live session
-			store := &fakeStore{live: map[string]bool{"sLive": true}}
+			store := &fakeStore{known: map[string]bool{"sLive": true}}
 			api := ingestAPI(t, store, generous, generous)
 
 			// ⚡ When the extension posts a valid body
@@ -233,7 +239,7 @@ func TestHandlerRefusesBadBodies(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			// 📦 Given a live session
-			store := &fakeStore{live: map[string]bool{"sLive": true}}
+			store := &fakeStore{known: map[string]bool{"sLive": true}}
 			api := ingestAPI(t, store, generous, generous)
 
 			// ⚡ When the extension posts a body that breaks one rule
@@ -320,7 +326,7 @@ func TestHandlerSendsNoRateLimitHeaders(t *testing.T) {
 
 func TestHandlerRateLimitsPerSession(t *testing.T) {
 	// 📦 Given a per-session burst of 1 and one live session
-	store := &fakeStore{live: map[string]bool{"sLive": true}}
+	store := &fakeStore{known: map[string]bool{"sLive": true}}
 	api := ingestAPI(t, store, generous, ingest.Rate{PerSecond: 0.001, Burst: 1})
 
 	// ⚡ When two client addresses post to the session
@@ -339,7 +345,7 @@ func TestHandlerAcceptsHTTPAndRelativeFormActions(t *testing.T) {
 	for _, action := range []string{"http://shop.example.com/pay", "/pay?card=4111", "pay", "//shop.example.com/pay"} {
 		t.Run(action, func(t *testing.T) {
 			// 📦 Given a live session and a form submit with this action
-			store := &fakeStore{live: map[string]bool{"sLive": true}}
+			store := &fakeStore{known: map[string]bool{"sLive": true}}
 			api := ingestAPI(t, store, generous, generous)
 			body := strings.Replace(formSubmitted, "https://shop.example.com/pay?card=4111#x", action, 1)
 
@@ -357,7 +363,7 @@ func TestHandlerAcceptsHTTPAndRelativeFormActions(t *testing.T) {
 func TestHandlerAcceptsASessionJustUnderMaxSessionAge(t *testing.T) {
 	// 📦 Given a live session that started just under MaxSessionAge ago
 	store := &fakeStore{
-		live:    map[string]bool{"sLive": true},
+		known:   map[string]bool{"sLive": true},
 		started: map[string]time.Time{"sLive": now.Add(-ingest.MaxSessionAge + time.Second)},
 	}
 	api := ingestAPI(t, store, generous, generous)
@@ -381,11 +387,11 @@ func TestCORS(t *testing.T) {
 		status  int
 	}{
 		{"preflight from the allowed origin", http.MethodOptions, "https://extensions.example",
-			[]string{"Access-Control-Request-Method: POST", "Access-Control-Request-Headers: content-type,x-session-id"},
+			[]string{"Access-Control-Request-Method: POST", "Access-Control-Request-Headers: content-type,x-sent-at,x-session-id"},
 			map[string]string{
 				"Access-Control-Allow-Origin":  "https://extensions.example",
 				"Access-Control-Allow-Methods": "POST",
-				"Access-Control-Allow-Headers": "content-type,x-session-id",
+				"Access-Control-Allow-Headers": "content-type,x-sent-at,x-session-id",
 				"Access-Control-Max-Age":       "600",
 			}, http.StatusNoContent},
 		{"preflight from another origin", http.MethodOptions, "https://evil.example",
@@ -419,6 +425,93 @@ func TestCORS(t *testing.T) {
 			}
 			if rec.Header().Get("Access-Control-Allow-Credentials") != "" {
 				t.Error("credentials header set")
+			}
+		})
+	}
+}
+
+func TestHandlerRefusesBadSentAt(t *testing.T) {
+	cases := map[string]string{
+		"missing":                 "X-Sent-At: ",
+		"over 1 minute before at": "X-Sent-At: 2026-12-03T11:58:59.999Z",
+		"over MaxSessionAge":      "X-Sent-At: 2026-12-04T12:00:00.001Z",
+		"without millis":          "X-Sent-At: 2026-12-03T12:00:01Z",
+	}
+	for name, header := range cases {
+		t.Run(name, func(t *testing.T) {
+			// 📦 Given a live session
+			store := &fakeStore{known: map[string]bool{"sLive": true}}
+			api := ingestAPI(t, store, generous, generous)
+
+			// ⚡ When an event comes with a bad X-Sent-At
+			rec := postEvent(api, validNavigation, "sLive", header)
+
+			// ✅ Then it gets 422 and nothing is stored
+			if rec.Code != http.StatusUnprocessableEntity || len(store.inserted) != 0 {
+				t.Errorf("status %d, stored %d: %s", rec.Code, len(store.inserted), rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestHandlerPutsTheEventOnTheServerClock(t *testing.T) {
+	cases := map[string]struct {
+		at, sentAt   string
+		wantOccurred time.Time
+	}{
+		"extension clock one hour ahead": {"2026-12-03T13:00:00.000Z", "2026-12-03T13:00:01.000Z", now.Add(-time.Second)},
+		"ten minutes in the queue":       {"2026-12-03T11:50:01.000Z", "2026-12-03T12:00:01.000Z", now.Add(-10 * time.Minute)},
+		"before the session start":       {"2026-12-03T10:00:01.000Z", "2026-12-03T12:00:01.000Z", now.Add(-time.Hour)},
+		"clock stepped back 30 seconds":  {"2026-12-03T12:00:31.000Z", "2026-12-03T12:00:01.000Z", now},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			// 📦 Given a session that started one hour ago
+			store := &fakeStore{known: map[string]bool{"sLive": true}, started: map[string]time.Time{"sLive": now.Add(-time.Hour)}}
+			api := ingestAPI(t, store, generous, generous)
+			body := strings.Replace(validNavigation, "2026-12-03T12:00:00.000Z", tc.at, 1)
+
+			// ⚡ When the extension posts an event
+			rec := postEvent(api, body, "sLive", "X-Sent-At: "+tc.sentAt)
+
+			// ✅ Then occurred_at is the server time minus the age, kept inside the session
+			if rec.Code != http.StatusCreated || len(store.inserted) != 1 {
+				t.Fatalf("status %d, stored %d: %s", rec.Code, len(store.inserted), rec.Body.String())
+			}
+			if r := store.inserted[0]; !r.OccurredAt.Equal(tc.wantOccurred) || !r.ReceivedAt.Equal(now) {
+				t.Errorf("occurred %v, received %v, want %v and %v", r.OccurredAt, r.ReceivedAt, tc.wantOccurred, now)
+			}
+		})
+	}
+}
+
+func TestHandlerStoresAQueuedEventOfAnEndedSession(t *testing.T) {
+	cases := map[string]struct {
+		sentAt       string
+		wantOccurred time.Time
+	}{
+		"captured before the end": {"2026-12-03T12:10:00.000Z", now.Add(-10 * time.Minute)},
+		"computed after the end":  {sentNow[len("X-Sent-At: "):], now.Add(-5 * time.Minute)},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			// 📦 Given a session that started one hour ago and ended five minutes ago
+			store := &fakeStore{
+				known:   map[string]bool{"sEnded": true},
+				started: map[string]time.Time{"sEnded": now.Add(-time.Hour)},
+				ended:   map[string]time.Time{"sEnded": now.Add(-5 * time.Minute)},
+			}
+			api := ingestAPI(t, store, generous, generous)
+
+			// ⚡ When an event arrives that the extension queued
+			rec := postEvent(api, validNavigation, "sEnded", "X-Sent-At: "+tc.sentAt)
+
+			// ✅ Then it is stored at its own time, but no later than the session end
+			if rec.Code != http.StatusCreated || len(store.inserted) != 1 {
+				t.Fatalf("status %d, stored %d: %s", rec.Code, len(store.inserted), rec.Body.String())
+			}
+			if got := store.inserted[0].OccurredAt; !got.Equal(tc.wantOccurred) {
+				t.Errorf("occurred %v, want %v", got, tc.wantOccurred)
 			}
 		})
 	}

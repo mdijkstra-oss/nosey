@@ -13,6 +13,8 @@ import (
 	"github.com/didip/tollbooth/v8/limiter"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/cors"
+
+	"github.com/mdijkstra-oss/nosey/backend/internal/wiretime"
 )
 
 // MaxBodyBytes is the body limit from BACKEND.md (Limits).
@@ -80,7 +82,7 @@ func newHandler(store Store, cfg Config, log *slog.Logger) (*Handler, error) {
 		cors: cors.New(cors.Options{
 			AllowedOrigins: []string{cfg.CORSOrigin},
 			AllowedMethods: []string{http.MethodPost},
-			AllowedHeaders: []string{"Content-Type", "X-Session-Id"},
+			AllowedHeaders: []string{"Content-Type", "X-Session-Id", "X-Sent-At"},
 			MaxAge:         600,
 		}),
 		perIP:      tollbooth.NewLimiter(cfg.PerIP.PerSecond, nil).SetBurst(cfg.PerIP.Burst),
@@ -91,9 +93,12 @@ func newHandler(store Store, cfg Config, log *slog.Logger) (*Handler, error) {
 }
 
 type postInput struct {
-	SessionID string `header:"X-Session-Id"`
+	SessionID string             `header:"X-Session-Id"`
+	SentAt    wiretime.Timestamp `header:"X-Sent-At" required:"true" format:"date-time" doc:"Extension clock when this request was sent. Only X-Sent-At minus at is used."`
 	Body      Event
 }
+
+type sessionKey struct{}
 
 // Register adds POST and OPTIONS /v1/events. The middlewares run in the check
 // order of BACKEND.md (Session authentication): the cheap checks first, the
@@ -108,7 +113,7 @@ func (h *Handler) Register(api huma.API) {
 		Middlewares: huma.Middlewares{
 			h.applyCORS,
 			h.limitPerIP(api),
-			h.requireLiveSession(api),
+			h.requireSession(api),
 		},
 	}, h.post)
 
@@ -139,12 +144,12 @@ func (h *Handler) limitPerIP(api huma.API) func(huma.Context, func(huma.Context)
 	}
 }
 
-// requireLiveSession runs the session check and the per-session limit before
+// requireSession runs the session check and the per-session limit before
 // Huma reads the body.
-func (h *Handler) requireLiveSession(api huma.API) func(huma.Context, func(huma.Context)) {
+func (h *Handler) requireSession(api huma.API) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		sessionID := ctx.Header("X-Session-Id")
-		err := h.checkSession(ctx.Context(), sessionID)
+		s, err := h.checkSession(ctx.Context(), sessionID)
 		if errors.Is(err, errUnknownSession) {
 			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "unknown session")
 			return
@@ -157,17 +162,22 @@ func (h *Handler) requireLiveSession(api huma.API) func(huma.Context, func(huma.
 			_ = huma.WriteErr(api, ctx, http.StatusTooManyRequests, "too many requests for this session")
 			return
 		}
-		next(ctx)
+		next(huma.WithValue(ctx, sessionKey{}, s))
 	}
 }
 
 // post maps a rule error of save to 422. Any other error is a 500 (router.go, hideServerErrors).
 func (h *Handler) post(ctx context.Context, in *postInput) (*struct{}, error) {
-	err := h.save(ctx, in.SessionID, in.Body)
+	s, _ := ctx.Value(sessionKey{}).(Session)
+	err := h.save(ctx, s, in.SentAt.Time, in.Body)
 	var field *invalidField
 	if errors.As(err, &field) {
+		loc := "body." + field.field
+		if field.field == "X-Sent-At" {
+			loc = "header.X-Sent-At"
+		}
 		return nil, huma.Error422UnprocessableEntity("validation failed",
-			&huma.ErrorDetail{Location: "body." + field.field, Message: field.message})
+			&huma.ErrorDetail{Location: loc, Message: field.message})
 	}
 	return nil, err
 }

@@ -5,11 +5,14 @@ import type { Outcome } from './client.ts'
 import { createForwarder, retryDelay, UNKNOWN_SESSION_RETRY_MS } from './forwarder.ts'
 import { QUEUE_STORAGE_KEY, type Queue } from './queue.ts'
 
-function navigation(n: number): KeyEvent {
+const AT = '2026-12-03T12:00:00.000Z'
+const T0 = Date.parse(AT)
+
+function navigation(n: number, at = AT): KeyEvent {
   return {
     id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
     kind: 'navigation',
-    at: '2026-12-03T12:00:00.000Z',
+    at,
     url: `https://a.example/${String(n)}`,
   }
 }
@@ -44,7 +47,7 @@ async function settle(forwarder: { idle(): Promise<void> }): Promise<void> {
 describe('forwarder', () => {
   let warn: MockInstance<typeof console.warn>
   beforeEach(() => {
-    vi.useFakeTimers({ now: 0 })
+    vi.useFakeTimers({ now: T0 })
     warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   })
   afterEach(() => {
@@ -77,7 +80,7 @@ describe('forwarder', () => {
 
     // ✅ Then it was sent three times, after 1 s and 2 s of waiting, and the stored queue is empty
     expect(backend.sent).toEqual([navigation(1).id, navigation(1).id, navigation(1).id])
-    expect(Date.now()).toBe(3000)
+    expect(Date.now() - T0).toBe(3000)
     expect(storage.saved.at(-1)).toEqual([])
   })
 
@@ -93,7 +96,7 @@ describe('forwarder', () => {
 
     // ✅ Then each is sent once, nothing waits, and the drop is logged
     expect(backend.sent).toEqual([navigation(1).id, navigation(2).id])
-    expect(Date.now()).toBe(0)
+    expect(Date.now() - T0).toBe(0)
     expect(warnings()).toEqual(['nosey: forward: backend rejected the event, dropped it'])
   })
 
@@ -139,36 +142,59 @@ describe('forwarder', () => {
     expect(backend.sent).toEqual([navigation(2).id, navigation(1).id])
   })
 
-  it('drops an event whose session stays unknown for 4 minutes and sends the next', async () => {
-    // 📦 Given a backend that answers 401 to the 13 tries that fit in 4 minutes of backoff, then accepts
-    const backend = fakeBackend(Array.from({ length: 13 }, () => 'unknown-session' as const))
-    const forwarder = createForwarder(backend.send, memoryStorage())
+  it('drops an event whose session stays unknown for 24 hours after its capture and sends the next', async () => {
+    // 📦 Given a backend that answers 401 to the first event and accepts the second
+    const sent: string[] = []
+    const send = (event: KeyEvent): Promise<Outcome> => {
+      sent.push(event.id)
+      return Promise.resolve(event.id === navigation(1).id ? 'unknown-session' : 'sent')
+    }
+    const forwarder = createForwarder(send, memoryStorage())
 
     // ⚡ When two events are queued
     forwarder.enqueue(navigation(1))
     forwarder.enqueue(navigation(2))
     await settle(forwarder)
 
-    // ✅ Then the first event is dropped at its first try after 4 minutes, and the second is sent once
-    expect(backend.sent.filter((id) => id === navigation(1).id)).toHaveLength(13)
-    expect(backend.sent.filter((id) => id === navigation(2).id)).toHaveLength(1)
-    expect(Date.now()).toBe(241_000)
-    expect(Date.now()).toBeGreaterThanOrEqual(UNKNOWN_SESSION_RETRY_MS)
+    // ✅ Then the first event is dropped at its first try after 24 hours, and the second is sent once
+    expect(Date.now() - T0).toBeGreaterThanOrEqual(UNKNOWN_SESSION_RETRY_MS)
+    expect(Date.now() - T0).toBeLessThan(UNKNOWN_SESSION_RETRY_MS + 30_000)
+    expect(sent.filter((id) => id === navigation(2).id)).toHaveLength(1)
     expect(warnings()).toEqual(['nosey: forward: session still unknown to the backend, dropped the event'])
   })
 
-  it('keeps retrying a 429 after 4 minutes', async () => {
-    // 📦 Given a backend that answers 429 for six minutes of retries, then accepts
-    const backend = fakeBackend(Array.from({ length: 15 }, () => 'retry' as const))
-    const forwarder = createForwarder(backend.send, memoryStorage())
+  it('keeps retrying a 429 past the unknown-session limit', async () => {
+    // 📦 Given a backend that answers 429 until the unknown-session limit has passed, then accepts
+    let calls = 0
+    const send = (): Promise<Outcome> => {
+      calls++
+      return Promise.resolve(Date.now() - T0 > UNKNOWN_SESSION_RETRY_MS ? 'sent' : 'retry')
+    }
+    const forwarder = createForwarder(send, memoryStorage())
 
     // ⚡ When one event is queued
     forwarder.enqueue(navigation(1))
     await settle(forwarder)
 
     // ✅ Then it is sent in the end and nothing is dropped
-    expect(Date.now()).toBeGreaterThan(UNKNOWN_SESSION_RETRY_MS)
-    expect(backend.sent).toHaveLength(16)
+    expect(Date.now() - T0).toBeGreaterThan(UNKNOWN_SESSION_RETRY_MS)
+    expect(calls).toBeGreaterThan(2000)
     expect(warnings()).toEqual([])
+  })
+
+  it('measures the unknown-session limit from the capture time, so a restored old event drops at its first 401', async () => {
+    // 📦 Given an event from an earlier service worker, captured 24 hours ago, and a backend that answers 401 once
+    const backend = fakeBackend(['unknown-session'])
+    const old = navigation(1, new Date(T0 - UNKNOWN_SESSION_RETRY_MS).toISOString())
+    const forwarder = createForwarder(backend.send, memoryStorage([old]))
+
+    // ⚡ When the queue is restored
+    await forwarder.restore()
+    await settle(forwarder)
+
+    // ✅ Then the event is sent once and dropped without a wait
+    expect(backend.sent).toEqual([old.id])
+    expect(Date.now() - T0).toBe(0)
+    expect(warnings()).toEqual(['nosey: forward: session still unknown to the backend, dropped the event'])
   })
 })

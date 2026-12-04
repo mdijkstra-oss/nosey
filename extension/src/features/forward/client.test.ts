@@ -6,11 +6,13 @@ const event: KeyEvent = { id: '7f8c1c1e-1f0b-4a51-9d8e-2b6a8f2e9c11', kind: 'nav
 
 describe('backend client', () => {
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
-  it('posts the event with the session id', async () => {
-    // 📦 Given a fetch that answers 201
+  it('posts the event with the session id and the send time', async () => {
+    // 📦 Given a fetch that answers 201 and a clock at 12:00:05
+    vi.useFakeTimers({ now: Date.parse('2026-12-03T12:00:05.000Z') })
     const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(new Response(null, { status: 201 })))
     vi.stubGlobal('fetch', fetch)
     const send = createBackendClient('https://nosey-api.example', () => Promise.resolve('session-1'))
@@ -25,6 +27,7 @@ describe('backend client', () => {
     assert(request instanceof Request)
     expect([request.method, request.url, request.credentials]).toEqual(['POST', 'https://nosey-api.example/v1/events', 'omit'])
     expect(request.headers.get('X-Session-Id')).toBe('session-1')
+    expect(request.headers.get('X-Sent-At')).toBe('2026-12-03T12:00:05.000Z')
     expect(request.headers.get('Content-Type')).toBe('application/json')
     expect(await request.text()).toBe(JSON.stringify(event))
   })

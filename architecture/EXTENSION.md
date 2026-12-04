@@ -44,11 +44,12 @@ The backend redacts URLs and decides which URLs are sensitive.
 
 | Response | Action |
 |---|---|
-| `401` (session not yet known) | Retry for at most 4 minutes after the first attempt, then drop. 4 minutes is below the 5-minute `occurred_at` skew limit of the backend (`BACKEND.md`). |
+| `401` (session not yet known) | Retry until 24 hours after the event's `at`, then drop. A started webhook that failed during a backend outage can come again hours later (https://dev.webfu.se/webhooks/). The backend takes events until 24 hours after the session start (`BACKEND.md`). |
 | `429`, `5xx`, network error | Retry, with no time limit. |
 | Any other `4xx` | Drop and log. The body is wrong, so a retry cannot fix it. |
 
-- The queue is copied to `storage.session`, so a restart of the service worker does not lose it. The queue does not store the time of the first attempt, so the 4-minute limit starts again after a restart.
+- The queue is copied to `storage.session`, so a restart of the service worker does not lose it. The 24-hour limit counts from `at`, so a restart does not reset it.
+- Each POST carries `X-Sent-At`, the clock at the send. The backend uses it to place the event in time (`BACKEND.md`, Event time).
 
 ## Overlay
 

@@ -21,7 +21,8 @@ export function createBackendClient(backendUrl: string, readSessionId: () => Pro
     try {
       sessionId ??= await readSessionId()
       const { response } = await api.POST('/v1/events', {
-        params: { header: { 'X-Session-Id': sessionId } },
+        // The backend uses only X-Sent-At minus at, so a wrong clock and time in the queue do not move the event (architecture/BACKEND.md, Event time).
+        params: { header: { 'X-Session-Id': sessionId, 'X-Sent-At': new Date().toISOString() } },
         body: event,
         credentials: 'omit',
         // Only the status matters, so the body is not read.

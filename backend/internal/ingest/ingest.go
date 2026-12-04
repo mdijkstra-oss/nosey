@@ -9,11 +9,12 @@ import (
 
 // Limits from BACKEND.md (Session authentication, Limits).
 const (
-	MaxClockSkew       = 5 * time.Minute
 	maxSessionIDLength = 256
-	// MaxSessionAge bounds how long a session id that never got an ended
-	// webhook can write events. A lost ended webhook otherwise leaves it open for good.
+	// MaxSessionAge bounds how long a session id can write events, ended or
+	// not. A lost ended webhook otherwise leaves it open for good.
 	MaxSessionAge = 24 * time.Hour
+	// maxClockStepBack lets an NTP correction between capture and send pass.
+	maxClockStepBack = time.Minute
 )
 
 var errUnknownSession = errors.New("unknown session")
@@ -25,28 +26,48 @@ type invalidField struct {
 
 func (e *invalidField) Error() string { return e.field + ": " + e.message }
 
-var skewMessage = fmt.Sprintf("more than %.0f minutes from server time", MaxClockSkew.Minutes())
-
-// checkSession accepts a session from a signed started webhook that has not
-// ended and is younger than MaxSessionAge.
-func (h *Handler) checkSession(ctx context.Context, sessionID string) error {
+// checkSession accepts a session from a signed started webhook that is
+// younger than MaxSessionAge. An ended session still takes the events that
+// the extension queued before the end (BACKEND.md, Event time).
+func (h *Handler) checkSession(ctx context.Context, sessionID string) (Session, error) {
 	if sessionID == "" || len(sessionID) > maxSessionIDLength {
-		return errUnknownSession
+		return Session{}, errUnknownSession
 	}
-	started, live, err := h.store.LiveSession(ctx, sessionID)
+	s, ok, err := h.store.Session(ctx, sessionID)
 	if err != nil {
-		return fmt.Errorf("session lookup: %w", err)
+		return Session{}, fmt.Errorf("session lookup: %w", err)
 	}
-	if !live || h.now().Sub(started) > MaxSessionAge {
-		return errUnknownSession
+	if !ok || h.now().Sub(s.StartedAt) > MaxSessionAge {
+		return Session{}, errUnknownSession
 	}
-	return nil
+	return s, nil
+}
+
+// occurredAt puts the event on the server clock. It uses only the gap between
+// the two extension times, so a wrong extension clock and time in the queue
+// do not move the event (BACKEND.md, Event time).
+func occurredAt(at, sentAt, received time.Time, s Session) (time.Time, error) {
+	age := sentAt.Sub(at)
+	if age < -maxClockStepBack || age > MaxSessionAge {
+		return time.Time{}, &invalidField{"X-Sent-At", "must be at most 1 minute before at, and at most 24 hours after it"}
+	}
+	age = max(age, 0)
+	t := received.Add(-age)
+	if t.Before(s.StartedAt) {
+		t = s.StartedAt
+	}
+	if s.EndedAt != nil && t.After(*s.EndedAt) {
+		t = *s.EndedAt
+	}
+	return t, nil
 }
 
 // save redacts before the insert: the audit log is append-only.
-func (h *Handler) save(ctx context.Context, sessionID string, e Event) error {
-	if h.now().Sub(e.At.Time).Abs() > MaxClockSkew {
-		return &invalidField{"at", skewMessage}
+func (h *Handler) save(ctx context.Context, s Session, sentAt time.Time, e Event) error {
+	received := h.now()
+	occurred, err := occurredAt(e.At.Time, sentAt, received, s)
+	if err != nil {
+		return err
 	}
 	loc, err := Locate(e.URL, h.sensitive)
 	if err != nil {
@@ -63,7 +84,7 @@ func (h *Handler) save(ctx context.Context, sessionID string, e Event) error {
 		f.Form.Action = &action
 		e.Detail = f
 	}
-	rec := Record{SessionID: sessionID, OccurredAt: e.At.Time, Location: loc, Payload: e}
+	rec := Record{SessionID: s.ID, OccurredAt: occurred, ReceivedAt: received, Location: loc, Payload: e}
 	if err := h.store.Insert(ctx, rec); err != nil {
 		return fmt.Errorf("insert event: %w", err)
 	}

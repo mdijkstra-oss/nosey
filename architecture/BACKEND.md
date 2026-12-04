@@ -18,7 +18,7 @@ Go module in `/backend`. Cross-part decisions (stack, wire contract, audit log, 
 | `GET /healthz` | Scaleway health check | none |
 | `POST /webhooks/webfuse` | Webfuse | HMAC signature in `webhook-signature` |
 | `OPTIONS /v1/events` | browser preflight | none |
-| `POST /v1/events` | extension background | live session id in `X-Session-Id` |
+| `POST /v1/events` | extension background | session id in `X-Session-Id` |
 | `GET /v1/sessions`, `GET /v1/events`, `/v1/events/facets`, `/v1/events/stream` | dashboard | basic auth in the gateway |
 
 The backend checks no login. The gateway asks for basic auth on the dashboard routes (`GATEWAY.md`).
@@ -30,7 +30,9 @@ Source: https://dev.webfu.se/webhooks/
 - The envelope holds `category`, `created_at`, `data` and `sequence_id`.
 - The webhook subscribes to `space.session.started` and `space.session.ended` only (`INFRA.md`, Webfuse setup). The handler answers `200` to any other category, so Webfuse does not retry it.
 - Webfuse owns this schema. The decoder ignores unknown fields here, unlike the wire contract.
-- Webfuse counts a delivery as failed when no `2xx` arrives within 5 seconds. It retries for up to 7 days and disables the webhook after 300 failures. So the handler only verifies, stores and returns.
+- Webfuse counts a delivery as failed when no `2xx` arrives within 5 seconds. It retries immediately, then after 5, 10, 15 and 30 minutes, 1, 4, 8 and 12 hours, then every 24 hours for up to 7 days. After 300 failed requests it disables the webhook and emails the admins. So the handler only verifies, stores and returns.
+- The docs do not say if a `4xx` is retried differently from a `5xx`, or if the 300 failures count per delivery or in total. So a signed delivery that the handler cannot use (not JSON, a missing or bad field) gets `200` and a warning in the log. A retry of the same body cannot succeed, and each failure moves the webhook closer to the limit.
+- A bad signature still gets `401`. When the secret is wrong, Webfuse keeps retrying for 7 days, so a fixed secret still receives those deliveries. A `200` would lose them.
 - Fields used: `data.session_id` (string), `data.space_id` (number in the example, stored as text), `data.started_at`, and on `ended` `data.end_time`. The docs say: "`end_time` is started_at plus duration, or null when the session has no recorded duration."
 - `data.link` holds the session id in a URL. The backend does not store it.
 
@@ -48,23 +50,31 @@ On a mismatch the handler logs the header length only, never the secret or the e
 
 ## Session authentication
 
-The session id is the credential. Ingest accepts a request only for a session that a signed `space.session.started` webhook created and that has not ended.
+The session id is the credential. Ingest accepts a request only for a session that a signed `space.session.started` webhook created.
 
 ### Rules
 
 - The extension reads `sessionId` from `browser.webfuseSession.getSessionInfo()` and sends it in `X-Session-Id`.
-- The session must exist, must not have ended, and must have started at most 24 hours ago. Otherwise the answer is `401` `unknown session`. The age limit closes a session whose `ended` webhook never arrived.
+- The session must exist and must have started at most 24 hours ago. Otherwise the answer is `401` `unknown session`. The age limit closes a session whose `ended` webhook never arrived.
+- An ended session still takes events. The extension can hold events in its queue past the end, for example during a backend outage, or when the `ended` webhook arrives before the last POST. `occurred_at` stays inside the session (Event time).
 - The webhook can arrive after the first event. The extension keeps the events and retries a `401` (`EXTENSION.md`, Forward).
 - The Space is a Solo Space: one participant per session. So the session id also identifies the person.
-- Trust boundary: anyone who knows a live session id can write events to that session. The participant has the id, so a participant can forge events for their own session. The id is also in the session URL (`data.link`), so it can be in the browser history and in shared links.
+- Trust boundary: anyone who knows a session id can write events to that session until 24 hours after its start, also after it ended. The participant has the id, so a participant can forge events for their own session. The id is also in the session URL (`data.link`), so it can be in the browser history and in shared links.
 
 ### Limits
 
 - Ingest takes `application/json` only (Huma answers `415`). A browser then must send a preflight, so a `text/plain` "simple" POST cannot skip CORS.
-- `occurred_at` must be within 5 minutes of server time. The extension retry window must stay below this (`EXTENSION.md`, Forward).
 - The checks before the body is read run in this order: CORS, per-IP limit, content type, session lookup with the per-session limit. The cheap checks come first.
 - The rate limiters are in memory, per instance. With `max_scale` 2 the real limit can be twice the value. This is acceptable at this scale.
 - Requests without `X-Nosey-Client-IP` share one per-IP key. This happens only without the gateway (`scripts/fake-session.sh` against `:8080`).
+
+### Event time
+
+- The extension sends the capture time in `at` and its clock at the send in the `X-Sent-At` header. The backend stores `occurred_at = received_at - (X-Sent-At - at)`.
+- Only the difference of two extension times is used. So a wrong participant clock does not move the event, and an event that waited in the queue for any time keeps its real time. An earlier design compared `at` with the server clock and refused a gap over 5 minutes. That lost every event queued during an outage longer than 5 minutes.
+- `occurred_at` is kept between the session `started_at` and `ended_at`. Those come from the Webfuse clock, so an event near an edge can move by the clock difference. A forged age cannot put an event outside its session.
+- `X-Sent-At` more than 1 minute before `at`, or more than 24 hours after it, gets `422`. A smaller negative gap counts as 0, so an NTP correction between capture and send does not lose the event.
+- Webfuse gives the extension no server time and no event times (https://dev.webfu.se/session-events/, https://dev.webfu.se/extension-api/). So the times must come from the extension clock.
 
 ### CORS
 

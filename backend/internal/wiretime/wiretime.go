@@ -24,7 +24,13 @@ func (t *Timestamp) UnmarshalJSON(b []byte) error {
 	if len(b) < 2 || b[0] != '"' || b[len(b)-1] != '"' {
 		return fmt.Errorf("timestamp: want a string in %s", Layout)
 	}
-	parsed, err := time.Parse(Layout, string(b[1:len(b)-1]))
+	return t.UnmarshalText(b[1 : len(b)-1])
+}
+
+// UnmarshalText reads a header value. It replaces the method promoted from
+// time.Time, which accepts any RFC 3339 precision.
+func (t *Timestamp) UnmarshalText(b []byte) error {
+	parsed, err := time.Parse(Layout, string(b))
 	if err != nil {
 		return fmt.Errorf("timestamp: want %s: %w", Layout, err)
 	}

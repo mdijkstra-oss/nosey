@@ -59,19 +59,10 @@ func (h *Handler) receive(ctx context.Context, in *deliveryInput) (*struct{}, er
 		return nil, huma.Error400BadRequest("body is not valid gzip or is too large")
 	}
 	err = h.accept(ctx, in.Signature, plain)
-	var incomplete incompleteError
-	switch {
-	case err == nil:
-		return nil, nil
-	case errors.Is(err, errBadSignature):
+	if errors.Is(err, errBadSignature) {
 		return nil, huma.Error401Unauthorized(err.Error())
-	case errors.Is(err, errNotJSON):
-		return nil, huma.Error400BadRequest(err.Error())
-	case errors.As(err, &incomplete):
-		return nil, huma.Error422UnprocessableEntity(err.Error())
-	default:
-		return nil, err
 	}
+	return nil, err
 }
 
 func gunzipIfNeeded(raw []byte) ([]byte, error) {

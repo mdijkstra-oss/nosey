@@ -69,6 +69,7 @@ send_event() {
     -X POST "$BASE_URL/v1/events" \
     -H 'Content-Type: application/json' \
     -H "X-Session-Id: $SESSION_ID" \
+    -H "X-Sent-At: $STAMP" \
     --data-binary "$body")
   if [[ $status != 201 ]]; then
     echo "event $body: HTTP $status" >&2

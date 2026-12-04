@@ -342,8 +342,10 @@ export interface operations {
     "post-event": {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 "X-Session-Id"?: string;
+                /** @description Extension clock when this request was sent. Only X-Sent-At minus at is used. */
+                "X-Sent-At": string;
             };
             path?: never;
             cookie?: never;

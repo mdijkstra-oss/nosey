@@ -57,19 +57,28 @@ func TestIngestEndToEnd(t *testing.T) {
 	}
 }
 
-func TestIngestRefusesEndedSession(t *testing.T) {
-	// 📦 Given a session that has ended
+func TestIngestStoresQueuedEventOfEndedSession(t *testing.T) {
+	// 📦 Given a session that ended one minute ago
 	db := pgtest.Open(t)
+	ctx := context.Background()
 	session := pgtest.UniqueID("s-ended-")
-	db.MustExec(t, "INSERT INTO sessions (session_id, space_id, started_at, ended_at) VALUES ($1, '23', now(), now())", session)
+	ended := now.Add(-time.Minute)
+	db.MustExec(t, "INSERT INTO sessions (session_id, space_id, started_at, ended_at) VALUES ($1, '23', $2, $3)",
+		session, now.Add(-time.Hour), ended)
 	api := ingestAPI(t, ingest.NewPgStore(db.App), generous, generous)
 
-	// ⚡ When an event is posted for it
+	// ⚡ When an event that waited in the extension queue is posted for it
 	rec := postEvent(api, navigation, session)
+	var occurred, received time.Time
+	err := db.Owner.QueryRow(ctx, "SELECT occurred_at, received_at FROM audit_events WHERE session_id = $1", session).
+		Scan(&occurred, &received)
 
-	// ✅ Then it gets 401 unknown_session
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("status %d", rec.Code)
+	// ✅ Then it is stored at the session end, with the server receive time
+	if rec.Code != http.StatusCreated || err != nil {
+		t.Fatalf("status %d, err %v: %s", rec.Code, err, rec.Body.String())
+	}
+	if !occurred.Equal(ended) || !received.Equal(now) {
+		t.Errorf("occurred %v, received %v", occurred, received)
 	}
 }
 
