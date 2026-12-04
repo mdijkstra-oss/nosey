@@ -18,7 +18,7 @@ export interface EventsHooks {
 const PAGE_SIZE = 100
 
 /** The log list. Owns the SSE stream, which also carries the session messages for the sessions panel. */
-export function useEvents(filters: Readonly<Ref<Filters>>, api: ApiClient, hooks: EventsHooks) {
+export function useEvents(filters: Readonly<Ref<Filters>>, api: Pick<ApiClient, 'events' | 'streamUrl'>, hooks: EventsHooks) {
   let closeStream: (() => void) | null = null
   const request = latestRequest()
 

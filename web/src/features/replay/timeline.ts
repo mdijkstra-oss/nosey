@@ -41,6 +41,16 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
+/** The track time under the pointer. A pointer outside the track gives the nearest end. */
+export function positionAtPointer(
+  clientX: number,
+  track: { readonly left: number; readonly width: number },
+  bounds: { readonly startMs: number; readonly endMs: number },
+): number {
+  if (track.width === 0) return bounds.startMs
+  return bounds.startMs + clamp((clientX - track.left) / track.width, 0, 1) * (bounds.endMs - bounds.startMs)
+}
+
 export interface MarkerPoint {
   readonly timeMs: number
   readonly sensitive: boolean

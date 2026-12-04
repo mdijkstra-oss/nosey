@@ -5,7 +5,7 @@ import { formatCount, formatDateTime, formatElapsed, shortId } from '../../share
 import StatusNotice from '../../shared/ui/StatusNotice.vue'
 import { SPEEDS, type ReplayModel, type Speed } from './model'
 import type { ReplayMsg } from './msg'
-import { clamp, clusterMarkers, currentIndex, markerPoints } from './timeline'
+import { clusterMarkers, currentIndex, markerPoints, positionAtPointer } from './timeline'
 
 const props = defineProps<{ model: Exclude<ReplayModel, { phase: 'idle' }> }>()
 const emit = defineEmits<{ msg: [ReplayMsg]; exit: [] }>()
@@ -38,9 +38,8 @@ const progress = computed(() => elapsedMs.value / Math.max(spanMs.value, 1))
 function positionAt(clientX: number): number {
   const r = ready.value
   const rect = track.value?.getBoundingClientRect()
-  if (r === null || rect === undefined || rect.width === 0) return 0
-  const ratio = clamp((clientX - rect.left) / rect.width, 0, 1)
-  return r.player.startMs + ratio * spanMs.value
+  if (r === null || rect === undefined) return 0
+  return positionAtPointer(clientX, rect, r.player)
 }
 
 function onPointerDown(event: PointerEvent): void {

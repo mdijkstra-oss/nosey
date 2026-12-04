@@ -9,7 +9,7 @@ import { init, update } from './update'
 
 const PAGE_SIZE = 500
 
-export function useReplay(api: ApiClient) {
+export function useReplay(api: Pick<ApiClient, 'events'>) {
   // requestAnimationFrame timestamps share the performance.now() time origin used by the other messages.
   const clock = useRafFn(({ timestamp }) => { store.dispatch({ type: 'Ticked', now: timestamp }) }, { immediate: false })
 

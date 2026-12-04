@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeSession } from '../../testing/builders'
-import { clusterMarkers, currentIndex, timelineBounds } from './timeline'
+import { clusterMarkers, currentIndex, timelineBounds, positionAtPointer } from './timeline'
 
 const points = (times: readonly number[], sensitive: readonly number[] = []) =>
   times.map((timeMs, index) => ({ timeMs, sensitive: sensitive.includes(index) }))
@@ -118,5 +118,37 @@ describe('replay timeline', () => {
 
     // ✅ Then only the group with the sensitive event is flagged
     expect(markers.map((m) => m.sensitive)).toEqual([true, false])
+  })
+})
+
+describe('scrub position', () => {
+  const track = { left: 100, width: 400 }
+  const bounds = { startMs: 10_000, endMs: 20_000 }
+
+  it.each([
+    ['at the left end', 100, 10_000],
+    ['at one quarter', 200, 12_500],
+    ['at the right end', 500, 20_000],
+    ['left of the track', 20, 10_000],
+    ['right of the track', 900, 20_000],
+  ])('gives the track time for a pointer %s', (_, clientX, expected) => {
+    // 📦 Given a track of 400 px that starts at x = 100 and holds 10 s
+
+    // ⚡ When the pointer position is converted
+    const positionMs = positionAtPointer(clientX, track, bounds)
+
+    // ✅ Then the time is in proportion, and never outside the track
+    expect(positionMs).toBe(expected)
+  })
+
+  it('gives the start for a track that has no width yet', () => {
+    // 📦 Given a track before its first layout
+    const hidden = { left: 0, width: 0 }
+
+    // ⚡ When the pointer position is converted
+    const positionMs = positionAtPointer(50, hidden, bounds)
+
+    // ✅ Then it is the start, not NaN
+    expect(positionMs).toBe(10_000)
   })
 })
