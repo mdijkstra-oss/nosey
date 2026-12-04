@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts the gateway image between two stub upstreams, the backend and the web
-# bucket, and checks every route of GATEWAY.md (Routes): who needs the login,
+# bucket, and checks every route in gateway/Caddyfile: who needs the login,
 # where each request goes, which headers reach the upstream, which headers the
 # dashboard gets, and that SSE is not buffered. Needs Docker and curl.
 set -euo pipefail

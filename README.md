@@ -29,23 +29,31 @@ Real-time activity analyzer for Webfuse sessions.
 
 ## Run locally
 
-Needs Docker, Go, Node (current LTS) and pnpm.
+Needs Docker, Go, Node (version in `.node-version`), pnpm and gitleaks.
 
-1. `cp backend/.env.example backend/.env`, `cp web/.env.example web/.env`.
-2. `make -C backend up` (PostgreSQL 17 with the two roles, from `infra/local/compose.yaml`).
-3. `make -C backend dev` (live reload; runs the migration, listens on `:8080`).
-4. `pnpm install && pnpm --filter web dev`, then open the URL Vite prints. The dev server asks for no login.
-5. `backend/scripts/fake-session.sh` sends a signed session-start webhook and a few events, so you see data without Webfuse.
+1. `make hooks`: secret scan before a commit, the CI checks before a push.
+2. Backend and database: [`backend/README.md`](backend/README.md).
+3. Dashboard: [`web/README.md`](web/README.md).
+4. The whole stack behind the gateway, as in production: [`gateway/README.md`](gateway/README.md) (Local stack).
 
-The whole stack with the gateway in front, as in production: `docker compose -f infra/local/compose.yaml --profile stack up -d --build`, then open http://localhost:8380 (user `nosey`, password `local-dashboard-pw`) and run `BASE_URL=http://localhost:8380 backend/scripts/fake-session.sh`. Only the gateway has a host port.
-
-Tests: `cd backend && go test ./...` and `pnpm -r test`. The backend integration tests need the local Postgres (`make -C backend up`) and the variables `NOSEY_TEST_DATABASE_URL` (owner role) and `NOSEY_TEST_APP_DATABASE_URL` (app role) from `backend/.env.example`. Without them they skip.
+All CI checks: `make check`.
 
 ## Deploy
 
-The first deploy is in `architecture/INFRA.md` (First deploy order). After that:
+The first deploy is in [`infra/README.md`](infra/README.md) (First deploy order). It needs these values from Webfuse:
+
+| Name | Source |
+|---|---|
+| `WEBFUSE_API_BASE` | `https://surfly.online` |
+| `WEBFUSE_SPACE_ID` | Webfuse Studio |
+| `WEBFUSE_EXTENSION_ID` | Webfuse Studio |
+| `WEBFUSE_SPACE_KEY` | Webfuse Space settings → API |
+| `WEBFUSE_WEBHOOK_SECRET` | Webfuse Space settings → API |
+
+After that:
 
 - A push to `main` deploys the part that changed (`backend`, `web`, `gateway`, `extension`) with GitHub Actions.
+- After a change to a Go wire type: `make api`, then commit `backend/openapi.json` and `packages/api/openapi.d.ts`.
 - Infrastructure changes: `cd infra && make plan && make apply`.
 - The extension upload does not reload running sessions. Start a new session to get the new version.
 
@@ -55,17 +63,13 @@ The first deploy is in `architecture/INFRA.md` (First deploy order). After that:
 - **The session id is the ingest credential.** The backend accepts events only for a session it learned about from a signed webhook and that has not ended. The participant knows the id, so a participant can forge events for their own session. The id is also part of the session URL, so it can be in the browser history and in shared links.
 - **CORS is not the control.** Ingest started with `Access-Control-Allow-Origin: *`, because the Webfuse docs do not state the exact extension origin. The backend logs the origin it sees. A real session showed `https://extensions.surfly.online`, and production now allows only that origin. A client outside a browser ignores CORS anyway.
 - **Query values are removed before storage.** The log is append-only, so a token in a query string could never be deleted. The stored URL keeps only the query keys.
-- **Navigation in single-page apps.** `history.pushState` fires no event. The content script checks the URL on `popstate`, `hashchange` and every 500 ms while the page is visible. It sends a `navigation` only when the URL without its fragment changed.
-- **Webhook signature encoding.** The Webfuse docs do not state if the signature is hex or base64, or if it covers the gzipped body. The first version accepts each of these variants (each a full HMAC with the secret) and logs which one matched. The real delivery then becomes a test fixture.
+- **Navigation in single-page apps.** `history.pushState` fires no event. The content script checks the URL on `popstate` and every 500 ms while the page is visible. It sends a `navigation` only when the URL without its fragment changed.
+- **Webhook signature encoding.** The Webfuse docs do not state if the signature is hex or base64, or if it covers the gzipped body. Every real delivery up to 2026-12-04 matched hex HMAC-SHA256 over the gunzipped body, so the backend accepts only that (`architecture/BACKEND.md`, Signature check).
 - **Forms sent by script are not captured.** A form that a script sends without a `submit` event is not seen as `form_submitted`.
 
 ## Documentation
 
-- `architecture/ARCHITECTURE.md`: decisions that apply to more than one part.
-- `architecture/BACKEND.md`: endpoints, API shapes, session authentication, database schema, URL handling, live updates.
-- `architecture/WEB.md`: dashboard layout, replay, container.
-- `architecture/GATEWAY.md`: routes, dashboard login, client address, security headers.
-- `architecture/EXTENSION.md`: capture, navigation, forward, overlay, build and deploy.
-- `architecture/INFRA.md`: Scaleway resources, domains, OpenTofu, CI/CD, first deploy order.
+- `architecture/`: the decisions and their reasons. `ARCHITECTURE.md` holds those that span parts. `BACKEND.md`, `WEB.md`, `GATEWAY.md`, `EXTENSION.md` and `INFRA.md` hold one part each.
+- The `README.md` of each part: how to set it up, run it and deploy it.
 - `AGENTS.md`: rules for contributors and agents, and how each rule is enforced.
 - Webfuse developer documentation: https://dev.webfu.se

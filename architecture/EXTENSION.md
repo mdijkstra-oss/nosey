@@ -1,7 +1,5 @@
 # Extension architecture
 
-The extension runs inside every Webfuse session of the Space. It captures activity in the proxied page, shows it live in the page, and forwards key events to the backend.
-
 ## Platform facts
 
 Sources: https://dev.webfu.se/extension-structure/, /extension-api/, /extension-messaging/, /extension-guide/.
@@ -23,180 +21,58 @@ Sources: https://dev.webfu.se/extension-structure/, /extension-api/, /extension-
 
 ## Components
 
-| Component | Runs in | Job |
-|---|---|---|
-| `content.js` | the proxied page | capture, normalize, overlay, classify, navigation |
-| `background.js` | the extensions origin | forward key events to the backend |
-
 All calls to the backend go through the background. The content script follows the page's security context, so the page's CSP can block a `fetch` to our backend. The Webfuse messaging guide also routes requests through the background.
-
-## Pipeline
-
-```
-content.js                                                     background.js
-DOM listeners → normalize ──→ overlay
-                        └──→ classify ── form_submitted ──────→ forward → fetch(backend)
-navigation ──────────────────────────────── navigation ──────────┘
-     └──→ overlay
-```
-
-1. **Capture.** One listener per event type on `document`, in the capture phase, passive. The target is `e.composedPath()[0]`.
-2. **Normalize.** A pure function turns a DOM event into an `ActivityEvent`.
-3. **Overlay.** Keeps the last event and the count per kind, and shows them in the page (see below).
-4. **Classify.** A pure function `ActivityEvent → KeyEvent | null`. It decides which form events go to the backend.
-5. **Navigation.** Sends a `navigation` key event when the page URL changes (see below).
-6. **Forward.** The background sends each key event to the backend.
 
 ## Capture
 
-| Source | Event |
-|---|---|
-| `click` on `document` | `click` |
-| `input` on `document`, debounced per field | `input` |
-| `change` on `document` | `change` |
-| `submit` on `document` | `submit` |
-| `focusin` on `document` | `focus` |
-
-- Listeners ignore events whose `composedPath()` contains the overlay host.
 - A form that a script sends without a `submit` event (for example a `fetch` on a button click) is not captured as `form_submitted`. This is a known limit.
 
 ## Navigation
 
 The content script is the only source of `navigation` events. The background only forwards them.
 
-- **Last URL.** The content script keeps the last URL of the page, without its fragment. A change of the fragment only is not a navigation.
-- **Checks.** It compares `location.href` with the last URL at start, on `popstate`, and every 500 ms while the page is visible. The compare ignores the fragment, so `hashchange` is not watched. Hash-routed apps (`/#/cart`) are not captured.
-- **Poll.** `history.pushState` and `history.replaceState` fire no event, so only the poll finds them. A hidden page gets no user input, so the poll stops there.
-- **Send.** On a change, it sends a `navigation` key event with the URL without its fragment. It does not send a URL that is not `http` or `https`.
-- **Reload.** Each page load starts a new content script with no last URL (Platform facts). So a reload of the same URL sends one new `navigation`. A reload is a real page load, so the event is correct.
-- **Tabs.** Each tab has its own content script, so each tab has its own last URL. The background does not need a tab id.
+- A change of the fragment only is not a navigation. Hash-routed apps (`/#/cart`) are not captured.
+- Each page load starts a new content script with no last URL (Platform facts). So a reload of the same URL sends one new `navigation`. A reload is a real page load, so the event is correct.
+- Each tab has its own content script and its own last URL, so the background needs no tab id.
 
 ## Key events
 
-`KeyEvent` is the ingest body in `BACKEND.md` (Ingest body). The type comes from `@nosey/api` (`ARCHITECTURE.md`, Wire contract). The extension does not check it. The backend refuses a bad body with a `4xx`, and the forwarder drops it.
-
-| Key event | Made by | From |
-|---|---|---|
-| `form_submitted` | classify (content) | `kind === 'submit'`. `form` holds id, name, action, method and the number of fields. Never field values. |
-| `navigation` | navigation (content) | a new page URL |
-
-`id` is `crypto.randomUUID()` and `at` is the time of the check or the DOM event. A `navigation` holds the URL without its fragment. The backend redacts it and decides which URLs are sensitive.
-
-## Event shape (local)
-
-```ts
-type ActivityEvent = {
-  id: string
-  kind: 'click' | 'input' | 'change' | 'submit' | 'focus' | 'navigation'
-  at: string
-  url: string
-  target?: { tag: string; id?: string; name?: string; type?: string; role?: string; label?: string }
-}
-```
-
-`ActivityEvent` stays inside the extension. It feeds the overlay.
-
+The backend redacts URLs and decides which URLs are sensitive.
 ## Forward
 
-- The background reads `sessionId` once from `browser.webfuseSession.getSessionInfo()`.
-- It sends each key event with `POST {backendUrl}/v1/events` and `X-Session-Id`, through `openapi-fetch`. The path, the header and the body type come from `@nosey/api`.
-- The background sends one event at a time from one queue. A retry holds back the events behind it.
-- A retry waits with backoff: 1 s, doubling, at most 30 s.
-- The background handles each response as follows:
+- The background sends one event at a time from one queue. This keeps the events of each tab in order. A retry holds back the events behind it.
 
 | Response | Action |
 |---|---|
-| `2xx` | Remove the event from the queue. |
-| `401` (session not yet known) | Retry, for at most 4 minutes after the first attempt of the event. Then drop and log the event. 4 minutes is below the 5-minute `occurred_at` skew limit of the backend (`BACKEND.md`). |
-| `429` | Retry, with no time limit. |
-| `5xx` | Retry, with no time limit. |
-| Network error | Retry, with no time limit. |
-| Any other `4xx` (for example `422` for a validation error, `413`) | Drop and log the event. The body is wrong, so a retry cannot fix it. |
+| `401` (session not yet known) | Retry for at most 4 minutes after the first attempt, then drop. 4 minutes is below the 5-minute `occurred_at` skew limit of the backend (`BACKEND.md`). |
+| `429`, `5xx`, network error | Retry, with no time limit. |
+| Any other `4xx` | Drop and log. The body is wrong, so a retry cannot fix it. |
 
-- The 4-minute limit starts again for an event that a new service worker restores, because the queue does not store the time of the first attempt.
-- The queue holds at most 500 events. When it is full, the oldest event is dropped.
-- The queue is copied to `storage.session`, so a restart of the service worker does not lose it.
-- Events stay in order per tab.
+- The queue is copied to `storage.session`, so a restart of the service worker does not lose it. The queue does not store the time of the first attempt, so the 4-minute limit starts again after a restart.
 
 ## Overlay
 
-- A host element on `document.documentElement` with `attachShadow({ mode: 'closed' })`. Page CSS cannot reach the overlay, and overlay CSS cannot leak into the page.
-- `position: fixed`, maximum `z-index`, `pointer-events: none`. The overlay never blocks the page.
-- It shows the last event and a small counter per kind. Every `ActivityEvent` and every `navigation` key event counts.
-- `overlay.ts` is one module: a state object with the last event and the counts, and a `render()`. An event changes the state and asks for one render in the next animation frame (`requestAnimationFrame`). A burst of events costs one render.
-- It writes text only, never HTML, because target ids and labels come from the page.
-
-## State across page loads
-
-Each full navigation starts a new content script, so its overlay counts and its last URL reset. State for the whole session (the forward queue) lives in the background, with the queue copied to `storage.session`.
+- Overlay counts and the last URL reset on each full page load. Only the forward queue lives for the whole session.
 
 ## Configuration
 
 Webfuse configures extensions through the manifest `env` key, an array of `{ key, value, description }`. Code reads the values as `browser.webfuseSession.env.<key>`. Webfuse does not support options pages or `storage.managed`.
 
-`scripts/build.ts` generates `build/manifest.json` from `BACKEND_PUBLIC_URL`. Locally, Node reads it from `extension/.env` (`node --env-file-if-exists`). In CI, it comes from the GitHub Environment:
-
-```json
-{
-  "manifest_version": 3,
-  "name": "nosey",
-  "version": "<package version>",
-  "background": { "service_worker": "background.js" },
-  "content_scripts": [{ "matches": ["<all_urls>"], "js": ["content.js"], "all_frames": false }],
-  "host_permissions": ["https://nosey-api.mdijkstra.dev/*"],
-  "env": [{ "key": "backendUrl", "value": "https://nosey-api.mdijkstra.dev", "description": "nosey backend base URL" }]
-}
-```
-
-- One value sets both `env` and `host_permissions`, so the two always match. A match pattern needs a path, so the build appends `/*`.
-
 ## Build
 
-- esbuild bundles `src/content.ts` and `src/background.ts` into `build/content.js` and `build/background.js`. Format: IIFE, one file each, no ES modules, no code splitting.
 - The zip has `manifest.json` at the root. No hidden files, and each file is under 10 MB (upload rules in the Webfuse extension guide).
-- `src/content.ts` and `src/background.ts` are the composition roots. They may import features. Features do not import each other.
 
 ## Deploy
 
 Source: https://dev.webfu.se/extension-guide/ (section 7) and the REST API schema at https://webfuse.com/api/schema/.
 
-`scripts/deploy.sh`, the same script locally and in CI:
-
-1. Build and zip.
-2. Find the storage app: `GET {WEBFUSE_API_BASE}/api/spaces/{space_id}/storages/` with `Authorization: Token <WEBFUSE_SPACE_KEY>`. Use the one result ("Default Storage"). If there is not exactly one, stop with an error.
-3. Find the extension: if `WEBFUSE_EXTENSION_ID` is set, use it. Else `GET …/extensions/` and look for the name `nosey`.
-4. If no extension exists, `POST …/extensions/` as `multipart/form-data` with `zip_file` and `storage_app`. Print the new id, so it can be stored as `WEBFUSE_EXTENSION_ID`.
-5. Else `PUT …/extensions/{extension_id}/` with the same fields.
+The deploy script creates the extension on the first run and updates it after that.
 
 - `WEBFUSE_API_BASE` is `https://surfly.online`, the host of the Space. A REST key from this Space returns `401 Invalid key` on `https://webfuse.com` (tested 2026-12-03).
 - A `PUT` resets `env` to the manifest values, so the repository config always wins over edits in Studio.
-- The deploy does not refresh running sessions. A refresh reloads the user's open pages ("anything the participants had typed into them is lost") and would write extra `navigation` events. New sessions load the new version. After a deploy, start a new session.
+- The deploy does not refresh running sessions. A refresh reloads the user's open pages ("anything the participants had typed into them is lost") and would write extra `navigation` events. New sessions load the new version.
 
 ## Code structure
 
-```
-extension/
-  scripts/
-    build.ts        bundle, generate manifest, zip
-    deploy.sh       upload to Webfuse
-  src/
-    content.ts      composition root (content)
-    background.ts   composition root (background)
-    features/
-      capture/      DOM listeners, normalize
-      activity/     overlay: state and render
-      classify/     ActivityEvent → form_submitted
-      navigation/   URL change checks, navigation key events
-      forward/      queue, retry, backend client (background)
-    shared/
-      activity.ts   ActivityEvent type
-      browser.ts    Webfuse API type, scoped global lookup, session id, env
-      messages.ts   content-to-background message type and its shape check
-      url.ts        URL without its fragment, http and https check
-```
-
-- `shared/` holds one file per concern. A concern gets a folder only when it has more than one file.
-- Code calls the browser globals (`setTimeout`, `setInterval`, `requestAnimationFrame`, `fetch`, `Date`) directly. Tests replace them with Vitest fake timers (`vi.useFakeTimers`) and `vi.stubGlobal`. There is no timer or clock wrapper.
+- Code calls the browser globals (`setTimeout`, `requestAnimationFrame`, `fetch`, `Date`) directly. Tests replace them with Vitest fake timers and `vi.stubGlobal`. There is no timer or clock wrapper.
 - Features take the Webfuse API parts they need as arguments (for example `storage.session`), so tests pass a fake.
-
-The vertical-slice and test rules in `ARCHITECTURE.md` and `../AGENTS.md` apply. The extension has no Elm-style store (`WEB.md`, Slice state).

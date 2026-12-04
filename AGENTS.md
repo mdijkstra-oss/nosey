@@ -1,6 +1,11 @@
 # AGENTS.md
 
-Architecture and decisions live in `architecture/`:
+Architecture and decisions live in `architecture/`. Use the `architecture-docs` skill to write or trim them.
+
+- `architecture/` holds decisions only: reasons the code cannot show, external facts with a source, rules that span parts, accepted risks.
+- A part's `README.md` holds how to set it up and run it. A step that a script can do is a `make` target, not prose.
+
+Where a decision goes:
 
 - `architecture/ARCHITECTURE.md` holds decisions that apply to more than one part of the monorepo (backend, web, gateway, extension, API types, infra).
 - A decision that applies to one part only goes in that part's file: `architecture/BACKEND.md`, `architecture/WEB.md`, `architecture/GATEWAY.md`, `architecture/EXTENSION.md`, `architecture/INFRA.md`.
