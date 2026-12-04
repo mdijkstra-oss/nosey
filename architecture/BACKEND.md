@@ -113,7 +113,7 @@ The dashboard reads sessions and events like a log viewer. The response shapes a
 - Pagination is keyset on `seq`, never `OFFSET`. An offset query reads and discards every skipped row, so it gets slower with depth. A keyset page costs the same at any depth, and new rows do not shift the pages.
 - Facet filters use no index of their own. A query reads through `audit_events_by_seq` (`audit_events_by_session_and_seq` with a `session_id` filter) and skips rows that do not match. Add an index only when `EXPLAIN` shows a slow query.
 - A late event (older `occurred_at`, inserted later) gets a new `seq`. It appears at its insert position, not at its `occurred_at`.
-- The dashboard reads and the webhook writes share one pool. `DATABASE_POOL_SIZE` and `DATABASE_STATEMENT_TIMEOUT` bound it, so slow dashboard queries cannot hold every connection. `infra/container.tf` sets neither, so production runs with the defaults of `cmd/server/config.go`.
+- The dashboard reads and the webhook writes share one pool. `DATABASE_POOL_SIZE` and `DATABASE_STATEMENT_TIMEOUT` bound it, so slow dashboard queries cannot hold every connection. `infra/container.tf` sets both for production.
 
 ## Live updates (SSE)
 
