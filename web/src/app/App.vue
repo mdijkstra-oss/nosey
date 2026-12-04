@@ -24,8 +24,8 @@ const sessions = useSessions(api)
 const facets = useFacets(filters, api)
 const events = useEvents(filters, api, {
   onEventArrived: facets.eventArrived,
-  onSession: (session) => { sessions.dispatch({ type: 'SessionReceived', session }) },
-  onStreamResumed: () => { sessions.dispatch({ type: 'ReloadRequested' }) },
+  onSession: sessions.sessionReceived,
+  onStreamResumed: sessions.reload,
 })
 const replay = useReplay(api)
 
@@ -62,15 +62,23 @@ function selectSession(session: Session): void {
 
     <aside class="sidebar">
       <SessionsPanel
-        :model="sessions.model.value"
+        :sessions="sessions.items.value"
+        :status="sessions.status.value"
+        :error="sessions.error.value"
+        :has-more="sessions.hasMore.value"
+        :loading-more="sessions.loadingMore.value"
+        :more-error="sessions.moreError.value"
         :selected="filters.session_id"
         :replaying="replaying?.session.session_id ?? null"
-        @msg="sessions.dispatch"
+        @retry="sessions.reload"
+        @more="sessions.loadMore"
         @select="selectSession"
         @replay="(session) => app.dispatch({ type: 'ReplayRequested', session })"
       />
       <FacetSidebar
-        :model="facets.model.value"
+        :facets="facets.facets.value"
+        :status="facets.status.value"
+        :error="facets.error.value"
         :filters="filters"
         :disabled="replaying !== null"
         @toggle="(selection) => app.dispatch({ type: 'FacetToggled', selection })"

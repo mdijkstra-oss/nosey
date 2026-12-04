@@ -1,24 +1,26 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import type { Session } from '@nosey/api'
 import { formatDateTime, formatDuration, shortId } from '../../shared/ui/format'
 import StatusNotice from '../../shared/ui/StatusNotice.vue'
-import { orderedSessions, type SessionsModel } from './model'
-import type { SessionsMsg } from './msg'
 
-const props = defineProps<{
-  model: SessionsModel
+defineProps<{
+  /** In display order. */
+  sessions: readonly Session[]
+  status: 'loading' | 'ready' | 'failed'
+  error: string | null
+  hasMore: boolean
+  loadingMore: boolean
+  moreError: string | null
   /** Session ids in the current filter. */
   selected: readonly string[]
   replaying: string | null
 }>()
 const emit = defineEmits<{
-  msg: [SessionsMsg]
+  retry: []
+  more: []
   select: [Session]
   replay: [Session]
 }>()
-
-const sessions = computed(() => orderedSessions(props.model.items))
 
 function duration(session: Session): string {
   return session.ended_at === null ? '' : formatDuration(Date.parse(session.ended_at) - Date.parse(session.started_at))
@@ -60,22 +62,22 @@ function duration(session: Session): string {
         </button>
       </li>
     </ul>
-    <StatusNotice v-if="model.status === 'loading' && model.items.length === 0">Loading sessions…</StatusNotice>
-    <StatusNotice v-else-if="model.status === 'failed'" tone="error" action="Retry" @action="emit('msg', { type: 'ReloadRequested' })">
-      {{ model.error }}
+    <StatusNotice v-if="status === 'loading' && sessions.length === 0">Loading sessions…</StatusNotice>
+    <StatusNotice v-else-if="status === 'failed'" tone="error" action="Retry" @action="emit('retry')">
+      {{ error }}
     </StatusNotice>
-    <StatusNotice v-else-if="model.status === 'ready' && model.items.length === 0">No sessions yet.</StatusNotice>
-    <StatusNotice v-if="model.moreError" tone="error" action="Retry" @action="emit('msg', { type: 'MoreRequested' })">
-      {{ model.moreError }}
+    <StatusNotice v-else-if="status === 'ready' && sessions.length === 0">No sessions yet.</StatusNotice>
+    <StatusNotice v-if="moreError" tone="error" action="Retry" @action="emit('more')">
+      {{ moreError }}
     </StatusNotice>
     <button
-      v-else-if="model.nextCursor !== null"
+      v-else-if="hasMore"
       type="button"
       class="btn btn-ghost more"
-      :disabled="model.loadingMore"
-      @click="emit('msg', { type: 'MoreRequested' })"
+      :disabled="loadingMore"
+      @click="emit('more')"
     >
-      {{ model.loadingMore ? 'Loading…' : 'Older sessions' }}
+      {{ loadingMore ? 'Loading…' : 'Older sessions' }}
     </button>
   </section>
 </template>

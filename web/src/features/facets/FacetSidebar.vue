@@ -1,25 +1,27 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { Facets } from '@nosey/api'
 import type { FacetSelection, Filters } from '../../shared/api/filters'
 import { formatCount } from '../../shared/ui/format'
 import StatusNotice from '../../shared/ui/StatusNotice.vue'
 import { facetGroups } from './groups'
-import type { FacetsModel } from './model'
 
 const props = defineProps<{
-  model: FacetsModel
+  facets: Facets | null
+  status: 'loading' | 'ready' | 'failed'
+  error: string | null
   filters: Filters
   disabled: boolean
 }>()
 const emit = defineEmits<{ toggle: [FacetSelection] }>()
 
-const groups = computed(() => facetGroups(props.model.facets, props.filters))
+const groups = computed(() => facetGroups(props.facets, props.filters))
 </script>
 
 <template>
-  <section class="facets" aria-labelledby="facets-title" :aria-busy="model.status === 'loading'">
+  <section class="facets" aria-labelledby="facets-title" :aria-busy="status === 'loading'">
     <h2 id="facets-title" class="section-title">Facets</h2>
-    <StatusNotice v-if="model.status === 'failed'" tone="error">{{ model.error }}</StatusNotice>
+    <StatusNotice v-if="status === 'failed'" tone="error">{{ error }}</StatusNotice>
     <fieldset v-for="group in groups" :key="group.key" class="group" :disabled="disabled">
       <legend class="legend">{{ group.title }}</legend>
       <label v-for="option in group.options" :key="String(option.selection.value)" class="option" :class="{ checked: option.checked }">
