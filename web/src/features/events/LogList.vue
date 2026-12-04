@@ -10,11 +10,12 @@ import type { EventsMsg } from './msg'
 const props = defineProps<{ model: EventsModel }>()
 const emit = defineEmits<{ msg: [EventsMsg] }>()
 
+const list = useTemplateRef<HTMLElement>('list')
 const sentinel = useTemplateRef<HTMLElement>('sentinel')
 const nearEnd = ref(false)
 
-// Starts loading the next page while the end of the list is still a screen away.
-useIntersectionObserver(sentinel, (entries) => { nearEnd.value = entries.some((entry) => entry.isIntersecting) }, { rootMargin: '600px 0px' })
+// The list scrolls, not the page, so it is the root: the next page then loads while the end is still 600px away.
+useIntersectionObserver(sentinel, (entries) => { nearEnd.value = entries.some((entry) => entry.isIntersecting) }, { root: list, rootMargin: '600px 0px' })
 
 // The observer reports changes only, so a short page leaves the sentinel in view without a new report.
 watch(
@@ -26,7 +27,7 @@ watch(
 
 <template>
   <section class="log" aria-label="Events">
-    <div class="list" role="table" aria-label="Events, newest first">
+    <div ref="list" class="list" role="table" aria-label="Events, newest first">
       <EventHeader />
       <div role="rowgroup">
         <EventRow v-for="event in model.items" :key="event.id" :event="event" />

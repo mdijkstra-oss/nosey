@@ -138,10 +138,10 @@ Each concern has one library. The slices keep their own logic in pure `update.ts
 
 | Concern | Library | Use |
 |---|---|---|
-| HTTP | [ky](https://github.com/sindresorhus/ky) | `GET` calls. `.json(schema)` checks each answer against its Zod schema. ky retries a `GET` 2 times on a network error and on 408, 413, 429, 500, 502, 503 and 504. A request times out after 10 seconds. |
+| HTTP | [ky](https://github.com/sindresorhus/ky) | `GET` calls. `.json(schema)` checks each answer against its Zod schema. `ky.create` sets `retry: { limit: 2 }` and `timeout: 10_000`. ky retries a `GET` 2 times on a network error and on 408, 413, 429, 500, 502, 503 and 504. A request times out after 10 seconds. |
 | Wire types | Zod 4 | Schemas in `shared/api/schemas.ts`. Zod runs `jitless`, because the CSP blocks `new Function`. |
 | Browser APIs | [VueUse](https://vueuse.org) | `useRafFn` (replay clock), `useElementSize` (timeline width), `useIntersectionObserver` (older pages), `useEventListener` (`popstate`), `useThrottleFn` (facet refresh). |
-| Dates and durations | `Intl.DateTimeFormat`, `Intl.DurationFormat` | `shared/ui/format.ts`. The log clock uses the `en-GB` locale, so it always reads `12:01:03.210`. |
+| Dates and durations | `Intl.DateTimeFormat`, `Intl.DurationFormat` | `shared/ui/format.ts`. Every format uses the fixed `en-GB` locale, not the browser locale, because the dashboard text is English. The log clock therefore always reads `12:01:03.210`. |
 
 Two VueUse functions are not used:
 

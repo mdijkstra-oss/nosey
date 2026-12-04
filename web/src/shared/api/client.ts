@@ -23,10 +23,11 @@ function withPaging(params: URLSearchParams, cursor: string | null | undefined, 
 /**
  * Calls the dashboard API on the page's own origin. Caddy forwards /v1 to the backend, and the browser adds the
  * basic auth header it got from the first 401 (architecture/WEB.md, Authentication). Responses are checked against
- * the Zod schemas; a failed check rejects with ky's SchemaValidationError.
+ * the Zod schemas; a failed check rejects with ky's SchemaValidationError. A GET is retried on ky's default retry
+ * statuses (architecture/WEB.md, Libraries).
  */
 export function createApiClient(options: Options = {}) {
-  const http = ky.create({ headers: { Accept: 'application/json' }, credentials: 'same-origin', ...options })
+  const http = ky.create({ retry: { limit: 2 }, timeout: 10_000, ...options })
 
   return {
     sessions(query: SessionsQuery, signal?: AbortSignal) {

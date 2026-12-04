@@ -1,9 +1,11 @@
-// The dashboard text is English, so the formats use a fixed English locale and do not follow the browser.
-const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hourCycle: 'h23' })
-const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
-const longDuration = new Intl.DurationFormat('en', { style: 'narrow' })
-const shortDuration = new Intl.DurationFormat('en', { style: 'narrow', secondsDisplay: 'always' })
-const elapsed = new Intl.DurationFormat('en', { style: 'digital', hoursDisplay: 'auto', fractionalDigits: 3 })
+// The dashboard text is English, so every format uses one fixed locale and does not follow the browser.
+const LOCALE = 'en-GB'
+
+const clock = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hourCycle: 'h23' })
+const dateTime = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'medium' })
+const longDuration = new Intl.DurationFormat(LOCALE, { style: 'narrow' })
+const shortDuration = new Intl.DurationFormat(LOCALE, { style: 'narrow', secondsDisplay: 'always' })
+const elapsed = new Intl.DurationFormat(LOCALE, { style: 'digital', hoursDisplay: 'auto', fractionalDigits: 3 })
 
 /** Local wall-clock time with milliseconds, as in a log viewer: 12:01:03.210. */
 export function formatClock(iso: string): string {
