@@ -1,4 +1,6 @@
-organization_id    = "48cc48c7-4a2f-4a71-8bbe-b6069252dff4"
+organization_id = "48cc48c7-4a2f-4a71-8bbe-b6069252dff4"
+
+# The short life is deliberate: CI cannot deploy after this date.
 api_key_expires_at = "2026-12-18T00:00:00Z"
 
 webfuse_space_id     = "4933"
