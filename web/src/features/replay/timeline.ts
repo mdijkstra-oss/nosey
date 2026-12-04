@@ -1,4 +1,4 @@
-import type { AuditEvent, Session } from '../../shared/api/schemas'
+import type { AuditEvent, Session } from '@nosey/api'
 
 /** A session with no time span still gets a visible track. */
 const MIN_SPAN_MS = 1000

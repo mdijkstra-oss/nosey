@@ -1,4 +1,4 @@
-import type { Session } from '../../shared/api/schemas'
+import type { Session } from '@nosey/api'
 import { assertNever, isStale } from '../../shared/elm/types'
 import type { SessionsModel } from './model'
 import type { SessionsEffect, SessionsMsg } from './msg'

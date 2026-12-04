@@ -1,4 +1,4 @@
-import type { Session } from '../../shared/api/schemas'
+import type { Session } from '@nosey/api'
 
 export interface SessionsModel {
   readonly generation: number

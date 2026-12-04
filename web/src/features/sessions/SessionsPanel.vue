@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Session } from '../../shared/api/schemas'
+import type { Session } from '@nosey/api'
 import { formatDateTime, formatDuration, shortId } from '../../shared/ui/format'
 import StatusNotice from '../../shared/ui/StatusNotice.vue'
 import { orderedSessions, type SessionsModel } from './model'

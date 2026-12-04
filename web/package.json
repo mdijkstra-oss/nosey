@@ -13,11 +13,11 @@
   "dependencies": {
     "@vueuse/core": "^15.1.0",
     "ky": "^2.2.0",
-    "vue": "^3.5.46",
-    "zod": "^4.6.7"
+    "vue": "^3.5.46"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@nosey/api": "workspace:*",
     "@nosey/eslint-rules": "workspace:*",
     "@types/node": "^26.6.11",
     "@vitejs/plugin-vue": "^6.1.1",

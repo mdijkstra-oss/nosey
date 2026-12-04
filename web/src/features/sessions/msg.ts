@@ -1,4 +1,4 @@
-import type { Session, SessionsPage } from '../../shared/api/schemas'
+import type { Session, SessionsPage } from '@nosey/api'
 
 export type SessionsMsg =
   | { readonly type: 'ReloadRequested' }

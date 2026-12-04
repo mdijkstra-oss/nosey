@@ -1,4 +1,4 @@
-import type { KeyEvent } from '../../shared/contract.ts'
+import type { KeyEvent } from '@nosey/api'
 
 export type Outcome = 'sent' | 'retry' | 'unknown-session' | 'drop'
 

@@ -1,5 +1,5 @@
 import { filtersEqual, type Filters } from '../../shared/api/filters'
-import type { AuditEvent } from '../../shared/api/schemas'
+import type { AuditEvent } from '@nosey/api'
 import { assertNever, isStale } from '../../shared/elm/types'
 import type { EventsModel } from './model'
 import type { EventsEffect, EventsMsg } from './msg'

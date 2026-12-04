@@ -1,5 +1,5 @@
 import type { Filters } from '../../shared/api/filters'
-import type { AuditEvent, EventsPage } from '../../shared/api/schemas'
+import type { AuditEvent, EventsPage } from '@nosey/api'
 
 export type EventsMsg =
   | { readonly type: 'FiltersChanged'; readonly filters: Filters }

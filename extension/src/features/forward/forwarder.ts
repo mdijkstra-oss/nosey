@@ -1,5 +1,5 @@
 import type { StorageArea } from '../../shared/browser.ts'
-import type { KeyEvent } from '../../shared/contract.ts'
+import type { KeyEvent } from '@nosey/api'
 import type { Outcome } from './client.ts'
 import { keepNewest, loadQueue, saveQueue, type Queue } from './queue.ts'
 

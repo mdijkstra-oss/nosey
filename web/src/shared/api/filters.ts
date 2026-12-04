@@ -1,5 +1,4 @@
-import { z } from 'zod'
-import { eventKindSchema, type EventKind } from './schemas'
+import type { EventKind } from '@nosey/api'
 
 // The filter names are the query parameter names of GET /v1/events, so the page URL and the API share one encoding.
 export const FACET_KEYS = ['kind', 'host', 'path_pattern', 'is_sensitive', 'session_id'] as const
@@ -21,14 +20,19 @@ export const emptyFilters: Filters = { kind: [], host: [], path_pattern: [], is_
 
 type FacetValue = FacetValues[FacetKey]
 
+// A Record, so the compiler fails when the API adds or drops a kind.
+const EVENT_KINDS: Readonly<Record<EventKind, true>> = { navigation: true, form_submitted: true }
+
+const nonEmpty = (raw: string): string | undefined => (raw === '' ? undefined : raw)
+
 /** The parser of each facet value in a URL. Values that fail are dropped. */
-const FACET_VALUE_SCHEMAS = {
-  kind: eventKindSchema,
-  host: z.string().min(1),
-  path_pattern: z.string().min(1),
-  is_sensitive: z.stringbool({ truthy: ['true'], falsy: ['false'] }),
-  session_id: z.string().min(1),
-} satisfies { readonly [K in FacetKey]: z.ZodType<FacetValues[K]> }
+const FACET_VALUE_PARSERS: { readonly [K in FacetKey]: (raw: string) => FacetValues[K] | undefined } = {
+  kind: (raw) => (Object.hasOwn(EVENT_KINDS, raw) ? (raw as EventKind) : undefined),
+  host: nonEmpty,
+  path_pattern: nonEmpty,
+  is_sensitive: (raw) => (raw === 'true' ? true : raw === 'false' ? false : undefined),
+  session_id: nonEmpty,
+}
 
 /** TypeScript cannot tie a value to a key that is a union of keys, so this is the one cast. */
 export function selectionOf(facet: FacetKey, value: FacetValue): FacetSelection {
@@ -75,8 +79,8 @@ export function filtersFromParams(params: URLSearchParams): Filters {
   let filters = emptyFilters
   for (const key of FACET_KEYS) {
     const values = params.getAll(key).flatMap((raw) => {
-      const parsed = FACET_VALUE_SCHEMAS[key].safeParse(raw)
-      return parsed.success ? [parsed.data] : []
+      const value = FACET_VALUE_PARSERS[key](raw)
+      return value === undefined ? [] : [value]
     })
     filters = { ...filters, [key]: [...new Set(values)] }
   }

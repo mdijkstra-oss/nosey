@@ -33,13 +33,13 @@ describe('stream messages', () => {
   })
 
   it.each([
-    ['session', '{"session_id":"x"}', ''],
+    ['session', 'not json', ''],
     ['audit_event', 'not json', '1'],
     ['audit_event', JSON.stringify(makeEvent('2026-12-03T12:00:00.000Z')), ''],
     ['audit_event', JSON.stringify(makeEvent('2026-12-03T12:00:00.000Z')), 'c2VxOjQy'],
     ['unknown', '{}', ''],
   ])('drops an invalid %s message (%s, id %s)', (type, data, lastEventId) => {
-    // 📦 Given a message that breaks the contract
+    // 📦 Given a message that is not JSON, has no seq, or has an unknown name
     const id = lastEventId
 
     // ⚡ When it is parsed

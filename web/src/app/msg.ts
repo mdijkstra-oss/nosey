@@ -1,5 +1,5 @@
 import type { FacetSelection } from '../shared/api/filters'
-import type { Session } from '../shared/api/schemas'
+import type { Session } from '@nosey/api'
 
 export type AppMsg =
   | { readonly type: 'FacetToggled'; readonly selection: FacetSelection }

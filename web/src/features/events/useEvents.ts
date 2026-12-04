@@ -1,7 +1,7 @@
 import { onScopeDispose, watch, type Ref } from 'vue'
 import { errorMessage, type ApiClient } from '../../shared/api/client'
 import type { Filters } from '../../shared/api/filters'
-import type { Session } from '../../shared/api/schemas'
+import type { Session } from '@nosey/api'
 import { openStream } from '../../shared/api/stream'
 import { latestRequest } from '../../shared/elm/request'
 import { createStore } from '../../shared/elm/store'

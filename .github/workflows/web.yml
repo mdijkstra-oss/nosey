@@ -6,6 +6,7 @@ on:
     paths:
       - "web/**"
       - "packages/**"
+      - "backend/openapi.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/web.yml"
       - "scripts/deploy-container.sh"
@@ -15,6 +16,7 @@ on:
     paths:
       - "web/**"
       - "packages/**"
+      - "backend/openapi.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/web.yml"
       - "scripts/deploy-container.sh"
@@ -38,6 +40,12 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup-pnpm
+
+      # go test (TestOpenAPIDocumentIsCommitted) keeps backend/openapi.json current. This keeps the types current.
+      - name: API types match backend/openapi.json
+        run: |
+          pnpm --filter @nosey/api generate
+          git diff --exit-code packages/api
 
       # The web package with its workspace dependencies, and every shared package.
       - name: typecheck

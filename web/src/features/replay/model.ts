@@ -1,4 +1,4 @@
-import type { AuditEvent, Session } from '../../shared/api/schemas'
+import type { AuditEvent, Session } from '@nosey/api'
 
 export const SPEEDS = [1, 2, 4, 8] as const
 export type Speed = (typeof SPEEDS)[number]

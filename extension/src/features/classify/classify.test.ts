@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import type { ActivityEvent } from '../../shared/activity.ts'
-import { keyEventSchema } from '../../shared/contract.ts'
 import { classify } from './classify.ts'
 
 const submit: ActivityEvent = {
@@ -20,7 +19,7 @@ describe('classify', () => {
     // ⚡ When it is classified
     const keyEvent = classify(activity)
 
-    // ✅ Then it is the wire shape and passes the contract schema
+    // ✅ Then it is the wire shape
     expect(keyEvent).toEqual({
       id: submit.id,
       kind: 'form_submitted',
@@ -28,7 +27,6 @@ describe('classify', () => {
       url: submit.url,
       form: { id: 'checkout', name: 'checkout', action: 'https://shop.example.com/pay', method: 'post', field_count: 7 },
     })
-    expect(keyEventSchema.safeParse(keyEvent).success).toBe(true)
   })
 
   it.each(['click', 'input', 'change', 'focus', 'navigation'] as const)('ignores %s', (kind) => {

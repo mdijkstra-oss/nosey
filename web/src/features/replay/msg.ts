@@ -1,4 +1,4 @@
-import type { EventsPage, Session } from '../../shared/api/schemas'
+import type { EventsPage, Session } from '@nosey/api'
 import type { Speed } from './model'
 
 export type ReplayMsg =

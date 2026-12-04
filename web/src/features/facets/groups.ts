@@ -1,5 +1,5 @@
 import { FACET_KEYS, isSelected, selectionOf, selectionsOf, type FacetKey, type FacetSelection, type Filters } from '../../shared/api/filters'
-import type { Facets } from '../../shared/api/schemas'
+import type { Facets } from '@nosey/api'
 
 export interface FacetOption {
   readonly selection: FacetSelection

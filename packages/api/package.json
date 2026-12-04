@@ -1,0 +1,16 @@
+{
+  "name": "@nosey/api",
+  "private": true,
+  "type": "module",
+  "description": "TypeScript types of the backend API, generated from backend/openapi.json.",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "scripts": {
+    "generate": "openapi-typescript ../../backend/openapi.json --output openapi.d.ts"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0",
+    "typescript": "~6.0.3"
+  }
+}

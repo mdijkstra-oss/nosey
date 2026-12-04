@@ -1,5 +1,5 @@
 import type { Filters } from '../../shared/api/filters'
-import type { AuditEvent } from '../../shared/api/schemas'
+import type { AuditEvent } from '@nosey/api'
 
 export type LoadStatus = 'loading' | 'ready' | 'failed'
 

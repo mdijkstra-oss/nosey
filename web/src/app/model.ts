@@ -1,5 +1,5 @@
 import type { Filters } from '../shared/api/filters'
-import type { Session } from '../shared/api/schemas'
+import type { Session } from '@nosey/api'
 
 export interface AppModel {
   readonly filters: Filters

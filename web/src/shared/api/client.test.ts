@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { makeEvent, makePage } from '../../testing/builders'
 import { createApiClient, errorMessage } from './client'
 import { emptyFilters } from './filters'
 
-const eventsPage = readFileSync(join(import.meta.dirname, '../../../../packages/contract/fixtures/valid/dashboard.events_page.json'), 'utf8')
+const eventsPage = JSON.stringify(makePage([makeEvent('2026-12-03T12:00:00.000Z'), makeEvent('2026-12-03T12:00:01.000Z')]))
 
 function fakeBackend(respond: () => Response) {
   const calls: string[] = []
@@ -94,16 +93,5 @@ describe('api client', () => {
 
     // ✅ Then the text tells the user to reload
     expect(text).toMatch(/Reload the page/)
-  })
-
-  it('rejects a response that does not match the schema', async () => {
-    // 📦 Given a backend that sends an extra field
-    const { api } = fakeBackend(json(200, '{"items":[],"next_cursor":null,"extra":1}'))
-
-    // ⚡ When sessions are requested
-    const text = await failure(api.sessions({}))
-
-    // ✅ Then the promise rejects as an answer the dashboard does not understand
-    expect(text).toMatch(/does not understand/)
   })
 })

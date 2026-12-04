@@ -1,5 +1,5 @@
 import type { Filters } from '../../shared/api/filters'
-import type { Facets } from '../../shared/api/schemas'
+import type { Facets } from '@nosey/api'
 
 export interface FacetsModel {
   readonly filters: Filters

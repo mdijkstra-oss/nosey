@@ -11,7 +11,7 @@ export type ActivityTarget = {
   readonly label?: string
 }
 
-// Raw form facts read from the DOM at submit time. Classify validates them into the wire shape.
+// Raw form facts read from the DOM at submit time. Classify fits them into the wire shape.
 export type SubmittedForm = {
   readonly id?: string
   readonly name?: string

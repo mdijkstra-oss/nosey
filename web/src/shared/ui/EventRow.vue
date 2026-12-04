@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { AuditEvent } from '../api/schemas'
+import type { AuditEvent } from '@nosey/api'
 import { formatClock, formatDateTime, shortId } from './format'
 
 const props = defineProps<{
@@ -8,11 +8,11 @@ const props = defineProps<{
   highlighted?: boolean
 }>()
 
-const formSummary = computed(() =>
-  props.event.kind === 'form_submitted'
-    ? `${props.event.form.method.toUpperCase()} · ${String(props.event.form.field_count)} fields`
-    : '',
-)
+const formSummary = computed(() => {
+  const form = props.event.form
+  if (form === undefined) return ''
+  return form.field_count === null ? form.method.toUpperCase() : `${form.method.toUpperCase()} · ${String(form.field_count)} fields`
+})
 </script>
 
 <template>

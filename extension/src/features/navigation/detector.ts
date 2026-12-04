@@ -1,5 +1,5 @@
-import { navigationEventSchema, type NavigationEvent } from '../../shared/contract.ts'
-import { withoutFragment } from '../../shared/url.ts'
+import type { KeyEvent } from '@nosey/api'
+import { isHttpUrl, withoutFragment } from '../../shared/url.ts'
 
 export type UrlCandidate = {
   readonly tabKey: string
@@ -24,7 +24,7 @@ export function detect(
   state: DetectorState,
   candidate: UrlCandidate,
   newId: () => string,
-): [DetectorState, NavigationEvent | null] {
+): [DetectorState, KeyEvent | null] {
   const url = withoutFragment(candidate.url)
   if (state.byTab.get(candidate.tabKey) === url) return [state, null]
   const byTab = new Map(state.byTab).set(candidate.tabKey, url)
@@ -32,7 +32,6 @@ export function detect(
   if (state.last?.url === url && Math.abs(atMs - state.last.atMs) <= CROSS_KEY_WINDOW_MS) {
     return [{ ...state, byTab }, null]
   }
-  const parsed = navigationEventSchema.safeParse({ id: newId(), kind: 'navigation', at: candidate.at, url: candidate.url })
-  if (!parsed.success) return [{ ...state, byTab }, null]
-  return [{ byTab, last: { url, atMs } }, parsed.data]
+  if (!isHttpUrl(candidate.url)) return [{ ...state, byTab }, null]
+  return [{ byTab, last: { url, atMs } }, { id: newId(), kind: 'navigation', at: candidate.at, url: candidate.url }]
 }

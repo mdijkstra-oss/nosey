@@ -1,4 +1,4 @@
-import type { AuditEvent, EventsPage, Session } from '../shared/api/schemas'
+import type { AuditEvent, EventsPage, Session } from '@nosey/api'
 
 let counter = 0
 
@@ -6,7 +6,7 @@ function uuid(n: number): string {
   return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 }
 
-export function makeEvent(occurredAt: string, overrides: Partial<Extract<AuditEvent, { kind: 'navigation' }>> = {}): AuditEvent {
+export function makeEvent(occurredAt: string, overrides: Partial<AuditEvent> = {}): AuditEvent {
   counter += 1
   return {
     id: uuid(counter),

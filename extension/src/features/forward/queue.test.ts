@@ -17,15 +17,26 @@ function memoryStorage(initial: Record<string, unknown>): StorageArea & { data: 
 }
 
 describe('forward queue', () => {
-  it('restores only events that match the schema', async () => {
-    // 📦 Given storage with one valid and two invalid entries
-    const storage = memoryStorage({ [QUEUE_STORAGE_KEY]: [valid, { ...valid, kind: 'click' }, 'junk'] })
+  it('restores the saved events', async () => {
+    // 📦 Given storage with a saved queue
+    const storage = memoryStorage({ [QUEUE_STORAGE_KEY]: [valid] })
 
     // ⚡ When the queue is loaded
     const queue = await loadQueue(storage)
 
-    // ✅ Then only the valid event remains
+    // ✅ Then it holds the saved events
     expect(queue).toEqual([valid])
+  })
+
+  it('restores an empty queue when the key holds no list', async () => {
+    // 📦 Given storage with something else under the key
+    const storage = memoryStorage({ [QUEUE_STORAGE_KEY]: 'junk' })
+
+    // ⚡ When the queue is loaded
+    const queue = await loadQueue(storage)
+
+    // ✅ Then the queue is empty
+    expect(queue).toEqual([])
   })
 
   it('writes the queue under its key', async () => {

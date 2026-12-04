@@ -9,7 +9,7 @@ RUN npm install --global corepack@latest && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY web/package.json web/
 COPY packages/eslint-rules/package.json packages/eslint-rules/
-COPY packages/contract/package.json packages/contract/
+COPY packages/api/package.json packages/api/
 RUN pnpm install --frozen-lockfile --filter web...
 COPY web/ web/
 RUN pnpm --filter web build

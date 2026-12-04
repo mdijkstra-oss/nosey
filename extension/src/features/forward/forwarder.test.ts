@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import type { StorageArea } from '../../shared/browser.ts'
-import type { KeyEvent } from '../../shared/contract.ts'
+import type { KeyEvent } from '@nosey/api'
 import type { Outcome } from './client.ts'
 import { createForwarder, retryDelay, UNKNOWN_SESSION_RETRY_MS } from './forwarder.ts'
 import { QUEUE_STORAGE_KEY, type Queue } from './queue.ts'

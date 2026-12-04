@@ -1,9 +1,11 @@
-import { auditEventSchema, sessionSchema, type AuditEvent, type Session } from './schemas'
+import type { StreamData } from '@nosey/api'
 
 // SSE message names from architecture/BACKEND.md (Live updates).
 export type StreamMessage =
-  | { readonly type: 'audit_event'; readonly event: AuditEvent; readonly seq: number }
-  | { readonly type: 'session'; readonly session: Session }
+  | { readonly type: 'audit_event'; readonly event: StreamData<'audit_event'>; readonly seq: number }
+  | { readonly type: 'session'; readonly session: StreamData<'session'> }
+
+// The data is typed from the backend's OpenAPI document and not checked again. The seq comes from the id line.
 
 export function parseStreamMessage(type: string, data: string, lastEventId: string): StreamMessage | null {
   let json: unknown
@@ -13,14 +15,10 @@ export function parseStreamMessage(type: string, data: string, lastEventId: stri
     return null
   }
   if (type === 'audit_event') {
-    const parsed = auditEventSchema.safeParse(json)
     const seq = Number(lastEventId)
-    return parsed.success && lastEventId !== '' && Number.isSafeInteger(seq) && seq > 0 ? { type, event: parsed.data, seq } : null
+    return lastEventId !== '' && Number.isSafeInteger(seq) && seq > 0 ? { type, event: json as StreamData<'audit_event'>, seq } : null
   }
-  if (type === 'session') {
-    const parsed = sessionSchema.safeParse(json)
-    return parsed.success ? { type, session: parsed.data } : null
-  }
+  if (type === 'session') return { type, session: json as StreamData<'session'> }
   return null
 }
 
