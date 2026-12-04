@@ -2,6 +2,7 @@
 import type { Session } from '@nosey/api'
 import { formatDateTime, formatDuration, shortId } from '../../shared/ui/format'
 import StatusNotice from '../../shared/ui/StatusNotice.vue'
+import { isPlainClick, sessionHref } from './list'
 
 defineProps<{
   /** In display order. */
@@ -24,6 +25,12 @@ const emit = defineEmits<{
   liveOnly: [boolean]
 }>()
 
+function onPick(event: MouseEvent, session: Session): void {
+  if (!isPlainClick(event)) return
+  event.preventDefault()
+  emit('select', session)
+}
+
 function duration(session: Session): string {
   return session.ended_at === null ? '' : formatDuration(Date.parse(session.ended_at) - Date.parse(session.started_at))
 }
@@ -43,19 +50,19 @@ function duration(session: Session): string {
         class="item"
         :class="{ selected: selected.includes(session.session_id), replaying: replaying === session.session_id }"
       >
-        <button
-          type="button"
+        <a
           class="pick"
+          :href="sessionHref(session)"
           :title="`Filter by session ${session.session_id}`"
-          :aria-pressed="selected.includes(session.session_id)"
-          @click="emit('select', session)"
+          :aria-current="selected.includes(session.session_id) ? 'true' : undefined"
+          @click="onPick($event, session)"
         >
           <span class="dot" :class="session.status" :aria-label="session.status" />
           <span class="mono id">{{ shortId(session.session_id, 10) }}</span>
           <span class="meta" :title="formatDateTime(session.started_at)">
             {{ session.status === 'ended' ? duration(session) : session.status }}
           </span>
-        </button>
+        </a>
         <button
           v-if="session.status !== 'live'"
           type="button"
@@ -135,10 +142,9 @@ function duration(session: Session): string {
   min-width: 0;
   height: 26px;
   padding: 0 6px;
-  border: 0;
-  background: none;
+  color: inherit;
   cursor: pointer;
-  text-align: left;
+  text-decoration: none;
 }
 
 .dot {
