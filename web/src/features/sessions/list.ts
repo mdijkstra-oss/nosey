@@ -10,7 +10,7 @@ export function upsertSession(items: readonly Session[], session: Session): read
 /** Live sessions first, then newest start first. */
 export function orderedSessions(items: readonly Session[]): readonly Session[] {
   return [...items].sort((a, b) => {
-    if (a.status !== b.status) return a.status === 'live' ? -1 : 1
+    if ((a.status === 'live') !== (b.status === 'live')) return a.status === 'live' ? -1 : 1
     const byStart = Date.parse(b.started_at) - Date.parse(a.started_at)
     if (byStart !== 0) return byStart
     return a.session_id < b.session_id ? 1 : a.session_id > b.session_id ? -1 : 0

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -20,6 +21,11 @@ const (
 	KindNavigation    Kind = "navigation"
 	KindFormSubmitted Kind = "form_submitted"
 )
+
+// MaxSessionAge is how long after its start a session takes entries. A lost
+// ended webhook otherwise leaves it open for good. After it, a session
+// without an end is stale for the dashboard.
+const MaxSessionAge = 24 * time.Hour
 
 // Kinds lists every kind. SQL cannot share a Go type, so the CHECK on
 // audit_events.kind repeats them (TestKindsMatchTheDatabaseCheck).

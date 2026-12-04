@@ -11,8 +11,11 @@ import (
 
 type Status string
 
+// A session without an end is live until event.MaxSessionAge after its start,
+// then stale: its ended webhook was lost, and it takes no more entries.
 const (
 	StatusLive  Status = "live"
+	StatusStale Status = "stale"
 	StatusEnded Status = "ended"
 )
 
@@ -21,7 +24,7 @@ type Session struct {
 	SpaceID   string              `json:"space_id"`
 	StartedAt wiretime.Timestamp  `json:"started_at"`
 	EndedAt   *wiretime.Timestamp `json:"ended_at" nullable:"true"`
-	Status    Status              `json:"status" enum:"live,ended"`
+	Status    Status              `json:"status" enum:"live,stale,ended"`
 	// Seq is the page cursor. ChangeSeq is the stream position: each insert
 	// and each end draws a new one. Neither is part of the session JSON.
 	Seq       int64 `json:"-"`

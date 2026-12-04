@@ -154,7 +154,7 @@ export interface components {
             /** Format: date-time */
             started_at: string;
             /** @enum {string} */
-            status: "live" | "ended";
+            status: "live" | "stale" | "ended";
         };
         "dashboard.SessionsPage": {
             items: components["schemas"]["dashboard.Session"][];

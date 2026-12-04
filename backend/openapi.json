@@ -145,6 +145,7 @@
           "status": {
             "enum": [
               "live",
+              "stale",
               "ended"
             ],
             "type": "string"

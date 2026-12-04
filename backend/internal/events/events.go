@@ -17,12 +17,7 @@ import (
 	"github.com/mdijkstra-oss/nosey/backend/internal/event"
 )
 
-const (
-	maxSessionIDLength = 256
-	// MaxSessionAge bounds how long after its start a session takes entries.
-	// A lost ended webhook otherwise leaves it open for good.
-	MaxSessionAge = 24 * time.Hour
-)
+const maxSessionIDLength = 256
 
 // ErrUnknownSession is an entry for a session that no started webhook created yet.
 var ErrUnknownSession = errors.New("unknown session")
@@ -70,7 +65,7 @@ func (r *Recorder) Record(ctx context.Context, entry []byte, occurredAt time.Tim
 	if !ok {
 		return ErrUnknownSession
 	}
-	if occurredAt.Sub(started) > MaxSessionAge {
+	if occurredAt.Sub(started) > event.MaxSessionAge {
 		return &InvalidError{"session_id", "the session started more than 24 hours before the entry"}
 	}
 	if err := r.store.Insert(ctx, rec); err != nil {

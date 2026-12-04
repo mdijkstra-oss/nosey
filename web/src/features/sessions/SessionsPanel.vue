@@ -47,11 +47,11 @@ function duration(session: Session): string {
           <span class="dot" :class="session.status" :aria-label="session.status" />
           <span class="mono id">{{ shortId(session.session_id, 10) }}</span>
           <span class="meta" :title="formatDateTime(session.started_at)">
-            {{ session.status === 'live' ? 'live' : duration(session) }}
+            {{ session.status === 'ended' ? duration(session) : session.status }}
           </span>
         </button>
         <button
-          v-if="session.status === 'ended'"
+          v-if="session.status !== 'live'"
           type="button"
           class="btn btn-ghost replay"
           :aria-label="`Replay session ${session.session_id}`"
@@ -130,6 +130,10 @@ function duration(session: Session): string {
   border-color: var(--live);
   background: var(--live);
   box-shadow: 0 0 0 3px rgb(63 207 142 / 18%);
+}
+
+.dot.stale {
+  border-color: var(--warn);
 }
 
 .id {

@@ -28,7 +28,8 @@ export function update(model: AppModel, msg: AppMsg): Result {
       return navigate(model, emptyFilters, null)
 
     case 'ReplayRequested': {
-      if (msg.session.status !== 'ended') return [model, []]
+      // A stale session lost its end: it gets no new event, so it can replay.
+      if (msg.session.status === 'live') return [model, []]
       // A second replay from inside a replay keeps the filters from before the first one.
       const saved = model.replay?.saved ?? model.filters
       return navigate(model, { ...emptyFilters, session_id: [msg.session.session_id] }, { session: msg.session, saved })

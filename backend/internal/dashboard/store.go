@@ -84,10 +84,18 @@ type pgStore struct{ pool *pgxpool.Pool }
 // Pagination is keyset only (BACKEND.md, Query rules): each page starts at an
 // index position, so it costs the same at any depth.
 
-const sessionColumns = "session_id, space_id, started_at, ended_at, seq, change_seq"
+// liveSQL holds for a session that is live. Its argument is event.MaxSessionAge.
+const liveSQL = "ended_at IS NULL AND started_at >= now() - ?::interval"
+
+// selectSessions reads the status with the database clock, so the store needs none.
+func selectSessions() sq.SelectBuilder {
+	return psql.Select("session_id, space_id, started_at, ended_at, seq, change_seq").
+		Column("CASE WHEN ended_at IS NOT NULL THEN 'ended' WHEN "+liveSQL+" THEN 'live' ELSE 'stale' END", event.MaxSessionAge).
+		From("sessions")
+}
 
 func (s *pgStore) Sessions(ctx context.Context, q SessionQuery) (SessionsPage, error) {
-	items, err := s.querySessions(ctx, psql.Select(sessionColumns).From("sessions").Where(q.where()).
+	items, err := s.querySessions(ctx, selectSessions().Where(q.where()).
 		OrderBy("seq DESC").Limit(uint64(q.Limit+1)))
 	if err != nil {
 		return SessionsPage{}, err
@@ -98,12 +106,12 @@ func (s *pgStore) Sessions(ctx context.Context, q SessionQuery) (SessionsPage, e
 }
 
 func (s *pgStore) SessionChangesAfter(ctx context.Context, after int64, limit int) ([]Session, error) {
-	return s.querySessions(ctx, psql.Select(sessionColumns).From("sessions").
+	return s.querySessions(ctx, selectSessions().
 		Where(sq.Gt{"change_seq": after}).OrderBy("change_seq ASC").Limit(uint64(limit)))
 }
 
 func (s *pgStore) LatestSessionChanges(ctx context.Context, limit int) ([]Session, error) {
-	return s.querySessions(ctx, psql.Select(sessionColumns).From("sessions").
+	return s.querySessions(ctx, selectSessions().
 		OrderBy("change_seq DESC").Limit(uint64(limit)))
 }
 
@@ -113,15 +121,13 @@ func scanSession(row pgx.CollectableRow) (Session, error) {
 		started time.Time
 		ended   *time.Time
 	)
-	if err := row.Scan(&s.SessionID, &s.SpaceID, &started, &ended, &s.Seq, &s.ChangeSeq); err != nil {
+	if err := row.Scan(&s.SessionID, &s.SpaceID, &started, &ended, &s.Seq, &s.ChangeSeq, &s.Status); err != nil {
 		return Session{}, err
 	}
 	s.StartedAt = wiretime.New(started)
-	s.Status = StatusLive
 	if ended != nil {
 		t := wiretime.New(*ended)
 		s.EndedAt = &t
-		s.Status = StatusEnded
 	}
 	return s, nil
 }

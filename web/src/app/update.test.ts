@@ -108,6 +108,18 @@ describe('app filters and URL sync', () => {
     expect(effects).toEqual([])
   })
 
+  it('starts a replay for a stale session', () => {
+    // 📦 Given a session whose end was lost
+    const [model] = init('')
+    const stale = makeSession({ session_id: 's-stale', status: 'stale', ended_at: null })
+
+    // ⚡ When a replay is requested for it
+    const [next] = update(model, { type: 'ReplayRequested', session: stale })
+
+    // ✅ Then the replay opens
+    expect(next.replay?.session).toBe(stale)
+  })
+
   it('locks the facets during a replay', () => {
     // 📦 Given a running replay
     const [model] = init('')

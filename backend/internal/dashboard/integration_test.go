@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
+	"github.com/mdijkstra-oss/nosey/backend/internal/event"
 	"github.com/mdijkstra-oss/nosey/backend/internal/pgtest"
 )
 
@@ -255,6 +256,37 @@ func TestSessionsPagesNewestFirst(t *testing.T) {
 	}
 	if got[0].Status != dashboard.StatusLive || got[2].Status != dashboard.StatusEnded || got[2].EndedAt == nil {
 		t.Errorf("statuses = %+v", got)
+	}
+}
+
+// sessionOf reads one session through the store, by its page position.
+func sessionOf(t *testing.T, db *pgtest.DB, store dashboard.Store, id string) dashboard.Session {
+	t.Helper()
+	var seq int64
+	if err := db.Owner.QueryRow(context.Background(), "SELECT seq FROM sessions WHERE session_id = $1", id).Scan(&seq); err != nil {
+		t.Fatalf("seq of %s: %v", id, err)
+	}
+	page, err := store.Sessions(context.Background(), dashboard.SessionQuery{Cursor: seq + 1, Limit: 1})
+	if err != nil || len(page.Items) != 1 || page.Items[0].SessionID != id {
+		t.Fatalf("session %s: %+v, %v", id, page.Items, err)
+	}
+	return page.Items[0]
+}
+
+func TestSessionWithoutAnEndIsStaleAfterMaxSessionAge(t *testing.T) {
+	// 📦 Given two sessions without an end, started just under and just over MaxSessionAge ago
+	db := pgtest.Open(t)
+	store := dashboard.NewPgStore(db.App)
+	now := time.Now().UTC()
+	young := seedSession(t, db, "s-young-", now.Add(-event.MaxSessionAge+time.Minute))
+	old := seedSession(t, db, "s-old-", now.Add(-event.MaxSessionAge-time.Minute))
+
+	// ⚡ When both are read
+	gotYoung, gotOld := sessionOf(t, db, store, young), sessionOf(t, db, store, old)
+
+	// ✅ Then the younger one is live and the older one is stale
+	if gotYoung.Status != dashboard.StatusLive || gotOld.Status != dashboard.StatusStale || gotOld.EndedAt != nil {
+		t.Errorf("young %+v, old %+v", gotYoung, gotOld)
 	}
 }
 

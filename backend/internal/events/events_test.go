@@ -127,7 +127,7 @@ func TestRecordRefusesEntriesThatBreakARule(t *testing.T) {
 
 func TestRecordRefusesAnEntryOverMaxSessionAgeAfterTheStart(t *testing.T) {
 	// 📦 Given a session that started more than MaxSessionAge before the entry
-	store := &fakeStore{known: map[string]bool{"sOld": true}, started: map[string]time.Time{"sOld": created.Add(-events.MaxSessionAge - time.Second)}}
+	store := &fakeStore{known: map[string]bool{"sOld": true}, started: map[string]time.Time{"sOld": created.Add(-event.MaxSessionAge - time.Second)}}
 	h := recorder(t, store)
 
 	var invalid *events.InvalidError
