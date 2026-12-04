@@ -21,8 +21,6 @@ func sign(body []byte) []byte {
 	return mac.Sum(nil)
 }
 
-func hexSign(body []byte) string { return hex.EncodeToString(sign(body)) }
-
 func gzipped(b []byte) []byte {
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)

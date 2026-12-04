@@ -35,8 +35,6 @@ func (f *fakeStore) Insert(_ context.Context, rec events.Record) error {
 
 // The events the extension logs (ARCHITECTURE.md, Events).
 const (
-	navigation = `{"id":"7f8c1c1e-1f0b-4a51-9d8e-2b6a8f2e9c11","kind":"navigation","at":"2026-12-03T12:00:00.000Z","url":"https://Shop.example.com/checkout/42?step=2#pay"}`
-
 	// No query and no fragment, so redaction leaves them as they are.
 	validNavigation = `{"id":"7f8c1c1e-1f0b-4a51-9d8e-2b6a8f2e9c11","kind":"navigation","at":"2026-12-03T12:00:00.000Z","url":"https://shop.example.com/checkout"}`
 	validForm       = `{"id":"0c7b0a8e-5d3e-4c47-8f0a-6b0a3d9f1e22","kind":"form_submitted","at":"2026-12-03T12:00:00.120Z","url":"https://shop.example.com/checkout","form":{"id":"checkout","name":"checkout","action":"https://shop.example.com/pay","method":"post","field_count":7}}`

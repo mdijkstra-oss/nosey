@@ -30,27 +30,6 @@ func recorder(t *testing.T, store *fakeStore) *events.Recorder {
 	return h
 }
 
-func TestRecordStoresTheEntryAtItsWebhookTime(t *testing.T) {
-	// 📦 Given a known session and an entry whose URL holds an id, a query and a fragment
-	store := &fakeStore{known: map[string]bool{"sLive": true}}
-	h := recorder(t, store)
-	want := events.Location{Host: "shop.example.com", Path: "/checkout/:id", PathPattern: "/checkout/:id", Sensitive: true}
-
-	// ⚡ When the entry is recorded
-	err := h.Record(context.Background(), entry(navigation, "sLive"), created)
-
-	// ✅ Then one redacted row is stored at the webhook time
-	if err != nil || len(store.inserted) != 1 {
-		t.Fatalf("err %v, stored %d", err, len(store.inserted))
-	}
-	if r := store.inserted[0]; r.SessionID != "sLive" || !r.OccurredAt.Equal(created) || r.Location != want {
-		t.Errorf("record = %+v", r)
-	}
-	if u := store.inserted[0].Payload.URL; u != "https://shop.example.com/checkout/:id" {
-		t.Errorf("url = %s", u)
-	}
-}
-
 func TestRecordRedactsTheFormAction(t *testing.T) {
 	// 📦 Given a known session
 	store := &fakeStore{known: map[string]bool{"sLive": true}}

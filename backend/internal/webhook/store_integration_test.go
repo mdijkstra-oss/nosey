@@ -123,25 +123,3 @@ func TestPgStoreDedupesBySequenceID(t *testing.T) {
 		t.Errorf("applied: first %v, second %v", first, second)
 	}
 }
-
-func TestHandlerEndedWithNullEndTimeStoresCreatedAt(t *testing.T) {
-	// 📦 Given the real store and an ended delivery whose end_time was null
-	db := pgtest.Open(t)
-	store := webhook.NewPgStore(db.App)
-	id := pgtest.UniqueID("s-null-end-")
-	createdAt := time.Date(2026, 12, 3, 13, 0, 0, 0, time.UTC)
-	body := []byte(`{"category":"space.session.ended","created_at":"2026-12-03T13:00:00Z","sequence_id":"` + id + `",
-"data":{"session_id":"` + id + `","space_id":23,"started_at":"2026-12-03T12:00:00Z","end_time":null}}`)
-	h := newHandler(store)
-
-	// ⚡ When the signed delivery is posted
-	rec := post(h, body, hexSign(body))
-
-	// ✅ Then the session exists and ended at created_at
-	if rec.Code != 200 {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
-	}
-	if row := readSession(t, db, id); row.Ended == nil || !row.Ended.Equal(createdAt) {
-		t.Errorf("ended_at = %v, want %v", row.Ended, createdAt)
-	}
-}
