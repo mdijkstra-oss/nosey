@@ -76,7 +76,7 @@ web/
       events/       log list, SSE stream, older pages
       replay/       timeline, clock, highlight
     shared/
-      api/          ky client, SSE wrapper, Zod schemas for the dashboard API
+      api/          ky client, SSE wrapper, filters
       elm/          the store that runs update.ts, latestRequest (one request at a time per slice)
       ui/           UI primitives, Intl formats
     testing/        builders for tests. Only *.test.ts files import it (dependency-cruiser rule)
@@ -84,7 +84,7 @@ web/
 
 - Slices do not import each other. `app/` may import slices. Slices do not import `app/`.
 - The page holds the filter state, passes it to each slice as props, and receives messages from them. Example: the replay button sends a message to the page, and the page sets the session filter.
-- The dashboard API schemas are in `shared/api`, because more than one slice reads events.
+- The API client is in `shared/api`, because more than one slice reads events. The wire types come from `@nosey/api` (`ARCHITECTURE.md`, Wire contract).
 
 ## Libraries
 
@@ -92,8 +92,8 @@ Each concern has one library. The slices keep their own logic in pure `update.ts
 
 | Concern | Library | Use |
 |---|---|---|
-| HTTP | [ky](https://github.com/sindresorhus/ky) | `GET` calls. `.json(schema)` checks each answer against its Zod schema. `ky.create` sets `retry: { limit: 2 }` and `timeout: 10_000`. ky retries a `GET` 2 times on a network error and on 408, 413, 429, 500, 502, 503 and 504. A request times out after 10 seconds. |
-| Wire types | Zod 4 | Schemas in `shared/api/schemas.ts`. Zod runs `jitless`, because the CSP blocks `new Function`. |
+| HTTP | [ky](https://github.com/sindresorhus/ky) | `GET` calls. `.json<T>()` types each answer with a type from `@nosey/api`. It does not check it: the backend is the trust boundary. `ky.create` sets `retry: { limit: 2 }` and `timeout: 10_000`. ky retries a `GET` 2 times on a network error and on 408, 413, 429, 500, 502, 503 and 504. A request times out after 10 seconds. |
+| Wire types | [openapi-typescript](https://openapi-ts.dev) | Generated into `@nosey/api` from `backend/openapi.json`. |
 | Browser APIs | [VueUse](https://vueuse.org) | `useRafFn` (replay clock), `useElementSize` (timeline width), `useIntersectionObserver` (older pages), `useEventListener` (`popstate`), `useThrottleFn` (facet refresh). |
 | Dates, durations and numbers | `Intl.DateTimeFormat`, `Intl.DurationFormat`, `Intl.NumberFormat` | `shared/ui/format.ts`. The wire and the database hold UTC. Times and counts show in the user's timezone and browser locale. The log clock always uses a 24-hour clock with milliseconds. Durations are words, so they use English, the language of the dashboard text. |
 
@@ -108,4 +108,4 @@ Two VueUse functions are not used:
 
 - The backend sends errors as RFC 9457 problem details (`application/problem+json`). A validation error has status `422`.
 - `errorMessage` in `shared/api/client.ts` turns a ky error into one line of text: the status, the `detail` and each `errors[]` entry (`location` and `message`). A `401` asks the user to reload the page.
-- The problem schema accepts members it does not know, because RFC 9457 lets a server add members. An error body that is not a problem still shows the status.
+- The problem check accepts members it does not know, because RFC 9457 lets a server add members. An error body that is not a problem still shows the status.

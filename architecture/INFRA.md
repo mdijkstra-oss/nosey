@@ -152,7 +152,7 @@ OpenTofu writes the GitHub Environment `production`:
 - The Environment allows deployments from `main` only.
 - Deploy jobs set `environment: production`. Pull request jobs do not, so they never see a secret.
 
-One workflow per part. A path filter starts it. `packages/contract/**` starts the backend, web and extension workflows.
+One workflow per part. A path filter starts it. `packages/**` and `backend/openapi.json` start the web and extension workflows.
 
 | Workflow | Paths | On pull request | On push to `main` |
 |---|---|---|---|

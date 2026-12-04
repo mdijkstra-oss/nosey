@@ -83,7 +83,7 @@ A new source is one more function that sends candidates. The detector does not c
 
 ## Key events
 
-`KeyEvent` is the ingest body in `BACKEND.md` (Ingest body). The Zod schema is in `src/shared/contract.ts` and the type is `z.infer` of it.
+`KeyEvent` is the ingest body in `BACKEND.md` (Ingest body). The type comes from `@nosey/api` (`ARCHITECTURE.md`, Wire contract). The extension does not check it. The backend refuses a bad body with a `4xx`, and the forwarder drops it.
 
 | Key event | Made by | From |
 |---|---|---|
@@ -200,9 +200,8 @@ extension/
     shared/
       activity.ts   ActivityEvent type
       browser.ts    Webfuse API type, scoped global lookup, session id, env
-      contract.ts   Zod schema of the ingest body
-      messages.ts   Zod schema of the content-to-background messages
-      url.ts        URL without its fragment
+      messages.ts   content-to-background message types and their shape check
+      url.ts        URL without its fragment, http and https check
 ```
 
 - `shared/` holds one file per concern. A concern gets a folder only when it has more than one file.

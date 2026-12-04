@@ -2,7 +2,7 @@
 
 Architecture and decisions live in `architecture/`:
 
-- `architecture/ARCHITECTURE.md` holds decisions that apply to more than one part of the monorepo (backend, web, gateway, extension, contract, infra).
+- `architecture/ARCHITECTURE.md` holds decisions that apply to more than one part of the monorepo (backend, web, gateway, extension, API types, infra).
 - A decision that applies to one part only goes in that part's file: `architecture/BACKEND.md`, `architecture/WEB.md`, `architecture/GATEWAY.md`, `architecture/EXTENSION.md`, `architecture/INFRA.md`.
 - When a decision in `ARCHITECTURE.md` turns out to concern one part only, move it to that part's file. Do not keep a copy in both.
 
@@ -65,15 +65,15 @@ Architecture and decisions live in `architecture/`:
 ## Wire contract
 
 **✅ Enforced**
-- Fixtures are named `valid/<boundary>.<variant>.json` and `invalid/<boundary>.<variant>.<case>.json`. Each variant has at least one valid and one invalid fixture. 🧪 `pnpm --filter @nosey/contract test`
-- Go accepts every valid fixture, rejects every invalid fixture, and round-trips valid fixtures unchanged. 🧪 `go test ./...` (`contract_test.go` per slice)
-- TypeScript applies the same three checks. 🧪 `pnpm -r test`
-- Unknown fields fail on both sides (`DisallowUnknownFields`, `z.strictObject`). 🧪 invalid fixtures with an extra field
+- `backend/openapi.json` is the OpenAPI document that Huma builds from the Go types. The committed file matches the routes. 🧪 `go test ./cmd/server` (`TestOpenAPIDocumentIsCommitted`)
+- `packages/api/openapi.d.ts` is generated from `backend/openapi.json` and matches it. 🚪 `web.yml` (`pnpm --filter @nosey/api generate`, then `git diff --exit-code`)
+- An ingest body with an unknown field fails (Huma `additionalProperties: false`). 🧪 `go test ./internal/ingest` (`TestHandlerRefusesBadBodies`)
 
 **⚠️ Not enforced**
 - Both test suites block the merge. Target: 🚪 CI
-- A wire format change starts with a fixture change. 📝
-- TypeScript wire types come from the Zod schemas (`z.infer`), not from separate type declarations. Target: 🔒 `tsc`
+- A wire format change starts with a change to a Go type. 📝
+- Web and extension take wire types from `@nosey/api` only, never from their own declarations. 📝
+- Go is the only runtime check of the wire format. TypeScript does not parse the backend's responses or the bodies it sends. 📝
 - The `kind` values in the SQL `CHECK` match the Go `kind` constants. Target: 🧪 Go test that reads the migration file
 
 ## Audit log
@@ -88,9 +88,9 @@ Architecture and decisions live in `architecture/`:
 
 **✅ Enforced**
 - The repository and the extension build hold no secret values. 🚪 `gitleaks` on the repository (`repo.yml`) and on `extension/build/` (`extension.yml`), and the pre-commit hook
+- The backend validates every ingest request at runtime. 🧪 `go test ./internal/ingest` (`TestHandlerRefusesBadBodies`, `TestHandlerRefusals`)
 
 **⚠️ Not enforced**
-- The backend validates every ingest request at runtime. Target: 🧪 invalid ingest fixtures against the HTTP handler
 - Ingest sends the CORS headers from `BACKEND_CORS_ORIGIN`, and answers the preflight without auth. Target: 🧪 HTTP handler test
 - A stored URL has no query values and no fragment. Target: 🧪 ingest unit test
 

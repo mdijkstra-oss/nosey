@@ -53,7 +53,7 @@ Risk of `trusted_proxies 0.0.0.0/0`: the Scaleway docs do not say that the Scale
 
 The web container sets `Content-Security-Policy`, `X-Content-Type-Options` and `Referrer-Policy` (`WEB.md`). The gateway forwards them unchanged.
 
-- Reason: the policy depends on how the built app loads code (no inline script, Zod `jitless`). A change to the app and its policy then ships in one image.
+- Reason: the policy depends on how the built app loads code (no inline script). A change to the app and its policy then ships in one image.
 - The gateway itself sends no HTML. Its own responses are `/healthz`, `401` and `405`, with no body to run.
 - The backend sends JSON and SSE only, so it sets no CSP.
 

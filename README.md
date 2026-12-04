@@ -22,7 +22,7 @@ Real-time activity analyzer for Webfuse sessions.
 /web                  Vue dashboard
 /extension            Webfuse extension (Manifest V3)
 /gateway              Caddy gateway, the only public entry
-/packages/contract    shared JSON fixtures for the wire format
+/packages/api         TypeScript types generated from backend/openapi.json
 /packages/eslint-rules custom ESLint rule
 /infra                OpenTofu (Scaleway, DNS, GitHub Environment)
 ```

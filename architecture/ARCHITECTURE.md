@@ -36,7 +36,7 @@ One monorepo:
 /extension            MV3 extension
 /gateway              Caddy gateway
 /scripts              deploy-container.sh (backend, web, gateway)
-/packages/contract    shared JSON fixtures for the wire format
+/packages/api         TypeScript types generated from backend/openapi.json
 /packages/eslint-rules custom ESLint rule given-when-then
 /infra                OpenTofu
 ```
@@ -50,7 +50,7 @@ One monorepo:
 Each app is split into feature slices. Tooling in CI enforces the slice boundaries.
 
 - Backend: one package per feature under `internal/`. See `BACKEND.md`.
-- Web and extension: `src/features/<slice>/` per feature, and `src/shared/` for UI primitives, the API client and shared schemas. A feature does not import another feature.
+- Web and extension: `src/features/<slice>/` per feature, and `src/shared/` for UI primitives and the API client. A feature does not import another feature.
 - Each app has one composition root that may import features: `web/src/app/`, `extension/src/content.ts` and `extension/src/background.ts`. A feature does not import a composition root.
 
 The Go compiler refuses import cycles. The import rules are written once per language, in the linter config. That config is the only place the rules are written.
@@ -202,7 +202,11 @@ Each check has its own tests.
 
 ## Wire contract between Go and TypeScript
 
-Types are written by hand on each side. Shared JSON fixtures keep the two sides in sync. No code generator is used.
+The Go types are the one source of the wire format. Huma builds the OpenAPI document from them. openapi-typescript generates the TypeScript types from that document.
+
+```
+Go types ──Huma──▶ backend/openapi.json ──openapi-typescript──▶ packages/api/openapi.d.ts
+```
 
 ### Boundaries
 
@@ -211,39 +215,27 @@ Types are written by hand on each side. Shared JSON fixtures keep the two sides 
 | Ingest API | extension | backend |
 | Dashboard API | backend | web |
 
-Two kinds of types stay outside the shared contract:
+Two kinds of types stay outside the generated types:
 
 - Webfuse webhook payloads. Webfuse owns that schema. The types live in the backend webhook slice.
 - Messages inside the extension (content script, background). Both ends are in the extension package.
 
-### Fixtures
-
-```
-packages/contract/fixtures/
-  valid/<boundary>.<variant>.json
-  invalid/<boundary>.<variant>.<case>.json
-```
-
-- Each boundary has at least one valid and one invalid fixture per variant.
-- Variants: `ingest.navigation`, `ingest.form_submitted`, `dashboard.sessions_page`, `dashboard.events_page`, `dashboard.facets`, `dashboard.sse_session`.
-- Invalid cases include at least: an extra field, an unknown `kind`, a `url` over 2048 characters, a `navigation` with `form`.
-
 ### Go side
 
-- Structs with `json` and `validate` tags live in the slice that uses them.
-- A table test per slice reads the fixtures for its boundaries:
-  - Valid fixtures: unmarshal, validate, marshal again, and compare with the fixture.
-  - Invalid fixtures: decoding or validation fails.
-- The decoder uses `DisallowUnknownFields`.
+- Request and response structs live in the slice that uses them. Tags hold the field rules (`enum`, `format`, `maxLength`, `nullable`). `Resolve` holds the rules that span fields.
+- Huma refuses unknown fields (`additionalProperties: false`, the Huma default).
+- Go is the only runtime check of the wire format. It is the trust boundary. Handler tests send a bad body for each rule and expect a refusal (`internal/ingest/handler_test.go`).
+- `make -C backend openapi` writes `backend/openapi.json`. It needs no database and no network. `go test ./cmd/server` fails when the committed file differs from the routes.
 
 ### TypeScript side
 
-- Zod schemas live in the feature slice that uses them. A schema that more than one slice uses lives in `src/shared/` (`web/src/shared/api`, `extension/src/shared/contract`).
-- Event variants use `z.discriminatedUnion("kind", [...])`.
-- Objects use `z.strictObject`, so unknown fields fail.
-- A Vitest test per slice applies the same valid, invalid and round-trip checks as Go.
+- `@nosey/api` (`packages/api`) holds the generated `openapi.d.ts` and `index.ts`, which gives the types short names (`Session`, `AuditEvent`, `KeyEvent`).
+- The package holds types only. No code from it goes into a bundle.
+- SSE: the spec lists each message as `{ event, data }`. `StreamData<'audit_event'>` is the data type of one event name.
+- TypeScript does not parse the responses of the backend, or the bodies that it sends.
 
 ### Rules
 
-- A change to the wire format starts with a change to the fixtures.
+- A change to the wire format starts with a change to a Go type. `make api` at the root then writes the spec and the types. Commit both.
+- `web.yml` generates the types again and fails on a difference (`git diff --exit-code`).
 - CI runs the Go and TypeScript test suites on each pull request and on each push to `main` that touches the app. The deploy job of each app needs its `check` job, so a failure stops the deploy. No branch protection is configured, so a failure does not block a merge.

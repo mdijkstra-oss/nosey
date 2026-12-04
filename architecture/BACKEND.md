@@ -70,7 +70,8 @@ The backend does not hold `WEBFUSE_SPACE_KEY`. No backend flow calls the Webfuse
 - Errors are RFC 9457 problem details (`application/problem+json`), the Huma default: `status`, `title`, `detail` and, for validation, `errors` with `location` (for example `body.url`, `query.cursor`) and `message`.
 - A body or query that breaks a rule gets `422`. A body that is not JSON gets `400`.
 - A wrong method gets `405`. An unknown path gets `404`.
-- The API serves no OpenAPI document, docs page or schema routes, and responses hold no `$schema` field and no `Link` header.
+- In production (`BACKEND_API_DOCS` unset) the API serves no OpenAPI document, docs page or schema routes. Responses hold no `$schema` field and no `Link` header.
+- The same OpenAPI document is committed as `backend/openapi.json`. It is the source of the TypeScript types (`ARCHITECTURE.md`, Wire contract).
 
 ## Dashboard authentication
 
@@ -190,7 +191,7 @@ CORS is a browser rule, not a security control here. A client outside a browser 
 
 ## Ingest body
 
-One event per request. JSON, `Content-Type: application/json`. Unknown fields fail.
+One event per request. JSON, `Content-Type: application/json`. Unknown fields fail. `TestHandlerRefusesBadBodies` sends a body that breaks each rule below.
 
 ```json
 {
