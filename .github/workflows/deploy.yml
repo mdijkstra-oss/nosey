@@ -1,0 +1,367 @@
+name: deploy
+
+# The only workflow. No workflow runs on a branch push or on a pull request:
+# the pre-push hook (scripts/check.sh) is the gate for a push. A tag v* runs
+# every check one time and then deploys the four parts, so a push with
+# --no-verify cannot reach production unchecked.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  check-secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Full history: a secret removed in a later commit is still public.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/install-tool
+        with:
+          name: gitleaks
+          url: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          sha256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+      - name: gitleaks on the full history
+        run: gitleaks git --redact --no-banner .
+
+  check-links:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Offline: file links and paths only. External sites would make the gate
+      # flaky for reasons outside this repository.
+      - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --offline --no-progress --include-fragments "./**/*.md"
+          fail: true
+
+  check-workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/install-tool
+        with:
+          name: actionlint
+          url: https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          sha256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+
+      # actionlint runs shellcheck on every run: block. ubuntu runners ship it.
+      - name: actionlint
+        run: actionlint -color
+
+      - name: shellcheck on every shell script
+        run: git ls-files -z '*.sh' | xargs -0 --no-run-if-empty shellcheck
+
+  check-backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+
+    # Started before checkout, so it cannot mount infra/local/initdb. The roles
+    # come from a psql step instead.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres-ci-pw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+
+    # Local-only role passwords, the same as infra/local/initdb and .env.example.
+    env:
+      NOSEY_TEST_DATABASE_URL: postgres://nosey_owner:owner-local-pw@localhost:5432/nosey_test?sslmode=disable
+      NOSEY_TEST_APP_DATABASE_URL: postgres://nosey_app:app-local-pw@localhost:5432/nosey_test?sslmode=disable
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Create the database roles
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres-ci-pw
+        run: |
+          shopt -s nullglob
+          scripts=(../infra/local/initdb/*.sql)
+          if (( ${#scripts[@]} == 0 )); then
+            echo "::error::no SQL in infra/local/initdb"
+            exit 1
+          fi
+          for script in "${scripts[@]}"; do
+            psql --set ON_ERROR_STOP=1 --dbname postgres --file "${script}"
+          done
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go vet with givenwhenthen
+        run: |
+          go build -o "${RUNNER_TEMP}/givenwhenthen" ./analyzers/cmd/givenwhenthen
+          go vet -vettool="${RUNNER_TEMP}/givenwhenthen" ./...
+
+      - name: golangci-lint (funcorder)
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+          golangci-lint run ./...
+
+      - name: go-arch-lint
+        run: |
+          go install github.com/fe3dback/go-arch-lint@v1.19.3
+          go-arch-lint check
+
+      - name: go test
+        run: go test -race ./...
+
+  check-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-pnpm
+
+      # go test (TestOpenAPIDocumentIsCommitted) keeps backend/openapi.json current. This keeps the types current.
+      - name: API types match backend/openapi.json
+        run: |
+          pnpm --filter @nosey/api generate
+          git diff --exit-code packages/api
+
+      # The web package with its workspace dependencies, and every shared package.
+      - name: typecheck
+        run: pnpm --filter "{./web}..." --filter "./packages/**" run --if-present typecheck
+      - name: lint
+        run: pnpm --filter "{./web}..." --filter "./packages/**" run --if-present lint
+      - name: test
+        run: pnpm --filter "{./web}..." --filter "./packages/**" run --if-present test
+      - name: build
+        run: pnpm --filter "{./web}..." run --if-present build
+
+  check-extension:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-pnpm
+
+      # The extension package with its workspace dependencies, and every shared package.
+      - name: typecheck
+        run: pnpm --filter "{./extension}..." --filter "./packages/**" run --if-present typecheck
+      - name: lint
+        run: pnpm --filter "{./extension}..." --filter "./packages/**" run --if-present lint
+      - name: test
+        run: pnpm --filter "{./extension}..." --filter "./packages/**" run --if-present test
+      - name: build
+        run: pnpm --filter "{./extension}..." run --if-present build
+
+      - uses: ./.github/actions/install-tool
+        with:
+          name: gitleaks
+          url: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          sha256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+      # The extension code is public once uploaded. The bundle must hold no secret.
+      - name: gitleaks on the extension build
+        run: gitleaks dir --redact --no-banner extension/build
+
+  check-gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Route checks against stub upstreams
+        run: gateway/scripts/test.sh
+
+  # No apply in CI: the configuration is checked, never planned. init skips the
+  # S3 backend, so the job needs no Scaleway credential.
+  check-infra:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.12.4
+          tofu_wrapper: false
+
+      - run: tofu fmt -check -recursive -diff
+      - run: tofu init -backend=false -input=false
+      - run: tofu validate
+
+  # A failed or skipped check skips this job, and with it every deploy job.
+  checked:
+    needs:
+      - check-secrets
+      - check-links
+      - check-workflows
+      - check-backend
+      - check-web
+      - check-extension
+      - check-gateway
+      - check-infra
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "Every check passed."
+
+  deploy-backend:
+    needs: checked
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    env:
+      SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+      SCW_DEFAULT_PROJECT_ID: ${{ vars.SCW_DEFAULT_PROJECT_ID }}
+      SCW_DEFAULT_ORGANIZATION_ID: ${{ vars.SCW_DEFAULT_ORGANIZATION_ID }}
+      SCW_DEFAULT_REGION: ${{ vars.SCW_DEFAULT_REGION }}
+      SCW_REGISTRY_ENDPOINT: ${{ vars.SCW_REGISTRY_ENDPOINT }}
+      IMAGE_TAG: ${{ github.sha }}
+      SCW_BACKEND_CONTAINER_ID: ${{ vars.SCW_BACKEND_CONTAINER_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: ./.github/actions/install-tool
+        with:
+          name: scw
+          url: https://github.com/scaleway/scaleway-cli/releases/download/v2.68.0/scaleway-cli_2.68.0_linux_amd64
+          sha256: ccae8d0b4701a8e32f0808b72372c5b8a27fd3a87e268b27bed1b3d02ab9cdf7
+
+      - name: Build, push and deploy nosey-backend
+        run: scripts/deploy-container.sh backend
+
+  deploy-gateway:
+    needs: checked
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    env:
+      SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+      SCW_DEFAULT_PROJECT_ID: ${{ vars.SCW_DEFAULT_PROJECT_ID }}
+      SCW_DEFAULT_ORGANIZATION_ID: ${{ vars.SCW_DEFAULT_ORGANIZATION_ID }}
+      SCW_DEFAULT_REGION: ${{ vars.SCW_DEFAULT_REGION }}
+      SCW_REGISTRY_ENDPOINT: ${{ vars.SCW_REGISTRY_ENDPOINT }}
+      IMAGE_TAG: ${{ github.sha }}
+      SCW_GATEWAY_CONTAINER_ID: ${{ vars.SCW_GATEWAY_CONTAINER_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: ./.github/actions/install-tool
+        with:
+          name: scw
+          url: https://github.com/scaleway/scaleway-cli/releases/download/v2.68.0/scaleway-cli_2.68.0_linux_amd64
+          sha256: ccae8d0b4701a8e32f0808b72372c5b8a27fd3a87e268b27bed1b3d02ab9cdf7
+
+      - name: Build, push and deploy nosey-gateway
+        run: scripts/deploy-container.sh gateway
+
+  deploy-web:
+    needs: checked
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.SCW_ACCESS_KEY }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.SCW_SECRET_KEY }}
+      SCW_DEFAULT_REGION: ${{ vars.SCW_DEFAULT_REGION }}
+      WEB_BUCKET: ${{ vars.WEB_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-pnpm
+
+      # The runner image has an AWS CLI too, but its version moves with the image.
+      - name: Install AWS CLI 2.43.2
+        env:
+          AWS_CLI_URL: https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.43.2.zip
+          AWS_CLI_SHA256: 2202f3325020120d15bb607616addab35844abc415ed948a325aa8d6b634b705
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --output "${RUNNER_TEMP}/awscli.zip" "${AWS_CLI_URL}"
+          echo "${AWS_CLI_SHA256}  ${RUNNER_TEMP}/awscli.zip" | sha256sum --check --strict
+          unzip -q "${RUNNER_TEMP}/awscli.zip" -d "${RUNNER_TEMP}"
+          "${RUNNER_TEMP}/aws/install" --install-dir "${RUNNER_TEMP}/aws-cli" --bin-dir "${RUNNER_TEMP}/bin"
+          echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
+
+      - name: build
+        run: pnpm --filter web build
+
+      - name: Upload the dashboard to the web bucket
+        run: scripts/deploy-web.sh
+
+  deploy-extension:
+    needs: checked
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    env:
+      WEBFUSE_API_BASE: ${{ vars.WEBFUSE_API_BASE }}
+      WEBFUSE_SPACE_ID: ${{ vars.WEBFUSE_SPACE_ID }}
+      WEBFUSE_EXTENSION_ID: ${{ vars.WEBFUSE_EXTENSION_ID }}
+      WEBFUSE_SPACE_KEY: ${{ secrets.WEBFUSE_SPACE_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - name: Build and upload to Webfuse
+        working-directory: extension
+        run: scripts/deploy.sh

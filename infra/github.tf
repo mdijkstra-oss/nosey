@@ -11,10 +11,11 @@ resource "github_repository_environment" "production" {
   }
 }
 
-resource "github_repository_environment_deployment_policy" "main" {
-  repository     = local.github_repository
-  environment    = github_repository_environment.production.environment
-  branch_pattern = "main"
+# Only a tag v* starts the deploy workflow (.github/workflows/deploy.yml).
+resource "github_repository_environment_deployment_policy" "release_tags" {
+  repository  = local.github_repository
+  environment = github_repository_environment.production.environment
+  tag_pattern = "v*"
 }
 
 locals {

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# The CI checks, run on this machine. .githooks/pre-push gives the changed
+# The checks of a push, run on this machine only: no workflow runs on a push.
+# The tag pipeline (.github/workflows/deploy.yml) runs the same checks one time
+# before a deploy. .githooks/pre-push gives the changed
 # files on stdin, and only the sections for those files run. CHECK_ALL=1
 # (make check) runs every section. The checks read the working tree, not the
 # pushed commits.
