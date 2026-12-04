@@ -60,7 +60,8 @@ The content script is the only source of `navigation` events. The background onl
 
 ## Overlay
 
-- Overlay counts and the last URL reset on each full page load.
+- The background keeps the overlay counts and the last event of the session. Why: each full page load starts a new content script, so counts in the page would start at 0 again. A new content script asks the background for the state before it sends its first event. The reply of `runtime.sendMessage` is "the first listener's response" (https://dev.webfu.se/extension-messaging/). Seen in a real session on 2026-12-05: the counts continue after a form submit that loads a new page.
+- The docs do not say how long the background lives. If it restarts in a session, the counts start at 0 again. The audit log is not affected.
 
 ## Build
 

@@ -1,13 +1,11 @@
-import { activityKinds, type ActivityEvent, type ActivityKind } from '../../shared/activity.ts'
-
-type State = {
-  last: ActivityEvent | null
-  counts: Record<ActivityKind, number>
-}
+import { activityKinds, type ActivityEvent } from '../../shared/activity.ts'
+import { add, emptyState, merge, type ActivityState } from './tally.ts'
 
 export type Overlay = {
   readonly host: HTMLElement
   show(event: ActivityEvent): void
+  /** Adds the state of the session from before this page load. */
+  restore(before: ActivityState): void
 }
 
 const MAX_Z_INDEX = '2147483647'
@@ -38,10 +36,7 @@ function describe(event: ActivityEvent): string {
 // Shows the last event and the counts per kind in the page. It writes text only (never HTML), because target ids
 // and labels come from the page.
 export function createOverlay(): Overlay {
-  const state: State = {
-    last: null,
-    counts: Object.fromEntries(activityKinds.map((kind) => [kind, 0])) as Record<ActivityKind, number>,
-  }
+  let state = emptyState()
 
   const host = document.createElement('nosey-overlay')
   Object.assign(host.style, {
@@ -73,9 +68,7 @@ export function createOverlay(): Overlay {
 
   // A burst of events in one animation frame costs one render.
   let frameRequested = false
-  function show(event: ActivityEvent): void {
-    state.last = event
-    state.counts[event.kind] += 1
+  function schedule(): void {
     if (frameRequested) return
     frameRequested = true
     requestAnimationFrame(() => {
@@ -84,5 +77,15 @@ export function createOverlay(): Overlay {
     })
   }
 
-  return { host, show }
+  return {
+    host,
+    show(event) {
+      state = add(state, event)
+      schedule()
+    },
+    restore(before) {
+      state = merge(before, state)
+      schedule()
+    },
+  }
 }

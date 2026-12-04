@@ -3,7 +3,7 @@
 export type WebfuseApi = {
   runtime: {
     sendMessage(message: unknown): Promise<unknown>
-    onMessage: { addListener(listener: (message: unknown) => void): void }
+    onMessage: { addListener(listener: (message: unknown) => unknown): void }
   }
   webfuseSession: {
     getSessionInfo(): Promise<unknown>
