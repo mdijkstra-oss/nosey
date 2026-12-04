@@ -45,7 +45,7 @@ const runTimeout = 2 * time.Minute
 func Run(ctx context.Context, ownerURL string, log *slog.Logger) error {
 	ctx, cancel := context.WithTimeout(ctx, runTimeout)
 	defer cancel()
-	pool, err := postgres.Connect(ctx, ownerURL, log)
+	pool, err := postgres.Connect(ctx, ownerURL, log, postgres.Options{})
 	if err != nil {
 		return fmt.Errorf("owner database: %w", err)
 	}

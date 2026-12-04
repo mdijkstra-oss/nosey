@@ -16,7 +16,7 @@ func TestConnectGivesUpWhenTheContextEnds(t *testing.T) {
 	start := time.Now()
 
 	// ⚡ When the pool connects
-	pool, err := postgres.Connect(ctx, "postgres://nosey@127.0.0.1:1/nosey?connect_timeout=1", slog.New(slog.DiscardHandler))
+	pool, err := postgres.Connect(ctx, "postgres://nosey@127.0.0.1:1/nosey?connect_timeout=1", slog.New(slog.DiscardHandler), postgres.Options{})
 
 	// ✅ Then it returns an error at the deadline, not after the full retry budget
 	if err == nil || pool != nil {
@@ -32,7 +32,7 @@ func TestConnectRefusesABadURL(t *testing.T) {
 	url := "postgres://nosey@127.0.0.1:not-a-port/nosey"
 
 	// ⚡ When the pool connects
-	pool, err := postgres.Connect(context.Background(), url, slog.New(slog.DiscardHandler))
+	pool, err := postgres.Connect(context.Background(), url, slog.New(slog.DiscardHandler), postgres.Options{})
 
 	// ✅ Then it fails at once without a pool
 	if err == nil || pool != nil {

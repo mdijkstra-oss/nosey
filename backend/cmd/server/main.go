@@ -37,7 +37,10 @@ func run(log *slog.Logger) error {
 	if err := migrations.Run(ctx, cfg.DatabaseOwnerURL, log); err != nil {
 		return err
 	}
-	pool, err := postgres.Connect(ctx, cfg.DatabaseURL, log)
+	pool, err := postgres.Connect(ctx, cfg.DatabaseURL, log, postgres.Options{
+		MaxConns:         cfg.DatabasePoolSize,
+		StatementTimeout: cfg.DatabaseStatementTimeout,
+	})
 	if err != nil {
 		return fmt.Errorf("app database: %w", err)
 	}

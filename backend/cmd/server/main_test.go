@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -125,6 +126,9 @@ func TestConfigAppliesDefaults(t *testing.T) {
 	}
 	if !slices.Equal(cfg.SensitivePaths, []string{"/checkout", "/billing", "/settings"}) {
 		t.Errorf("sensitive paths = %v", cfg.SensitivePaths)
+	}
+	if cfg.DatabasePoolSize != 10 || cfg.DatabaseStatementTimeout != 5*time.Second {
+		t.Errorf("pool size %d, statement timeout %v", cfg.DatabasePoolSize, cfg.DatabaseStatementTimeout)
 	}
 }
 
