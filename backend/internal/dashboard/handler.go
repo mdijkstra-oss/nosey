@@ -89,7 +89,6 @@ func (h *Handler) Register(api huma.API) {
 func prepareStream(ctx huma.Context, next func(huma.Context)) {
 	_ = ctx.SetReadDeadline(time.Time{})
 	ctx.SetHeader("Cache-Control", "no-cache")
-	ctx.SetHeader("X-Accel-Buffering", "no")
 	next(ctx)
 }
 

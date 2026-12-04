@@ -39,6 +39,7 @@ Caddy container in `/gateway`. It is the only public entry. It holds both domain
 - The `Host` header is the upstream host for both upstreams. The Scaleway docs do not say how the private endpoint routes a request. The upstream host is the value `curl` sends in the documented example. The website endpoint name holds the bucket name, so it needs its own host name too.
 - Only the backend gets `X-Nosey-Client-IP`. Neither upstream gets the `Authorization` header.
 - Caddy flushes a `text/event-stream` response at once, so SSE is not buffered ([Caddy docs, reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#flush_interval)). The Caddyfile does not set `flush_interval`: a negative value keeps the upstream request open after the client leaves.
+- `encode` compresses JSON, problem details and the dashboard files with zstd or gzip. Its `match` lists those content types, so `text/event-stream` stays plain: without the list, Caddy compresses the stream too and holds events back (seen in `scripts/test.sh`).
 - The container timeout (300 seconds) also cuts SSE streams. The gateway timeout must not be lower than the backend's. Both keep the default (`INFRA.md`).
 
 ## Client address

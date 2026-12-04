@@ -168,7 +168,7 @@ sequenceDiagram
 | Limit | Value | Where |
 |---|---|---|
 | Body size | 16 KiB | Huma `MaxBodyBytes`, when the body is read, after the session checks. `413` |
-| Content type | `application/json` only | before the session lookup. `415`. A browser then must send a preflight, so a `text/plain` "simple" POST cannot skip CORS |
+| Content type | `application/json` only | Huma reads only the JSON format and answers `415` to any other type (`huma/api.go`, `Unmarshal`). A browser then must send a preflight, so a `text/plain` "simple" POST cannot skip CORS |
 | Session age | at most 24 hours after `started_at` | at the session lookup. `401` |
 | Requests per client IP | 20 per second, burst 40 | before the session lookup. `429` |
 | Requests per session | 10 per second, burst 30 | after the session lookup. `429` |

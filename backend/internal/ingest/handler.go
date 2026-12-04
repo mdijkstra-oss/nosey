@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"mime"
 	"net/http"
 	"time"
 
@@ -109,7 +108,6 @@ func (h *Handler) Register(api huma.API) {
 		Middlewares: huma.Middlewares{
 			h.applyCORS,
 			h.limitPerIP(api),
-			requireJSON(api),
 			h.requireLiveSession(api),
 		},
 	}, h.post)
@@ -135,18 +133,6 @@ func (h *Handler) limitPerIP(api huma.API) func(huma.Context, func(huma.Context)
 		// Requests without the header share one key, so the limit still holds.
 		if tollbooth.LimitByKeys(h.perIP, []string{ctx.Header(ClientIPHeader)}) != nil {
 			_ = huma.WriteErr(api, ctx, http.StatusTooManyRequests, "too many requests from this address")
-			return
-		}
-		next(ctx)
-	}
-}
-
-// requireJSON makes a browser send a preflight: a "simple" text/plain POST
-// cannot skip CORS.
-func requireJSON(api huma.API) func(huma.Context, func(huma.Context)) {
-	return func(ctx huma.Context, next func(huma.Context)) {
-		if mt, _, err := mime.ParseMediaType(ctx.Header("Content-Type")); err != nil || mt != "application/json" {
-			_ = huma.WriteErr(api, ctx, http.StatusUnsupportedMediaType, "content type must be application/json")
 			return
 		}
 		next(ctx)

@@ -38,6 +38,22 @@
 }
 
 :{$PORT:8080} {
+	# Compresses the JSON and the dashboard files. The match leaves out
+	# text/event-stream, because compression would hold events back.
+	encode {
+		zstd
+		gzip
+		match {
+			header Content-Type application/json*
+			header Content-Type application/problem+json*
+			header Content-Type text/html*
+			header Content-Type text/css*
+			header Content-Type text/javascript*
+			header Content-Type application/javascript*
+			header Content-Type image/svg+xml*
+		}
+	}
+
 	handle /healthz {
 		respond 200
 	}
