@@ -1,10 +1,10 @@
-# nosey: a map for the next engineer
+# nosey: system charts
 
-This file is a map of the system. It shows the parts, the path of one event, and the inside of each part. It does not give the reasons for the choices. The reasons are in [`architecture/`](architecture/ARCHITECTURE.md), and each section below names the file to read next.
+Charts of the parts of nosey and how they connect. The reasons for the design are in [`architecture/`](architecture/ARCHITECTURE.md). Each section links the file with the details.
 
-The charts are a snapshot of 2026-12-05. When a chart and a config file disagree, the config file is correct. The import rules, for example, are only in `backend/.go-arch-lint.yml` and the two `.dependency-cruiser.cjs` files.
+The charts show the code as of 2026-12-05. No check compares them with the code. If a chart and a config file disagree, the config file is correct. For example, the import rules are only in `backend/.go-arch-lint.yml` and the two `.dependency-cruiser.cjs` files.
 
-**Read in this order:** 1 → 2 gives the whole system in five minutes. 3 and 4 explain the two rules that surprise people most. 5 to 10 are the inside of each part. Read them when you work on that part. 11 and 12 are how a change gets to production.
+Sections 1 and 2 show the whole system. Sections 3 and 4 show the webhook answers and the session states. Sections 5 to 10 show the inside of each part. Sections 11 and 12 show the cloud setup and the deploy.
 
 **Colors, in every chart:**
 
@@ -18,7 +18,7 @@ The charts are a snapshot of 2026-12-05. When a chart and a config file disagree
 
 ---
 
-## 1. The system at a glance
+## 1. The system
 
 Two kinds of people use nosey. A **participant** opens a page in a Webfuse session. Our extension runs inside that page. An **operator** opens the dashboard and watches what participants do.
 
@@ -59,20 +59,20 @@ flowchart LR
     BE -->|"app role: requests<br/>owner role: migration at start"| DB
 ```
 
-What the chart does not make obvious:
+Not in the chart:
 
-- **The extension never calls our backend.** It writes to the Webfuse audit log, and Webfuse delivers each entry to us as a webhook. Webfuse retries a failed delivery for up to 7 days, so the extension keeps no queue and has no backend URL.
-- **The login lives in the gateway only.** The backend has no auth code at all. The webhook path skips the login, because the HMAC signature is its check.
+- **The extension never calls our backend.** It writes to the Webfuse audit log, and Webfuse delivers each entry to us as a webhook. Webfuse retries a failed delivery for up to 7 days, so the extension has no queue and no backend URL.
+- **Only the gateway asks for the login.** The backend has no auth code. The webhook path skips the login, because the HMAC signature is its check.
 - **Session start and end do not come from the extension.** Webfuse sends them as webhooks. The backend refuses events for a session that it did not learn about this way.
-- **Both host names point to the same gateway.** `nosey.mdijkstra.dev` and `nosey-api.mdijkstra.dev` serve the same routes. The two names exist so that the Webfuse webhook URL did not change when the gateway came.
+- **Both host names point to the same gateway.** `nosey.mdijkstra.dev` and `nosey-api.mdijkstra.dev` serve the same routes. Both names existed before the gateway. We kept them, so the Webfuse webhook URL did not change.
 
 Next: [`architecture/ARCHITECTURE.md`](architecture/ARCHITECTURE.md) (Platform context, Security).
 
 ---
 
-## 2. The life of one event
+## 2. The path of one event
 
-This is the main path through the system. Follow it once and every other chart makes sense. The example is a form submit. A navigation takes the same path, but the `navigation` feature makes it in place of `capture` + `classify`.
+The example is a form submit. A navigation takes the same path, but the `navigation` feature makes it in place of `capture` and `classify`.
 
 ```mermaid
 sequenceDiagram
@@ -124,14 +124,14 @@ sequenceDiagram
     end
 ```
 
-Each event carries **two times**, and each has one job. Mix them up and either the list or the replay goes wrong:
+Each event has two times:
 
 | Field | Clock | Used for |
 |---|---|---|
 | `occurred_at` | Webfuse server (`created_at` of the webhook) | Order in the lists, the 24 h and 1 h limits |
 | `at` | Participant's browser, at capture | Order and pace of the replay of one session |
 
-The URL is cut **twice**, in step 5 and in step 11. Both sides read the same cases from `packages/api/url-cases.json`, so the two rules cannot drift. The backend cut is there for an entry that our extension did not write. The audit log is append-only, so a stored secret could never be removed.
+The extension cuts the URL in step 5, and the backend cuts it again in step 11. The backend cut is for an entry that our extension did not write. The audit log is append-only, so we cannot remove a secret after we store it. The tests of both sides read the same cases from `packages/api/url-cases.json`.
 
 Next: [`architecture/BACKEND.md`](architecture/BACKEND.md) (Events from the audit log), [`architecture/EXTENSION.md`](architecture/EXTENSION.md) (Key events).
 
@@ -139,7 +139,7 @@ Next: [`architecture/BACKEND.md`](architecture/BACKEND.md) (Events from the audi
 
 ## 3. What answer Webfuse gets
 
-The status code of the webhook is a design, not a detail. Webfuse retries every answer that is not `2xx`, and it **disables the webhook after 300 failures**. So the backend answers `200` to everything that a retry cannot fix, and keeps a non-`2xx` for the cases where a retry helps.
+Webfuse retries every answer that is not `2xx`. After 300 failures, Webfuse disables the webhook. So the backend answers `200` when a retry cannot help, and a non-`2xx` only when a retry can help.
 
 ```mermaid
 flowchart TD
@@ -168,16 +168,16 @@ flowchart TD
     REC -->|"database error"| R500["500"]:::bad
 ```
 
-Two accepted risks come from this chart. They are in `architecture/BACKEND.md` (Events from the audit log):
+Accepted risks (`architecture/BACKEND.md`, Events from the audit log):
 
 - An entry that breaks a rule is gone. The warning in the log is its only trace.
-- Many entries with made-up session ids get `503` for one hour each. That can push the webhook to the 300-failure limit, and then Webfuse stops all deliveries.
+- An entry with a made-up session id gets `503` on each try for one hour. Many such entries can bring the webhook to the 300-failure limit. Webfuse then stops all deliveries.
 
 ---
 
 ## 4. When a session can be replayed
 
-The dashboard shows a status per session. Only a session that is not `live` opens in the replay player, because a live session still gets events.
+The dashboard shows a status for each session. The replay player opens only a session that is not `live`, because a live session still gets events.
 
 ```mermaid
 stateDiagram-v2
@@ -199,7 +199,7 @@ stateDiagram-v2
     end note
 ```
 
-The same 24 hours is the window in which the backend takes events for a session. An ended session still takes events in that window, because a retried delivery can arrive after the end.
+The backend takes events for a session until 24 hours after its start. This includes an ended session, because a retried delivery can arrive after the end.
 
 Next: [`architecture/BACKEND.md`](architecture/BACKEND.md) (`GET /v1/sessions`), [`architecture/WEB.md`](architecture/WEB.md) (Replay).
 
@@ -207,7 +207,7 @@ Next: [`architecture/BACKEND.md`](architecture/BACKEND.md) (`GET /v1/sessions`),
 
 ## 5. The contracts between the parts
 
-The folder layout is in [`README.md`](README.md) (Repository). This chart shows the files that tie the parts together. A change in one of them reaches more than one part.
+The folder layout is in [`README.md`](README.md) (Repository). This chart shows the files that more than one part uses.
 
 ```mermaid
 flowchart LR
@@ -231,7 +231,7 @@ flowchart LR
     CASES -.->|"read by"| EXTT
 ```
 
-The rule to remember: **a wire change starts with a Go type.** Change the Go type, run `make api`, and commit both generated files. A hand edit of `openapi.json` or `openapi.d.ts` fails `TestOpenAPIDocumentIsCommitted` or the `git diff --exit-code` step of the checks.
+To change the wire format, change the Go type first. Then run `make api` and commit both generated files. A hand edit of `openapi.json` or `openapi.d.ts` fails `TestOpenAPIDocumentIsCommitted` or the `git diff --exit-code` step of the checks.
 
 The Webfuse webhook envelope is not in the contract. Webfuse owns that schema, so its Go types stay in the webhook slice. A third shared package, `packages/eslint-rules`, holds the lint rule for the Given/When/Then test layout.
 
@@ -241,7 +241,7 @@ Next: [`architecture/ARCHITECTURE.md`](architecture/ARCHITECTURE.md) (Wire contr
 
 ## 6. Inside the backend
 
-One package per feature ("slice") under `internal/`. A slice never imports another slice. `cmd/server` builds every slice and connects them.
+Each feature is one package (a "slice") under `internal/`. A slice does not import another slice. `cmd/server` builds the slices and connects them.
 
 ```mermaid
 flowchart TB
@@ -284,9 +284,9 @@ flowchart TB
     WH & EV & DA -->|"app role pool"| DB
 ```
 
-The dashed lines are the one place that surprises newcomers. The webhook slice needs the event rules, but it may not import `events`. So it declares a function type, `RecordFunc`, and `cmd/server/events.go` passes an adapter that also maps the errors. Do the same when a new slice needs another slice.
+The dashed lines show how one slice uses another. The webhook slice needs the event rules, but it cannot import `events`. So the webhook slice declares a function type, `RecordFunc`. `cmd/server/events.go` gives it a function that calls `events` and maps the errors. Use the same method when a new slice needs another slice.
 
-Every slice keeps its SQL in `store.go` and its Huma routes in `handler.go`. Tests swap the store through `export_test.go`, so the seam is not in the production build.
+Each slice has its SQL in `store.go` and its Huma routes in `handler.go`. Tests replace the store through `export_test.go`, so the production build does not contain that code.
 
 Next: [`architecture/BACKEND.md`](architecture/BACKEND.md) (Layout, Live updates).
 
@@ -328,16 +328,16 @@ erDiagram
     }
 ```
 
-Two database roles make the log append-only. The backend migrates as the owner at start, then serves every request as the app role:
+The log is append-only because of two database roles. At start, the backend runs the migration as the owner. Then it serves all requests as the app role:
 
 | | `sessions` | `audit_events` | `webhook_deliveries` |
 |---|---|---|---|
 | `nosey_owner` | owns it | owns it | owns it |
 | `nosey_app` | `SELECT`, `INSERT`, `UPDATE` of `ended_at` and `change_seq` only | `SELECT`, `INSERT` | `SELECT`, `INSERT` |
 
-The grants are in `backend/internal/migrations/grants.sql`. They run again at every start, so a drift is reset. Known gap: the backend container holds the owner password too. See README, "Decisions to discuss".
+The grants are in `backend/internal/migrations/grants.sql`. The backend runs them at every start, so a changed grant goes back to the file version. Known gap: the backend container also has the owner password (README, Decisions to discuss).
 
-Every cursor in the API is a `seq` (keyset pagination, never `OFFSET`). `seq` is the order of arrival, not of capture.
+Each cursor in the API is a `seq` (keyset pagination, no `OFFSET`). `seq` gives the order of arrival, not the order of capture.
 
 Next: [`architecture/BACKEND.md`](architecture/BACKEND.md) (Database schema, Query rules), [`architecture/INFRA.md`](architecture/INFRA.md) (Database migrations).
 
@@ -345,7 +345,7 @@ Next: [`architecture/BACKEND.md`](architecture/BACKEND.md) (Database schema, Que
 
 ## 8. Inside the dashboard (web)
 
-The page owns the filters. Each feature gets them as props and sends messages back. A feature never imports another feature, so the page connects them with callbacks.
+The page owns the filters. Each feature gets them as props and sends messages back. A feature does not import another feature, so the page connects them with callbacks.
 
 ```mermaid
 flowchart TB
@@ -383,9 +383,9 @@ flowchart TB
     REP --> API
 ```
 
-Dark blue features use the Elm-style store (`model.ts`, `msg.ts`, pure `update.ts`). Light blue features are plain composables. A slice uses the store only when one message has a different result in a different state. A lint rule keeps `update.ts` free of Vue, network and timers.
+The dark blue features use the Elm-style store (`model.ts`, `msg.ts`, pure `update.ts`). The light blue features are plain composables. Use the store only when a message has a different result in a different state. A lint rule stops `update.ts` from using Vue, the network or timers.
 
-How the list and the live stream join without a gap:
+How the list and the live stream connect, with no missing events:
 
 ```mermaid
 sequenceDiagram
@@ -406,7 +406,7 @@ Next: [`architecture/WEB.md`](architecture/WEB.md) (Data flow, Slice state, Repl
 
 ## 9. Inside the extension
 
-The extension sees much more than it sends. The overlay in the page shows every click, input, change, focus, submit and navigation. Only two kinds leave the page: `form_submitted` and `navigation`.
+The overlay in the page shows each click, input, change, focus, submit and navigation. Only two kinds go to the audit log: `form_submitted` and `navigation`.
 
 ```mermaid
 flowchart LR
@@ -441,12 +441,12 @@ flowchart LR
     RECO --> WFL
 ```
 
-Limits that a new engineer will meet, all in [`architecture/EXTENSION.md`](architecture/EXTENSION.md):
+Known limits ([`architecture/EXTENSION.md`](architecture/EXTENSION.md)):
 
-- A submit in an iframe or a shadow root is not seen. A form sent by `form.submit()` or `fetch` is not seen.
-- A change of the fragment only is not a navigation, so hash-routed apps (`/#/cart`) are not captured.
+- The extension does not see a submit in an iframe or a shadow root. It also does not see a form that `form.submit()` or `fetch` sends.
+- A change of the fragment only is not a navigation. So the extension does not capture routes in hash-routed apps (`/#/cart`).
 - A deploy does not reach open sessions. Start a new session to get the new version.
-- When `log()` fails (for example, the Audit Log App is off), the event is dropped with a console warning.
+- When `log()` fails (for example, when the Audit Log App is off), the background drops the event and writes a console warning.
 
 ---
 
@@ -473,9 +473,9 @@ flowchart TD
     AS -->|no| B2["web bucket, rewritten to /index.html<br/>Cache-Control no-cache"]:::web
 ```
 
-On every answer, error answers included, the gateway sets HSTS and `nosniff`. The dashboard files also get the CSP and `Referrer-Policy`. Before it forwards, the gateway removes the `Authorization` header, so the backend never sees the password. `gateway/scripts/test.sh` checks each branch of this chart against stub upstreams.
+The gateway sets HSTS and `nosniff` on every answer, also on error answers. The dashboard files also get the CSP and `Referrer-Policy`. Before it forwards, the gateway removes the `Authorization` header, so the backend never sees the password. `gateway/scripts/test.sh` checks each branch of this chart against stub upstreams.
 
-The webhook match uses the raw URI on purpose. Another spelling of the path (letter case, `//`, `%2F`) must hit the login, not the backend.
+The webhook match uses the raw URI. So another spelling of the path (letter case, `//`, `%2F`) gets the login, not the backend.
 
 Next: [`architecture/GATEWAY.md`](architecture/GATEWAY.md).
 
@@ -483,7 +483,7 @@ Next: [`architecture/GATEWAY.md`](architecture/GATEWAY.md).
 
 ## 11. Production on Scaleway, and who sets what
 
-OpenTofu in `infra/` creates everything below. It runs on the operator's machine (`make plan`, `make apply`), never in CI.
+OpenTofu in `infra/` creates the resources below. It runs on the operator's machine (`make plan`, `make apply`), not in CI.
 
 ```mermaid
 flowchart TB
@@ -530,9 +530,9 @@ flowchart TB
     TOFU -.->|"make webhook, make audit-log<br/>(scripts in infra/, not OpenTofu)"| WFS
 ```
 
-Each value has one home. The same name is used in GitHub, in Scaleway and in each `.env` file. Only the OpenTofu variable uses the lower-case form. The full list of names is in each part's `.env.example`.
+Each value has one place where it is stored. A value has the same name in GitHub, in Scaleway and in each `.env` file. Only the OpenTofu variable uses the lower-case name. Each part's `.env.example` lists its names.
 
-To run this stack locally, use `infra/local/compose.yaml` with the profile `stack`. It is the same shape: Postgres, backend, a plain file server in place of the bucket, and the gateway on port 8380.
+To run the same stack locally, use `infra/local/compose.yaml` with the profile `stack`. It runs Postgres, the backend, a file server in place of the bucket, and the gateway on port 8380.
 
 Next: [`architecture/INFRA.md`](architecture/INFRA.md), [`infra/README.md`](infra/README.md) (First deploy order).
 
@@ -569,9 +569,9 @@ flowchart LR
 ```
 
 - One person works on this repository. So there are no pull requests, no branch protection and no workflow on a push. The pre-push hook is the gate. Run `make hooks` once after a clone.
-- `git push --no-verify` skips the hook. That is why the tag workflow runs **every** check again before it deploys.
-- The checks hold most of the rules in `AGENTS.md`. Each rule there names the check that enforces it. Read that file before your first change.
-- A change to `infra/` is not deployed by a tag. Apply it by hand with `make plan` and `make apply`.
+- `git push --no-verify` skips the hook. So the tag workflow runs all checks again before it deploys.
+- `AGENTS.md` lists the rules of the repository, and for each rule the check that enforces it. Read it before your first change.
+- A tag does not deploy a change to `infra/`. Apply it with `make plan` and `make apply`.
 
 Next: [`AGENTS.md`](AGENTS.md) (Enforcement tiers), [`architecture/ARCHITECTURE.md`](architecture/ARCHITECTURE.md) (Checks and deploy).
 
@@ -589,4 +589,4 @@ Next: [`AGENTS.md`](AGENTS.md) (Enforcement tiers), [`architecture/ARCHITECTURE.
 | Change a route or a header at the edge | `gateway/Caddyfile` | add the case to `gateway/scripts/test.sh` |
 | Change the URL cut | `packages/api/url-cases.json` first | then `backend/internal/events/url.go` and `extension/src/shared/url.ts` |
 
-The open trade-offs and accepted risks are listed once, in [`README.md`](README.md) (Decisions to discuss).
+The open trade-offs and accepted risks are in [`README.md`](README.md) (Decisions to discuss).
