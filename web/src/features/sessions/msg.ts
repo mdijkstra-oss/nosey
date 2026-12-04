@@ -11,4 +11,4 @@ export type SessionsMsg =
 
 export type SessionsEffect =
   | { readonly type: 'FetchFirstPage'; readonly generation: number }
-  | { readonly type: 'FetchMore'; readonly generation: number; readonly cursor: string }
+  | { readonly type: 'FetchMore'; readonly generation: number; readonly cursor: number }

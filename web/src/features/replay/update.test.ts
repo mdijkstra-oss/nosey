@@ -39,7 +39,7 @@ describe('replay loading', () => {
   it('follows next_cursor until it is null', () => {
     // 📦 Given a loading replay
     const [loading] = update(init()[0], { type: 'Started', session })
-    const first = makePage([makeEvent(at(1000))], 'n1')
+    const first = makePage([makeEvent(at(1000))], 17)
     const second = makePage([makeEvent(at(2000))], null)
 
     // ⚡ When two pages arrive
@@ -47,7 +47,7 @@ describe('replay loading', () => {
     const [afterSecond, secondEffects] = update(afterFirst, { type: 'PageLoaded', generation: 1, page: second })
 
     // ✅ Then it asked for the next page once and then became ready with both events
-    expect(firstEffects).toEqual([{ type: 'FetchPage', generation: 1, sessionId: 's1', cursor: 'n1' }])
+    expect(firstEffects).toEqual([{ type: 'FetchPage', generation: 1, sessionId: 's1', cursor: 17 }])
     expect(secondEffects).toEqual([])
     expect(afterSecond.phase).toBe('ready')
     expect(afterSecond.phase === 'ready' ? afterSecond.items.length : 0).toBe(2)

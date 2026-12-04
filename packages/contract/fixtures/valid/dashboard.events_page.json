@@ -32,6 +32,6 @@
       "is_sensitive": true
     }
   ],
-  "head_cursor": "c2VxOjQy",
-  "next_cursor": "MjAyNi0xMi0wM1QxMjowMDowMC4wMDBafDJjMWYwZTNhLTliN2QtNGY1ZS04YTZjLTFkMmUzZjRhNWI2Yw"
+  "head_cursor": 42,
+  "next_cursor": 17
 }

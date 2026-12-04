@@ -32,18 +32,18 @@ const (
 // EventQuery is one page request of GET /v1/events.
 type EventQuery struct {
 	EventFilter
-	Order  Order       `query:"order" enum:"desc,asc" default:"desc"`
-	Cursor EventCursor `query:"cursor" doc:"next_cursor of the previous page"`
-	Limit  int         `query:"limit" default:"100" minimum:"1" maximum:"500"`
+	Order  Order `query:"order" enum:"desc,asc" default:"desc"`
+	Cursor int64 `query:"cursor" minimum:"1" doc:"next_cursor of the previous page"`
+	Limit  int   `query:"limit" default:"100" minimum:"1" maximum:"500"`
 }
 
 // SessionQuery is one page request of GET /v1/sessions.
 type SessionQuery struct {
-	Statuses []Status      `query:"status,explode" enum:"live,ended"`
-	From     time.Time     `query:"from" doc:"inclusive, on started_at"`
-	To       time.Time     `query:"to" doc:"exclusive, on started_at"`
-	Cursor   SessionCursor `query:"cursor" doc:"next_cursor of the previous page"`
-	Limit    int           `query:"limit" default:"100" minimum:"1" maximum:"500"`
+	Statuses []Status  `query:"status,explode" enum:"live,ended"`
+	From     time.Time `query:"from" doc:"inclusive, on started_at"`
+	To       time.Time `query:"to" doc:"exclusive, on started_at"`
+	Cursor   int64     `query:"cursor" minimum:"1" doc:"next_cursor of the previous page"`
+	Limit    int       `query:"limit" default:"100" minimum:"1" maximum:"500"`
 }
 
 // wants reports if the query lists status, or lists none.
@@ -65,20 +65,23 @@ func (q SessionQuery) where() sq.And {
 	if !q.To.IsZero() {
 		w = append(w, sq.Lt{"started_at": q.To})
 	}
+	if q.Cursor > 0 {
+		w = append(w, sq.Lt{"seq": q.Cursor})
+	}
 	return w
 }
 
 // StreamQuery opens GET /v1/events/stream.
 type StreamQuery struct {
 	EventFilter
-	After       SeqCursor `query:"after" doc:"head_cursor of a GET /v1/events page"`
-	LastEventID SeqCursor `header:"Last-Event-ID"`
+	After       int64 `query:"after" required:"true" minimum:"0" doc:"head_cursor of a GET /v1/events page"`
+	LastEventID int64 `header:"Last-Event-ID" minimum:"1"`
 }
 
-// start is the stream position to resume after, zero for "now". Last-Event-ID
-// wins over after, because EventSource sends it on every reconnect.
-func (q StreamQuery) start() SeqCursor {
-	if !q.LastEventID.IsZero() {
+// start is the seq to continue after. Last-Event-ID wins over after, because
+// EventSource sends it on every reconnect.
+func (q StreamQuery) start() int64 {
+	if q.LastEventID > 0 {
 		return q.LastEventID
 	}
 	return q.After

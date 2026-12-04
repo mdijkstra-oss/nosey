@@ -145,10 +145,8 @@ func (a *API) stream(ctx context.Context, q *StreamQuery, send sse.Sender) {
 	defer a.hub.Unsubscribe(sub)
 
 	seen := map[string]bool{}
-	if from := q.start(); !from.IsZero() {
-		if !a.sendBacklog(ctx, send, q.EventFilter, max(from.Seq-ResumeOverlap, 0), seen) {
-			return
-		}
+	if !a.sendBacklog(ctx, send, q.EventFilter, max(q.start()-ResumeOverlap, 0), seen) {
+		return
 	}
 
 	ping := time.NewTicker(a.cfg.Ping)

@@ -30,18 +30,14 @@ function restart(model: EventsModel, filters: Filters): Result {
   ]
 }
 
-const time = (event: AuditEvent): number => Date.parse(event.occurred_at)
-
 /**
- * Adds a live row at its time slot (newest first). A row older than the loaded range is left for paging, unless the
- * list is complete, so it is not shown twice.
+ * Adds a live row at the top. A row below the loaded range (the stream resends up to 200 seq values) is left for
+ * paging, so it is not shown twice.
  */
-export function insertEvent(items: readonly AuditEvent[], event: AuditEvent, complete: boolean): readonly AuditEvent[] {
+export function insertEvent(items: readonly AuditEvent[], event: AuditEvent, seq: number, nextCursor: number | null): readonly AuditEvent[] {
   if (items.some((item) => item.id === event.id)) return items
-  const at = time(event)
-  const index = items.findIndex((item) => time(item) <= at)
-  if (index === -1) return complete ? [...items, event] : items
-  return [...items.slice(0, index), event, ...items.slice(index)]
+  if (nextCursor !== null && seq < nextCursor) return items
+  return [event, ...items]
 }
 
 function appendPage(items: readonly AuditEvent[], page: readonly AuditEvent[]): readonly AuditEvent[] {
@@ -101,7 +97,7 @@ export function update(model: EventsModel, msg: EventsMsg): Result {
       return [{ ...model, stream: 'reconnecting' }, []]
 
     case 'StreamRestartRequested':
-      if (model.stream !== 'offline') return [model, []]
+      if (model.stream !== 'offline' || model.streamCursor === null) return [model, []]
       return [
         { ...model, stream: 'reconnecting' },
         [{ type: 'OpenStream', generation: model.generation, filters: model.filters, after: model.streamCursor }],
@@ -111,8 +107,8 @@ export function update(model: EventsModel, msg: EventsMsg): Result {
       return [
         {
           ...model,
-          items: insertEvent(model.items, msg.event, model.nextCursor === null),
-          streamCursor: msg.cursor ?? model.streamCursor,
+          items: insertEvent(model.items, msg.event, msg.seq, model.nextCursor),
+          streamCursor: msg.seq,
         },
         [{ type: 'NotifyEventArrived' }],
       ]

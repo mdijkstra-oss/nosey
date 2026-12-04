@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math/rand/v2"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -82,9 +83,7 @@ func allPages(ctx context.Context, store dashboard.Store, q dashboard.EventQuery
 		if page.NextCursor == nil {
 			return ids, pages, nil
 		}
-		if err := q.Cursor.UnmarshalText([]byte(*page.NextCursor)); err != nil {
-			return nil, pages, err
-		}
+		q.Cursor = *page.NextCursor
 	}
 }
 
@@ -95,7 +94,7 @@ func sameOrder(a, b []string) bool {
 func TestEventsKeysetPagination(t *testing.T) {
 	for _, order := range []dashboard.Order{dashboard.OrderAsc, dashboard.OrderDesc} {
 		t.Run(string(order), func(t *testing.T) {
-			// 📦 Given five events of one session, two with the same time
+			// 📦 Given five events of one session
 			db := pgtest.Open(t)
 			ctx := context.Background()
 			base := time.Now().UTC().Truncate(time.Millisecond)
@@ -114,8 +113,7 @@ func TestEventsKeysetPagination(t *testing.T) {
 			}
 			ascending := true
 			for i := 1; i < len(everything.Items); i++ {
-				prev, cur := everything.Items[i-1].OccurredAt.Time, everything.Items[i].OccurredAt.Time
-				if cur.Before(prev) {
+				if everything.Items[i].Seq < everything.Items[i-1].Seq {
 					ascending = false
 				}
 			}
@@ -152,23 +150,16 @@ func TestEventsPageHeadCursor(t *testing.T) {
 	emptyPage, emptyErr := store.Events(ctx, dashboard.EventQuery{
 		EventFilter: dashboard.EventFilter{SessionIDs: []string{empty}}, Order: dashboard.OrderDesc, Limit: 100,
 	})
-	var head, emptyHead dashboard.SeqCursor
-	if err == nil && page.HeadCursor != nil {
-		err = head.UnmarshalText([]byte(*page.HeadCursor))
-	}
-	if emptyErr == nil && emptyPage.HeadCursor != nil {
-		emptyErr = emptyHead.UnmarshalText([]byte(*emptyPage.HeadCursor))
-	}
 
-	// ✅ Then both head cursors are stream positions at or past the newest row, there is no next page, and the empty page holds an empty list
-	if err != nil || emptyErr != nil || page.HeadCursor == nil || emptyPage.HeadCursor == nil {
-		t.Fatalf("head cursors %v, %v; errors %v, %v", page.HeadCursor, emptyPage.HeadCursor, err, emptyErr)
+	// ✅ Then both head cursors are at or past the newest row, there is no next page, and the empty page holds an empty list
+	if err != nil || emptyErr != nil {
+		t.Fatalf("errors %v, %v", err, emptyErr)
 	}
 	if emptyPage.Items == nil || len(emptyPage.Items) != 0 {
 		t.Errorf("empty page items = %#v", emptyPage.Items)
 	}
-	if head.Seq < newest || emptyHead.Seq < newest || page.NextCursor != nil {
-		t.Errorf("heads %d, %d, want at least %d; next %v", head.Seq, emptyHead.Seq, newest, page.NextCursor)
+	if page.HeadCursor < newest || emptyPage.HeadCursor < newest || page.NextCursor != nil {
+		t.Errorf("heads %d, %d, want at least %d; next %v", page.HeadCursor, emptyPage.HeadCursor, newest, page.NextCursor)
 	}
 }
 
@@ -238,10 +229,7 @@ func TestSessionsPaginationAndStatus(t *testing.T) {
 	var second dashboard.SessionsPage
 	var err2 error
 	if err1 == nil && first.NextCursor != nil {
-		var c dashboard.SessionCursor
-		if err2 = c.UnmarshalText([]byte(*first.NextCursor)); err2 == nil {
-			second, err2 = store.Sessions(ctx, dashboard.SessionQuery{From: from, To: to, Cursor: c, Limit: 2})
-		}
+		second, err2 = store.Sessions(ctx, dashboard.SessionQuery{From: from, To: to, Cursor: *first.NextCursor, Limit: 2})
 	}
 	live, err3 := store.Sessions(ctx, dashboard.SessionQuery{Statuses: []dashboard.Status{dashboard.StatusLive}, From: from, To: to, Limit: 10})
 	var got []string
@@ -324,7 +312,8 @@ func TestStreamReceivesNotifiedRows(t *testing.T) {
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	session := seedSession(t, db, "s-sse-", base)
 	other := seedSession(t, db, "s-sse-other-", base)
-	stream := openStream(t, srv, url.Values{"session_id": {session}}.Encode(), nil)
+	head := headCursor(t, store, dashboard.EventFilter{SessionIDs: []string{session}})
+	stream := openStream(t, srv, url.Values{"session_id": {session}, "after": {head}}.Encode(), nil)
 
 	// ⚡ When a row of another session, a row of this session and a session change are committed with NOTIFY
 	seedEvents(t, db, other, base, fiveEvents[:1])
@@ -332,7 +321,7 @@ func TestStreamReceivesNotifiedRows(t *testing.T) {
 	db.MustExec(t, "SELECT pg_notify('nosey_sessions', $1)", session)
 	got := stream.nextMatching(2, 5*time.Second, func(m sseMessage) bool { return strings.Contains(m.Data, session) })
 
-	// ✅ Then the stream gets this session's row with its cursor as id, then the session message
+	// ✅ Then the stream gets this session's row with its seq as id, then the session message
 	if len(got) != 2 {
 		t.Fatalf("messages = %+v", got)
 	}
@@ -418,10 +407,7 @@ func TestStreamResumeSendsARowThatCommittedOutOfSeqOrder(t *testing.T) {
 	fast := seedEvents(t, db, session, base, fiveEvents[:1])
 	page, pageErr := store.Events(ctx, dashboard.EventQuery{EventFilter: dashboard.EventFilter{SessionIDs: []string{session}}, Order: dashboard.OrderDesc, Limit: 10})
 	commitErr := slow.Commit(ctx)
-	after := ""
-	if page.HeadCursor != nil {
-		after = *page.HeadCursor
-	}
+	after := strconv.FormatInt(page.HeadCursor, 10)
 	stream := openStream(t, srv, url.Values{"session_id": {session}, "after": {after}}.Encode(), nil)
 	got := stream.next(2, 5*time.Second)
 
@@ -449,10 +435,10 @@ func seqOf(t *testing.T, db *pgtest.DB, id string) int64 {
 func headCursor(t *testing.T, store dashboard.Store, f dashboard.EventFilter) string {
 	t.Helper()
 	page, err := store.Events(context.Background(), dashboard.EventQuery{EventFilter: f, Order: dashboard.OrderDesc, Limit: 1})
-	if err != nil || page.HeadCursor == nil {
-		t.Fatalf("head cursor: %+v, %v", page, err)
+	if err != nil {
+		t.Fatalf("head cursor: %v", err)
 	}
-	return *page.HeadCursor
+	return strconv.FormatInt(page.HeadCursor, 10)
 }
 
 // beginInsert inserts one row in a transaction it leaves open, so the row holds

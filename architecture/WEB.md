@@ -36,14 +36,14 @@ The gateway asks for the login before a request reaches the web container or the
 
 - **Sessions panel.** Live sessions first, with a live marker. Ended sessions have a replay button. The list updates from the SSE `session` messages.
 - **Facet sidebar.** One checkbox group per facet, with counts from `GET /v1/events/facets`.
-- **Log list.** Newest first. New events arrive over SSE at the top. Older pages load on scroll.
+- **Log list.** Newest `seq` first (insert order, `BACKEND.md`, Query rules). New events arrive over SSE at the top. Older pages load on scroll.
 - The filters are in the URL query, so a reload or a shared link shows the same view.
 
 ## Data flow
 
 1. Load `GET /v1/sessions`, `GET /v1/events` and `GET /v1/events/facets` with the current filters.
 2. Open `GET /v1/events/stream` with the same filters and `after=<head_cursor>` from the events page.
-3. On each `audit_event`, add the row at the top. Refresh the facet counts at most once every 2 seconds.
+3. On each `audit_event`, add the row at the top. Skip a row the list holds (same `id`), and a row with a `seq` below `next_cursor`: a later page holds it. Refresh the facet counts at most once every 2 seconds.
 4. On each `session` message, update or add the session in the panel.
 5. When the filters change, close the stream and start again at step 1.
 6. When `EventSource` reconnects, load `GET /v1/sessions` again.

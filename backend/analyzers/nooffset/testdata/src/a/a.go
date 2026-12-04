@@ -2,7 +2,7 @@ package a
 
 import "fmt"
 
-const keyset = "SELECT id FROM audit_events WHERE (occurred_at, id) < ($1, $2) ORDER BY occurred_at DESC LIMIT $3"
+const keyset = "SELECT id FROM audit_events WHERE seq < $1 ORDER BY seq DESC LIMIT $2"
 
 const upper = "SELECT id FROM audit_events ORDER BY occurred_at LIMIT 10 OFFSET 20" // want "use keyset pagination"
 

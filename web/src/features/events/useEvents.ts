@@ -45,7 +45,7 @@ export function useEvents(filters: Readonly<Ref<Filters>>, api: ApiClient, hooks
           onError: (closed) => { dispatch({ type: 'StreamDropped', generation: effect.generation, closed }) },
           onMessage: (message) => {
             if (message.type === 'session') hooks.onSession(message.session)
-            else dispatch({ type: 'StreamEventReceived', generation: effect.generation, event: message.event, cursor: message.cursor })
+            else dispatch({ type: 'StreamEventReceived', generation: effect.generation, event: message.event, seq: message.seq })
           },
         })
         return

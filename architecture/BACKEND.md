@@ -17,7 +17,7 @@ backend/
     ingest/            POST /v1/events, URL handling
     dashboard/         sessions, events, facets, SSE stream, LISTEN connection
     wiretime/          the wire time format, shared by ingest and dashboard
-    migrations/        embedded goose migrations (00001_init.sql, 00002_audit_event_seq.sql), grants.sql, Run
+    migrations/        embedded goose migrations (00001_init.sql, 00002_audit_event_seq.sql, 00003_seq_cursors.sql), grants.sql, Run
     postgres/          Connect: a pool, after a wait with backoff until the database answers
     pgtest/            test helper: a migrated test database per role, or a skip
   analyzers/
@@ -280,19 +280,25 @@ CREATE INDEX IF NOT EXISTS audit_events_by_session_and_time ON audit_events (ses
 ALTER TABLE audit_events ADD COLUMN seq bigint GENERATED ALWAYS AS IDENTITY;
 CREATE UNIQUE INDEX audit_events_by_seq ON audit_events (seq);
 
+-- 00003_seq_cursors.sql (existing sessions get their seq in started_at, session_id order)
+ALTER TABLE sessions ADD COLUMN seq bigint GENERATED ALWAYS AS IDENTITY;
+CREATE UNIQUE INDEX sessions_by_seq ON sessions (seq);
+CREATE INDEX audit_events_by_session_and_seq ON audit_events (session_id, seq);
+DROP INDEX sessions_by_start_time, open_sessions_by_start_time, audit_events_by_time, audit_events_by_session_and_time;
+
 REVOKE ALL ON sessions, webhook_deliveries, audit_events FROM PUBLIC;
 REVOKE ALL ON sessions, webhook_deliveries, audit_events FROM nosey_app;
 GRANT SELECT, INSERT              ON sessions           TO nosey_app;
 GRANT UPDATE (ended_at)           ON sessions           TO nosey_app;
 GRANT SELECT, INSERT              ON webhook_deliveries TO nosey_app;
 GRANT SELECT, INSERT              ON audit_events       TO nosey_app;
-REVOKE ALL ON SEQUENCE audit_events_seq_seq FROM PUBLIC, nosey_app;
+REVOKE ALL ON SEQUENCE audit_events_seq_seq, sessions_seq_seq FROM PUBLIC, nosey_app;
 ```
 
 - The grants are in `internal/migrations/grants.sql`, not in a goose migration. They run on every start, after the migrations. A grant that drifted (for example from a Scaleway privilege change) is reset at the next start.
 - `nosey_app` can change only `sessions.ended_at`. It cannot change or delete an audit row or a delivery row.
 - `session_id`, `space_id` and `sequence_id` are `text`, because the Webfuse docs do not state the id formats.
-- `seq` is the stream position (Live updates). It is an identity column, so an `INSERT` by `nosey_app` draws from its sequence without a grant on the sequence.
+- `seq` is the page cursor (Log queries) and, on `audit_events`, the stream position (Live updates). It is an identity column, so an `INSERT` by `nosey_app` draws from its sequence without a grant on the sequence.
 - `payload` holds the validated, redacted event body. The columns hold the fields that queries filter on.
 
 ### Migration at start
@@ -319,13 +325,13 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 - Time range: `from` and `to`, RFC 3339, inclusive `from`, exclusive `to`. On events they filter `occurred_at`. On sessions they filter `started_at`.
 - A filter can take several values: repeat the parameter (`kind=navigation&kind=form_submitted`). Values of one parameter are OR. Different parameters are AND.
 - `limit`: default 100, at most 500.
-- `cursor`: opaque (base64url of the sort key of the last row). The client sends it back unchanged.
-- A bad value (unknown `kind`, `limit=0`, a broken cursor) gets `422`.
+- `cursor`: the `seq` of the last row of the previous page, an integer (`cursor=1234`). The response gives it as `next_cursor`. Without `cursor`, the query returns the first page.
+- A bad value (unknown `kind`, `limit=0`, `cursor=0`, `cursor=abc`) gets `422`.
 
 ### `GET /v1/sessions`
 
 - Filters: `status` (`live`, `ended`), `from`, `to`.
-- Order: `started_at DESC, session_id DESC`. The cursor is `(started_at, session_id)`.
+- Order: `seq DESC`. The next page is `seq < cursor`. `seq` is the insert order of the webhook, so it is close to the `started_at` order.
 - Response:
 
 ```json
@@ -333,15 +339,16 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
   "items": [
     { "session_id": "sZQM9askvSCqSa2I2cJfQJujA", "space_id": "23", "started_at": "2026-12-03T12:00:00.000Z", "ended_at": null, "status": "live" }
   ],
-  "next_cursor": null
+  "next_cursor": 8
 }
 ```
 
 ### `GET /v1/events`
 
 - Filters: `session_id`, `kind`, `host`, `path_pattern`, `is_sensitive` (`true` or `false`), `from`, `to`.
-- `order`: `desc` (default, newest first) or `asc` (oldest first, for replay).
-- The cursor is `(occurred_at, id)`. `desc`: `WHERE (occurred_at, id) < cursor ORDER BY occurred_at DESC, id DESC`. `asc`: `>` and `ASC`.
+- `order`: `desc` (default, newest `seq` first) or `asc` (oldest first, for replay).
+- `desc`: `WHERE seq < cursor ORDER BY seq DESC`. `asc`: `>` and `ASC`.
+- Replay reads `asc` and paces by `occurred_at`. Within one session, `seq` order is the send order. The extension sends one event at a time from one queue, in capture order (`EXTENSION.md`, Forward).
 - Response:
 
 ```json
@@ -361,12 +368,12 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
       "form": { "id": "checkout", "name": "checkout", "action": "https://shop.example.com/pay", "method": "post", "field_count": 7 }
     }
   ],
-  "head_cursor": "MjAyNi0xMi0wM1QxMjowMDowNS4xMjBafDFiOWQ2YmNk",
-  "next_cursor": "MjAyNi0xMi0wM1QxMjowMDowNS4xMjBafDFiOWQ2YmNk"
+  "head_cursor": 42,
+  "next_cursor": 17
 }
 ```
 
-- `head_cursor` is a stream position, not a page cursor: the highest `seq` in `audit_events` when the query ran, read before the page. It is set also when the page is empty. The client passes it to the stream as `after`. It is not valid as `cursor`.
+- `head_cursor` is the highest `seq` in `audit_events` when the query ran, read before the page. It is `0` when the table is empty. The client passes it to the stream as `after`.
 - `form` is present only when `kind` is `form_submitted`. `url` and `form.action` are the redacted values.
 - `next_cursor` is `null` on the last page.
 
@@ -398,17 +405,17 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 ### Query rules
 
 - Pagination is keyset, never `OFFSET`. The `nooffset` analyzer reports `OFFSET` in SQL strings and squirrel `Offset` calls. An offset query reads and discards every skipped row, so it gets slower with depth. A keyset query starts at the index position, so each page costs the same. New rows do not shift the pages.
-- Facet filters use no index of their own. A query reads through `audit_events_by_time` and skips rows that do not match. A new index is added only when `EXPLAIN` shows a slow query.
-- `id` is a UUID v4. It only breaks ties, so it needs no order.
-- A late event (older `occurred_at`, inserted later) appears in its time slot on the next query.
+- Facet filters and `from`/`to` use no index of their own. A query reads through `audit_events_by_seq` (`audit_events_by_session_and_seq` with a `session_id` filter) and skips rows that do not match. A new index is added only when `EXPLAIN` shows a slow query.
+- `seq` is unique, so it needs no tie-break.
+- A late event (older `occurred_at`, inserted later) gets a new `seq`. It appears at its insert position, not at its `occurred_at`.
 
 ## Live updates (SSE)
 
 `GET /v1/events/stream` sends new events and session changes. Older pages stay on REST.
 
-- Takes the same filters as `GET /v1/events`, plus `after=<cursor>`.
-- The stream cursor is opaque (base64url of `seq:<n>`), where `n` is `audit_events.seq`. `seq` is assigned by the server at insert, so a late event (older `occurred_at`) still gets a position after the rows the client already has. A page cursor (`next_cursor`) is not a stream cursor: the stream answers it with `422`.
-- Start position: the `Last-Event-ID` header if present, else `after`, else "now". The client passes `head_cursor` from its first REST page as `after`, so no row is lost between the REST page and the stream. `EventSource` cannot set `Last-Event-ID` on its first connection, which is why `after` exists.
+- Takes the same filters as `GET /v1/events`, plus `after=<seq>`. `after` is required. `after=0` sends every matching row first.
+- `after`, `Last-Event-ID` and the `id:` of each message are the same number: `audit_events.seq`, the number that `GET /v1/events` uses as cursor.
+- Start position: the `Last-Event-ID` header if present, else `after`. The client passes `head_cursor` from its first REST page as `after`, so no row is lost between the REST page and the stream. `EventSource` cannot set `Last-Event-ID` on its first connection, which is why `after` exists.
 - From a start position `n`, the backend sends the matching rows with `seq > n - 200` (`dashboard.ResumeOverlap`), in `seq` order, in pages of 500 until a page comes back short. Then it continues live. Live messages that arrive meanwhile wait in the stream buffer.
 - Why the overlap: concurrent inserts draw `seq` in one order and can commit in another. A row with a lower `seq` can commit after the client saw a higher one. The overlap sends such a row on the next start. The cost is that the client gets up to 200 `seq` values again. It drops rows it already holds by `id` (`WEB.md`). A row that commits more than 200 `seq` values out of order is still missed.
 
@@ -416,7 +423,7 @@ Messages:
 
 ```
 event: audit_event
-id: <stream cursor of the row>
+id: <seq of the row>
 data: <event JSON, same shape as one item of GET /v1/events>
 
 event: session
@@ -426,7 +433,7 @@ data: <session JSON, same shape as one item of GET /v1/sessions>
 ```
 
 - `audit_event` messages respect the filters. `session` messages go to every open stream, whatever its filters.
-- A `session` message has no `id:` line, so `Last-Event-ID` stays the cursor of the last event row.
+- A `session` message has no `id:` line, so `Last-Event-ID` stays the `seq` of the last event row.
 - Live messages come in commit order, so the `id:` values are not always increasing. The overlap covers this too.
 - The stream sends `: ping` every 15 seconds, so proxies do not close an idle connection.
 - After a reconnect, the client loads `GET /v1/sessions` again, because the stream does not resend missed `session` messages.

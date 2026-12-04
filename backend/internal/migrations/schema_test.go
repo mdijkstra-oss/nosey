@@ -81,6 +81,44 @@ func TestAppRoleCanSetEndedAt(t *testing.T) {
 	}
 }
 
+func TestAppRoleHasNoGrantOnTheSeqSequences(t *testing.T) {
+	for _, sequence := range []string{"audit_events_seq_seq", "sessions_seq_seq"} {
+		t.Run(sequence, func(t *testing.T) {
+			// 📦 Given the migrated identity sequence
+			db := pgtest.Open(t)
+
+			// ⚡ When the privileges of nosey_app on it are read
+			var usage, update bool
+			err := db.Owner.QueryRow(context.Background(),
+				"SELECT has_sequence_privilege('nosey_app', $1, 'USAGE'), has_sequence_privilege('nosey_app', $1, 'UPDATE')",
+				sequence).Scan(&usage, &update)
+
+			// ✅ Then it has none: an identity INSERT does not need them
+			if err != nil || usage || update {
+				t.Errorf("usage %v, update %v, err %v", usage, update, err)
+			}
+		})
+	}
+}
+
+func TestAppRoleInsertsASessionWithItsSeq(t *testing.T) {
+	// 📦 Given a transaction as the app role that is always rolled back
+	db := pgtest.Open(t)
+	ctx := context.Background()
+	tx := mustBegin(t, db)
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// ⚡ When it inserts a session without a seq
+	var seq int64
+	err := tx.QueryRow(ctx, "INSERT INTO sessions (session_id, space_id, started_at) VALUES ($1, '23', now()) RETURNING seq",
+		pgtest.UniqueID("s-seq-")).Scan(&seq)
+
+	// ✅ Then Postgres draws the seq from the identity
+	if err != nil || seq < 1 {
+		t.Fatalf("seq %d, err %v", seq, err)
+	}
+}
+
 func TestAppRoleOwnsNoTable(t *testing.T) {
 	// 📦 Given the migrated tables
 	db := pgtest.Open(t)

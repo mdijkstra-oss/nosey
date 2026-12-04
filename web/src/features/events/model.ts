@@ -12,12 +12,12 @@ export interface EventsModel {
   readonly generation: number
   readonly status: LoadStatus
   readonly error: string | null
-  /** Newest first. */
+  /** Newest seq first. */
   readonly items: readonly AuditEvent[]
-  readonly nextCursor: string | null
+  readonly nextCursor: number | null
   readonly loadingMore: boolean
   readonly moreError: string | null
   readonly stream: StreamState
-  /** Cursor of the newest row seen, the start position for a new stream. */
-  readonly streamCursor: string | null
+  /** Seq of the newest row seen, the start position for a new stream. */
+  readonly streamCursor: number | null
 }

@@ -34,6 +34,6 @@ export function makeSession(overrides: Partial<Session> = {}): Session {
   }
 }
 
-export function makePage(items: readonly AuditEvent[], nextCursor: string | null = null, headCursor: string | null = 'head'): EventsPage {
-  return { items: [...items], head_cursor: items.length === 0 ? null : headCursor, next_cursor: nextCursor }
+export function makePage(items: readonly AuditEvent[], nextCursor: number | null = null, headCursor = 100): EventsPage {
+  return { items: [...items], head_cursor: headCursor, next_cursor: nextCursor }
 }

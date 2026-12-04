@@ -6,9 +6,9 @@ import { init, insertEvent, update } from './update'
 
 const t = (seconds: number): string => new Date(Date.UTC(2026, 11, 3, 12, 0, seconds)).toISOString()
 
-function loaded(items = [makeEvent(t(20)), makeEvent(t(10))], nextCursor: string | null = null): EventsModel {
+function loaded(items = [makeEvent(t(20)), makeEvent(t(10))], nextCursor: number | null = null): EventsModel {
   const [model] = init(emptyFilters)
-  return update(model, { type: 'FirstPageLoaded', generation: 1, page: makePage(items, nextCursor, 'head-1') })[0]
+  return update(model, { type: 'FirstPageLoaded', generation: 1, page: makePage(items, nextCursor, 50) })[0]
 }
 
 describe('events update', () => {
@@ -27,16 +27,16 @@ describe('events update', () => {
   it('opens the stream after the first page with after=head_cursor', () => {
     // 📦 Given a slice that is loading
     const [model] = init(emptyFilters)
-    const page = makePage([makeEvent(t(5))], 'next-1', 'head-1')
+    const page = makePage([makeEvent(t(5))], 40, 50)
 
     // ⚡ When the first page arrives
     const [next, effects] = update(model, { type: 'FirstPageLoaded', generation: 1, page })
 
     // ✅ Then the rows show and the stream starts at the head of the page
     expect(next.items).toEqual(page.items)
-    expect(next.nextCursor).toBe('next-1')
+    expect(next.nextCursor).toBe(40)
     expect(next.stream).toBe('connecting')
-    expect(effects).toEqual([{ type: 'OpenStream', generation: 1, filters: emptyFilters, after: 'head-1' }])
+    expect(effects).toEqual([{ type: 'OpenStream', generation: 1, filters: emptyFilters, after: 50 }])
   })
 
   it('closes the stream and starts again when the filters change', () => {
@@ -85,52 +85,49 @@ describe('events update', () => {
     const event = makeEvent(t(30))
 
     // ⚡ When the stream sends a newer event
-    const [next, effects] = update(model, { type: 'StreamEventReceived', generation: 1, event, cursor: 'c-30' })
+    const [next, effects] = update(model, { type: 'StreamEventReceived', generation: 1, event, seq: 51 })
 
     // ✅ Then it is first, the stream cursor moves, and the facets hear of it
     expect(next.items[0]).toBe(event)
-    expect(next.streamCursor).toBe('c-30')
+    expect(next.streamCursor).toBe(51)
     expect(effects).toEqual([{ type: 'NotifyEventArrived' }])
   })
 
-  it('places a late event in its time slot and ignores a repeat', () => {
-    // 📦 Given rows at 30, 20 and 10 seconds
-    const [a, b, c] = [makeEvent(t(30)), makeEvent(t(20)), makeEvent(t(10))]
-    const late = makeEvent(t(15))
+  it('ignores a repeat of a row it holds', () => {
+    // 📦 Given loaded rows
+    const [a, b] = [makeEvent(t(20)), makeEvent(t(10))]
 
-    // ⚡ When a late event and a repeat are inserted
-    const withLate = insertEvent([a, b, c], late, true)
-    const repeated = insertEvent(withLate, late, true)
+    // ⚡ When the stream resends one of them
+    const next = insertEvent([a, b], b, 49, null)
 
-    // ✅ Then the late event sits between 20 and 10, once
-    expect(withLate.map((e) => e.occurred_at)).toEqual([t(30), t(20), t(15), t(10)])
-    expect(repeated).toBe(withLate)
+    // ✅ Then the list does not change
+    expect(next).toEqual([a, b])
   })
 
-  it('leaves an event older than the loaded rows to paging when more pages exist', () => {
-    // 📦 Given loaded rows at 20 and 10 seconds
+  it('leaves a row below the loaded seq range to paging when more pages exist', () => {
+    // 📦 Given loaded rows down to seq 40, and a resent row with seq 30 that the list does not hold
     const rows = [makeEvent(t(20)), makeEvent(t(10))]
     const old = makeEvent(t(1))
 
-    // ⚡ When an older event is inserted with and without more pages
-    const partial = insertEvent(rows, old, false)
-    const complete = insertEvent(rows, old, true)
+    // ⚡ When it is inserted with and without more pages
+    const partial = insertEvent(rows, old, 30, 40)
+    const complete = insertEvent(rows, old, 30, null)
 
-    // ✅ Then it is added only to the complete list
+    // ✅ Then only the complete list shows it
     expect(partial).toBe(rows)
-    expect(complete.at(-1)).toBe(old)
+    expect(complete[0]).toBe(old)
   })
 
   it('requests the next page once, with the cursor', () => {
     // 📦 Given a loaded slice with more pages
-    const model = loaded(undefined, 'next-1')
+    const model = loaded(undefined, 40)
 
     // ⚡ When the user scrolls to the end twice
     const [loading, effects] = update(model, { type: 'MoreRequested' })
     const [again, moreEffects] = update(loading, { type: 'MoreRequested' })
 
     // ✅ Then only one request goes out
-    expect(effects).toEqual([{ type: 'FetchMore', generation: 1, filters: emptyFilters, cursor: 'next-1' }])
+    expect(effects).toEqual([{ type: 'FetchMore', generation: 1, filters: emptyFilters, cursor: 40 }])
     expect(again).toBe(loading)
     expect(moreEffects).toEqual([])
   })
@@ -138,7 +135,7 @@ describe('events update', () => {
   it('appends an older page without duplicates', () => {
     // 📦 Given a slice that loads more
     const shared = makeEvent(t(10))
-    const model = update(loaded([makeEvent(t(20)), shared], 'next-1'), { type: 'MoreRequested' })[0]
+    const model = update(loaded([makeEvent(t(20)), shared], 40), { type: 'MoreRequested' })[0]
     const older = makeEvent(t(5))
 
     // ⚡ When the page arrives with a row that is already shown
@@ -179,7 +176,7 @@ describe('events update', () => {
   it('restarts a stream that the browser gave up on from the last cursor', () => {
     // 📦 Given a stream that saw one event and then closed for good
     const live = update(loaded(), { type: 'StreamOpened', generation: 1 })[0]
-    const seen = update(live, { type: 'StreamEventReceived', generation: 1, event: makeEvent(t(40)), cursor: 'c-40' })[0]
+    const seen = update(live, { type: 'StreamEventReceived', generation: 1, event: makeEvent(t(40)), seq: 52 })[0]
     const [offline, closeEffects] = update(seen, { type: 'StreamDropped', generation: 1, closed: true })
 
     // ⚡ When the user asks to reconnect
@@ -189,7 +186,7 @@ describe('events update', () => {
     expect(offline.stream).toBe('offline')
     expect(closeEffects).toEqual([{ type: 'CloseStream' }])
     expect(next.stream).toBe('reconnecting')
-    expect(effects).toEqual([{ type: 'OpenStream', generation: 1, filters: emptyFilters, after: 'c-40' }])
+    expect(effects).toEqual([{ type: 'OpenStream', generation: 1, filters: emptyFilters, after: 52 }])
   })
 
   it('retries a failed first page under a new generation', () => {

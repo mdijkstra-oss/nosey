@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -104,11 +104,11 @@ func TestHubSendsEventsToMatchingStreamsOnly(t *testing.T) {
 	hub.OnEvent(context.Background(), idB)
 	gotS1, gotAll := drain(s1.Messages()), drain(all.Messages())
 
-	// ✅ Then the filtered stream gets the s1 event only, with its seq cursor as id
+	// ✅ Then the filtered stream gets the s1 event only, with its seq as id
 	if len(gotS1) != 1 || len(gotAll) != 2 {
 		t.Fatalf("filtered got %d, unfiltered got %d", len(gotS1), len(gotAll))
 	}
-	if e, ok := gotS1[0].Data.(dashboard.Event); !ok || e.ID != idA || gotS1[0].ID != dashboard.NewSeqCursor(10).String() {
+	if e, ok := gotS1[0].Data.(dashboard.Event); !ok || e.ID != idA || gotS1[0].ID != "10" {
 		t.Errorf("message = %+v", gotS1[0])
 	}
 }
@@ -160,7 +160,7 @@ func TestStreamSendsBacklogThenLiveRows(t *testing.T) {
 	hub := dashboard.NewHub(store, quietLog())
 	srv := streamServer(store, hub, dashboard.Config{})
 	t.Cleanup(srv.Close)
-	stream := openStream(t, srv, url.Values{"after": {dashboard.NewSeqCursor(205).String()}}.Encode(), nil)
+	stream := openStream(t, srv, url.Values{"after": {"205"}}.Encode(), nil)
 
 	// ⚡ When the backlog row is notified again and a new row arrives
 	hub.OnEvent(context.Background(), idA)
@@ -186,11 +186,9 @@ func TestStreamPrefersLastEventID(t *testing.T) {
 	hub := dashboard.NewHub(store, quietLog())
 	srv := streamServer(store, hub, dashboard.Config{})
 	t.Cleanup(srv.Close)
-	lastID := dashboard.NewSeqCursor(1000).String()
-	after := dashboard.NewSeqCursor(2000).String()
 
 	// ⚡ When the browser reconnects
-	openStream(t, srv, url.Values{"after": {after}}.Encode(), map[string][]string{"Last-Event-Id": {lastID}})
+	openStream(t, srv, url.Values{"after": {"2000"}}.Encode(), map[string][]string{"Last-Event-Id": {"1000"}})
 
 	// ✅ Then the backlog starts at Last-Event-ID
 	if len(store.afters) == 0 || store.afters[0] != 1000-dashboard.ResumeOverlap {
@@ -204,7 +202,7 @@ func TestStreamPings(t *testing.T) {
 	hub := dashboard.NewHub(store, quietLog())
 	srv := streamServer(store, hub, dashboard.Config{})
 	t.Cleanup(srv.Close)
-	stream := openStream(t, srv, "", nil)
+	stream := openStream(t, srv, url.Values{"after": {"0"}}.Encode(), nil)
 
 	// ⚡ When nothing happens for a while
 	var pings int
@@ -233,19 +231,19 @@ func TestStreamSendsTheBacklogInPagesUntilCaughtUp(t *testing.T) {
 	hub := dashboard.NewHub(store, quietLog())
 	srv := streamServer(store, hub, dashboard.Config{BacklogPage: 2})
 	t.Cleanup(srv.Close)
-	stream := openStream(t, srv, url.Values{"after": {dashboard.NewSeqCursor(0).String()}}.Encode(), nil)
+	stream := openStream(t, srv, url.Values{"after": {"0"}}.Encode(), nil)
 
 	// ⚡ When the backlog is read and a new row arrives after it
 	backlog := stream.next(5, 2*time.Second)
 	hub.OnEvent(context.Background(), idA)
 	live := stream.next(1, 2*time.Second)
 
-	// ✅ Then all five rows come in seq order with their seq cursor as id, then the live row
+	// ✅ Then all five rows come in seq order with their seq as id, then the live row
 	if len(backlog) != 5 || len(live) != 1 {
 		t.Fatalf("backlog %d, live %d", len(backlog), len(live))
 	}
 	for i, m := range backlog {
-		if m.ID != dashboard.NewSeqCursor(int64(i+1)).String() {
+		if m.ID != strconv.Itoa(i+1) {
 			t.Errorf("message %d id = %q", i, m.ID)
 		}
 	}
@@ -254,26 +252,6 @@ func TestStreamSendsTheBacklogInPagesUntilCaughtUp(t *testing.T) {
 	}
 	if want := []int64{0, 2, 4}; fmt.Sprint(store.afters) != fmt.Sprint(want) {
 		t.Errorf("backlog queries started at %v, want %v", store.afters, want)
-	}
-}
-
-func TestStreamRefusesAPageCursor(t *testing.T) {
-	// 📦 Given a cursor of GET /v1/events paging, which is not a stream position
-	store := newFakeStore()
-	srv := streamServer(store, dashboard.NewHub(store, quietLog()), dashboard.Config{})
-	t.Cleanup(srv.Close)
-	pageCursor := dashboard.EventCursor{At: at, ID: idA}.String()
-	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/v1/events/stream?"+url.Values{"after": {pageCursor}}.Encode(), nil)
-
-	// ⚡ When a stream starts from it
-	resp, err := srv.Client().Do(req)
-	if err == nil {
-		_ = resp.Body.Close()
-	}
-
-	// ✅ Then it gets 422
-	if err != nil || resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("resp %v, err %v", resp, err)
 	}
 }
 

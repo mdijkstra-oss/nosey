@@ -47,7 +47,7 @@ describe('sessions update', () => {
   it('pages with the cursor and merges the result', () => {
     // 📦 Given a first page with a next cursor
     const a = makeSession({ session_id: 'a' })
-    const model = update(init()[0], { type: 'FirstPageLoaded', generation: 1, page: { items: [a], next_cursor: 'n1' } })[0]
+    const model = update(init()[0], { type: 'FirstPageLoaded', generation: 1, page: { items: [a], next_cursor: 8 } })[0]
 
     // ⚡ When more is requested and arrives
     const [loading, effects] = update(model, { type: 'MoreRequested' })
@@ -55,7 +55,7 @@ describe('sessions update', () => {
     const [next] = update(loading, { type: 'MorePageLoaded', generation: 1, page: { items: [a, b], next_cursor: null } })
 
     // ✅ Then the cursor was sent and b is added once
-    expect(effects).toEqual([{ type: 'FetchMore', generation: 1, cursor: 'n1' }])
+    expect(effects).toEqual([{ type: 'FetchMore', generation: 1, cursor: 8 }])
     expect(next.items.map((s) => s.session_id).sort()).toEqual(['a', 'b'])
     expect(next.nextCursor).toBeNull()
   })
@@ -63,7 +63,7 @@ describe('sessions update', () => {
   it('shows a failed older page and clears it on retry', () => {
     // 📦 Given a loaded first page with a cursor and an older page in flight
     const a = makeSession({ session_id: 'a' })
-    const model = update(init()[0], { type: 'FirstPageLoaded', generation: 1, page: { items: [a], next_cursor: 'n1' } })[0]
+    const model = update(init()[0], { type: 'FirstPageLoaded', generation: 1, page: { items: [a], next_cursor: 8 } })[0]
     const [loading] = update(model, { type: 'MoreRequested' })
 
     // ⚡ When the older page fails and the user retries
@@ -75,7 +75,7 @@ describe('sessions update', () => {
     expect(failed.status).toBe('ready')
     expect(failed.items).toEqual([a])
     expect(retrying.moreError).toBeNull()
-    expect(effects).toEqual([{ type: 'FetchMore', generation: 1, cursor: 'n1' }])
+    expect(effects).toEqual([{ type: 'FetchMore', generation: 1, cursor: 8 }])
   })
 
   it('orders live sessions first, then by start time, newest first', () => {
