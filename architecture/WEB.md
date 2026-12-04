@@ -48,6 +48,8 @@ The gateway asks for the login before a request reaches the web container or the
 5. When the filters change, close the stream and start again at step 1.
 6. When `EventSource` reconnects, load `GET /v1/sessions` again.
 
+The stream polls the database once a second (`BACKEND.md`, Live updates). A new event or a session change therefore shows after about 1 second.
+
 ## Replay
 
 The brief asks for a player, not a static list: play, pause, scrub, in the original order and at the original pace.

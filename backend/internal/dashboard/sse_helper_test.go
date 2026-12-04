@@ -30,9 +30,10 @@ func newRouter(api *dashboard.API) http.Handler {
 // streamServer must be closed with t.Cleanup before any stream opens: cleanups
 // run last-in first-out, so the streams end before Close waits for them. The
 // short ping lets openStream see when the stream is live.
-func streamServer(store dashboard.Store, hub *dashboard.Hub, cfg dashboard.Config) *httptest.Server {
+func streamServer(store dashboard.Store, cfg dashboard.Config) *httptest.Server {
 	cfg.Ping = 20 * time.Millisecond
-	return httptest.NewServer(newRouter(dashboard.NewAPI(store, hub, cfg, quietLog())))
+	cfg.Poll = 10 * time.Millisecond
+	return httptest.NewServer(newRouter(dashboard.NewAPI(store, cfg, quietLog())))
 }
 
 type sseMessage struct {
@@ -46,8 +47,8 @@ type sseStream struct {
 	live     chan struct{}
 }
 
-// openStream returns once the first ping arrived. The stream sends it after it
-// subscribed to the hub and sent the backlog, so a row notified later reaches it.
+// openStream returns once the first ping arrived. The stream sends it after its
+// first read, so a row that commits later reaches it on a later poll.
 func openStream(t *testing.T, srv *httptest.Server, query string, header http.Header) *sseStream {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -113,8 +114,8 @@ func (s *sseStream) next(n int, timeout time.Duration) []sseMessage {
 	return s.nextMatching(n, timeout, func(sseMessage) bool { return true })
 }
 
-// nextMatching is next for the messages keep accepts. Test packages share one
-// database, so a stream also sees the rows and session changes of other tests.
+// nextMatching is next for the messages keep accepts. Tests share one
+// database, so a stream also sees the session changes of other tests.
 func (s *sseStream) nextMatching(n int, timeout time.Duration, keep func(sseMessage) bool) []sseMessage {
 	var got []sseMessage
 	deadline := time.After(timeout)

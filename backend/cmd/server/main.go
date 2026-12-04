@@ -48,17 +48,11 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	webhookSlice := webhook.New(pool, []byte(cfg.WebhookSecret), log)
-	dashboardSlice := dashboard.New(pool, dashboard.Config{}, log)
-	go func() {
-		// pgxlisten returns early only for a setup error (no Connect, no handlers).
-		if err := dashboardSlice.Listen(ctx); err != nil && ctx.Err() == nil {
-			log.Error("listen stopped", slog.String("error", err.Error()))
-		}
-	}()
+	dashboardSlice := dashboard.New(pool, dashboard.Config{Shutdown: ctx.Done()}, log)
 
 	ln, err := net.Listen("tcp", ":"+cfg.Port)
 	if err != nil {
 		return err
 	}
-	return serve(ctx, log, ln, newRouter(log, cfg.APIDocs, health.New(), webhookSlice, ingestSlice, dashboardSlice), dashboardSlice.CloseStreams)
+	return serve(ctx, log, ln, newRouter(log, cfg.APIDocs, health.New(), webhookSlice, ingestSlice, dashboardSlice))
 }

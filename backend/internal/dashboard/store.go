@@ -3,20 +3,14 @@ package dashboard
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/wiretime"
 )
-
-// BacklogPage is the number of rows per backlog query. A stream sends pages
-// until it has caught up, then goes live (BACKEND.md, Live updates).
-const BacklogPage = 500
 
 const maxFacetValues = 50
 
@@ -25,13 +19,13 @@ type Store interface {
 	Sessions(ctx context.Context, q SessionQuery) (SessionsPage, error)
 	Events(ctx context.Context, q EventQuery) (EventsPage, error)
 	Facets(ctx context.Context, f EventFilter) (Facets, error)
-	// EventsAfter returns the rows with seq greater than after, in seq order, for a stream start.
+	// EventsAfter returns the rows with seq greater than after, in seq order.
 	EventsAfter(ctx context.Context, f EventFilter, after int64, limit int) ([]Event, error)
-	Event(ctx context.Context, id string) (Event, error)
-	Session(ctx context.Context, id string) (Session, error)
+	// SessionChangesAfter returns the sessions with change_seq greater than after, in change_seq order.
+	SessionChangesAfter(ctx context.Context, after int64, limit int) ([]Session, error)
+	// LatestSessionChanges returns the limit sessions that changed last.
+	LatestSessionChanges(ctx context.Context, limit int) ([]Session, error)
 }
-
-var ErrNotFound = errors.New("not found")
 
 // pgStore is the Store on the app role pool.
 type pgStore struct{ pool *pgxpool.Pool }
@@ -39,19 +33,11 @@ type pgStore struct{ pool *pgxpool.Pool }
 // Pagination is keyset only (BACKEND.md, Query rules): each page starts at an
 // index position, so it costs the same at any depth.
 
-const sessionColumns = "session_id, space_id, started_at, ended_at, seq"
+const sessionColumns = "session_id, space_id, started_at, ended_at, seq, change_seq"
 
 func (s *pgStore) Sessions(ctx context.Context, q SessionQuery) (SessionsPage, error) {
-	sql, args, err := psql.Select(sessionColumns).From("sessions").Where(q.where()).
-		OrderBy("seq DESC").Limit(uint64(q.Limit + 1)).ToSql()
-	if err != nil {
-		return SessionsPage{}, err
-	}
-	rows, err := s.pool.Query(ctx, sql, args...)
-	if err != nil {
-		return SessionsPage{}, err
-	}
-	items, err := pgx.CollectRows(rows, scanSession)
+	items, err := s.querySessions(ctx, psql.Select(sessionColumns).From("sessions").Where(q.where()).
+		OrderBy("seq DESC").Limit(uint64(q.Limit+1)))
 	if err != nil {
 		return SessionsPage{}, err
 	}
@@ -60,16 +46,26 @@ func (s *pgStore) Sessions(ctx context.Context, q SessionQuery) (SessionsPage, e
 	return page, nil
 }
 
-func (s *pgStore) Session(ctx context.Context, id string) (Session, error) {
-	rows, err := s.pool.Query(ctx, "SELECT "+sessionColumns+" FROM sessions WHERE session_id = $1", id)
+func (s *pgStore) SessionChangesAfter(ctx context.Context, after int64, limit int) ([]Session, error) {
+	return s.querySessions(ctx, psql.Select(sessionColumns).From("sessions").
+		Where(sq.Gt{"change_seq": after}).OrderBy("change_seq ASC").Limit(uint64(limit)))
+}
+
+func (s *pgStore) LatestSessionChanges(ctx context.Context, limit int) ([]Session, error) {
+	return s.querySessions(ctx, psql.Select(sessionColumns).From("sessions").
+		OrderBy("change_seq DESC").Limit(uint64(limit)))
+}
+
+func (s *pgStore) querySessions(ctx context.Context, sel sq.SelectBuilder) ([]Session, error) {
+	sql, args, err := sel.ToSql()
 	if err != nil {
-		return Session{}, err
+		return nil, err
 	}
-	sess, err := pgx.CollectExactlyOneRow(rows, scanSession)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Session{}, ErrNotFound
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
 	}
-	return sess, err
+	return pgx.CollectRows(rows, scanSession)
 }
 
 func scanSession(row pgx.CollectableRow) (Session, error) {
@@ -78,7 +74,7 @@ func scanSession(row pgx.CollectableRow) (Session, error) {
 		started time.Time
 		ended   *time.Time
 	)
-	if err := row.Scan(&s.SessionID, &s.SpaceID, &started, &ended, &s.Seq); err != nil {
+	if err := row.Scan(&s.SessionID, &s.SpaceID, &started, &ended, &s.Seq, &s.ChangeSeq); err != nil {
 		return Session{}, err
 	}
 	s.StartedAt = wiretime.New(started)
@@ -134,21 +130,6 @@ func (s *pgStore) EventsAfter(ctx context.Context, f EventFilter, after int64, l
 	return s.queryEvents(ctx, psql.Select(eventColumns).From("audit_events").
 		Where(f.where(FacetNone)).Where(sq.Gt{"seq": after}).
 		OrderBy("seq ASC").Limit(uint64(limit)))
-}
-
-func (s *pgStore) Event(ctx context.Context, id string) (Event, error) {
-	key, err := uuid.Parse(id)
-	if err != nil {
-		return Event{}, ErrNotFound
-	}
-	items, err := s.queryEvents(ctx, psql.Select(eventColumns).From("audit_events").Where(sq.Expr("id = ?::uuid", key.String())))
-	if err != nil {
-		return Event{}, err
-	}
-	if len(items) == 0 {
-		return Event{}, ErrNotFound
-	}
-	return items[0], nil
 }
 
 func (s *pgStore) queryEvents(ctx context.Context, sel sq.SelectBuilder) ([]Event, error) {

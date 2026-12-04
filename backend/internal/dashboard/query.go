@@ -2,7 +2,6 @@ package dashboard
 
 import (
 	"slices"
-	"strconv"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
@@ -85,21 +84,6 @@ func (q StreamQuery) start() int64 {
 		return q.LastEventID
 	}
 	return q.After
-}
-
-// Matches applies the filter to one event in memory, for the live stream.
-func (f EventFilter) Matches(e Event) bool {
-	return matchAny(f.SessionIDs, e.SessionID) &&
-		matchAny(f.Kinds, string(e.Kind)) &&
-		matchAny(f.Hosts, e.Host) &&
-		matchAny(f.PathPatterns, e.PathPattern) &&
-		matchAny(f.Sensitive, strconv.FormatBool(e.IsSensitive)) &&
-		(f.From.IsZero() || !e.OccurredAt.Before(f.From)) &&
-		(f.To.IsZero() || e.OccurredAt.Before(f.To))
-}
-
-func matchAny(allowed []string, v string) bool {
-	return len(allowed) == 0 || slices.Contains(allowed, v)
 }
 
 // Facet names a filter that is also a facet. The column names come from this

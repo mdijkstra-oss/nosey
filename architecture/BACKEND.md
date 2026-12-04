@@ -15,9 +15,9 @@ backend/
     health/            GET /healthz
     webhook/           POST /webhooks/webfuse
     ingest/            POST /v1/events, URL handling
-    dashboard/         sessions, events, facets, SSE stream, LISTEN connection
+    dashboard/         sessions, events, facets, SSE stream
     wiretime/          the wire time format, shared by ingest and dashboard
-    migrations/        embedded goose migrations (00001_init.sql, 00002_audit_event_seq.sql, 00003_seq_cursors.sql), grants.sql, Run
+    migrations/        embedded goose migrations (00001_init.sql to 00004_session_change_seq.sql), grants.sql, Run
     postgres/          Connect: a pool, after a wait with backoff until the database answers
     pgtest/            test helper: a migrated test database per role, or a skip
   analyzers/
@@ -30,11 +30,11 @@ backend/
 ```
 
 - One package per feature under `internal/`. Each slice holds its own Huma operations, storage and types. A slice has a `Register(huma.API)` method. `cmd/server` calls it.
-- Each slice builds its Postgres store from the app pool: `ingest.New(pool, cfg, log)`, `webhook.New(pool, secret, log)`, `dashboard.New(pool, cfg, log)`. The dashboard also owns the LISTEN connection. `cmd/server` runs its `Listen(ctx)` in a goroutine.
-- On `SIGTERM` the server stops new connections and waits up to 10 seconds for open requests. Request contexts do not end at shutdown, so an ingest or webhook write that is in flight commits. `dashboard.CloseStreams` ends the open SSE streams at the start of the shutdown. 🧪 `TestShutdownLetsAnInFlightWriteFinish`
-- Tests replace a store through the `export_test.go` file of the slice (`NewWithStore`, or `NewAPI` and `NewHub` in `dashboard`). These seams are not in the production build.
+- Each slice builds its Postgres store from the app pool: `ingest.New(pool, cfg, log)`, `webhook.New(pool, secret, log)`, `dashboard.New(pool, cfg, log)`.
+- On `SIGTERM` the server stops new connections and waits up to 10 seconds for open requests. Request contexts do not end at shutdown, so an ingest or webhook write that is in flight commits. The open SSE streams end when the shutdown starts (`dashboard.Config.Shutdown`). 🧪 `TestShutdownLetsAnInFlightWriteFinish`, `TestStreamEndsAtShutdown`
+- Tests replace a store through the `export_test.go` file of the slice (`NewWithStore`, or `NewAPI` in `dashboard`). These seams are not in the production build.
 - The import rules are in `backend/.go-arch-lint.yml` only. Summary: a slice imports the shared package `wiretime` only (and `pgtest` in tests). A shared package imports no slice. Only `cmd/` and `migrations` import `postgres`. Only `cmd/` imports slices.
-- Libraries do the plumbing: Huma v2 on chi (routing, input parsing, validation, errors, SSE), `Masterminds/squirrel` (SQL builder), `caarlos0/env` (config), `rs/cors`, `tollbooth` (rate limits), `pgxlisten` (LISTEN), `cenkalti/backoff` (start retries), `pressly/goose` (migrations).
+- Libraries do the plumbing: Huma v2 on chi (routing, input parsing, validation, errors, SSE), `Masterminds/squirrel` (SQL builder), `caarlos0/env` (config), `rs/cors`, `tollbooth` (rate limits), `cenkalti/backoff` (start retries), `pressly/goose` (migrations).
 - A slice that needs a capability from another slice declares a small interface. `cmd/server` injects the implementation.
 - The Go version is the latest stable release at build time, pinned with the `toolchain` line in `go.mod`.
 
@@ -107,7 +107,7 @@ The docs say: the signature is HMAC-SHA256 with the webhook secret, it is in the
 - `started`: `INSERT INTO sessions … ON CONFLICT (session_id) DO NOTHING`.
 - `ended`: `INSERT INTO sessions … ON CONFLICT (session_id) DO UPDATE SET ended_at = EXCLUDED.ended_at WHERE sessions.ended_at IS NULL`, with `ended_at = COALESCE(data.end_time, envelope created_at)`. An ended session therefore always gets an end time.
 - The `ended` payload holds `session_id`, `space_id` and `started_at`, so it can create the row. Repeats and any delivery order end in the same state.
-- After a session write, the handler runs `NOTIFY nosey_sessions, '<session_id>'` (see Live updates).
+- An end sets `change_seq = nextval('sessions_change_seq')`. An insert draws it from the column default. The streams poll by `change_seq` (see Live updates).
 
 ## Session authentication
 
@@ -287,19 +287,28 @@ CREATE UNIQUE INDEX sessions_by_seq ON sessions (seq);
 CREATE INDEX audit_events_by_session_and_seq ON audit_events (session_id, seq);
 DROP INDEX sessions_by_start_time, open_sessions_by_start_time, audit_events_by_time, audit_events_by_session_and_time;
 
+-- 00004_session_change_seq.sql
+CREATE SEQUENCE sessions_change_seq;
+ALTER TABLE sessions ADD COLUMN change_seq bigint NOT NULL DEFAULT nextval('sessions_change_seq');
+ALTER SEQUENCE sessions_change_seq OWNED BY sessions.change_seq;
+CREATE UNIQUE INDEX sessions_by_change_seq ON sessions (change_seq);
+
 REVOKE ALL ON sessions, webhook_deliveries, audit_events FROM PUBLIC;
 REVOKE ALL ON sessions, webhook_deliveries, audit_events FROM nosey_app;
 GRANT SELECT, INSERT              ON sessions           TO nosey_app;
-GRANT UPDATE (ended_at)           ON sessions           TO nosey_app;
+GRANT UPDATE (ended_at, change_seq) ON sessions         TO nosey_app;
 GRANT SELECT, INSERT              ON webhook_deliveries TO nosey_app;
 GRANT SELECT, INSERT              ON audit_events       TO nosey_app;
 REVOKE ALL ON SEQUENCE audit_events_seq_seq, sessions_seq_seq FROM PUBLIC, nosey_app;
+REVOKE ALL ON SEQUENCE sessions_change_seq FROM PUBLIC, nosey_app;
+GRANT USAGE ON SEQUENCE sessions_change_seq TO nosey_app;
 ```
 
 - The grants are in `internal/migrations/grants.sql`, not in a goose migration. They run on every start, after the migrations. A grant that drifted (for example from a Scaleway privilege change) is reset at the next start.
-- `nosey_app` can change only `sessions.ended_at`. It cannot change or delete an audit row or a delivery row.
+- `nosey_app` can change only `sessions.ended_at` and `sessions.change_seq`. It cannot change or delete an audit row or a delivery row.
 - `session_id`, `space_id` and `sequence_id` are `text`, because the Webfuse docs do not state the id formats.
 - `seq` is the page cursor (Log queries) and, on `audit_events`, the stream position (Live updates). It is an identity column, so an `INSERT` by `nosey_app` draws from its sequence without a grant on the sequence.
+- `change_seq` is the stream position of a session. Each insert and each end draws a new value. It is not an identity column, because an update must draw a new value too. So `nosey_app` has `USAGE` on its sequence.
 - `payload` holds the validated, redacted event body. The columns hold the fields that queries filter on.
 
 ### Migration at start
@@ -417,8 +426,16 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 - Takes the same filters as `GET /v1/events`, plus `after=<seq>`. `after` is required. `after=0` sends every matching row first.
 - `after`, `Last-Event-ID` and the `id:` of each message are the same number: `audit_events.seq`, the number that `GET /v1/events` uses as cursor.
 - Start position: the `Last-Event-ID` header if present, else `after`. The client passes `head_cursor` from its first REST page as `after`, so no row is lost between the REST page and the stream. `EventSource` cannot set `Last-Event-ID` on its first connection, which is why `after` exists.
-- From a start position `n`, the backend sends the matching rows with `seq > n - 200` (`dashboard.ResumeOverlap`), in `seq` order, in pages of 500 until a page comes back short. Then it continues live. Live messages that arrive meanwhile wait in the stream buffer.
-- Why the overlap: concurrent inserts draw `seq` in one order and can commit in another. A row with a lower `seq` can commit after the client saw a higher one. The overlap sends such a row on the next start. The cost is that the client gets up to 200 `seq` values again. It drops rows it already holds by `id` (`WEB.md`). A row that commits more than 200 `seq` values out of order is still missed.
+
+Polling:
+
+- Each stream polls the database once a second (`dashboard.PollInterval`). Each poll reads the matching `audit_events` with `seq` above the window start, and all `sessions` with `change_seq` above the window start. It reads in pages of 500 (`dashboard.StreamPage`) until a page comes back short.
+- The window starts 200 values below the newest one the stream sent (`dashboard.ResumeOverlap`). The stream keeps the keys and values it sent inside the window and skips them. A session gets a new `change_seq` at its end, so the stream sends it again then.
+- Why the window: concurrent writes draw `seq` in one order and can commit in another. A row with a lower `seq` can commit after the stream read a higher one. The next poll sends it. A row that commits more than 200 values out of order is missed.
+- The first event poll starts at `n - 200` for start position `n`. The client gets up to 200 `seq` values again and drops the rows it already holds by `id` (`WEB.md`).
+- The first session read takes the 200 newest session changes and counts them as sent, because the client loaded the sessions before it opened the stream.
+- A stream holds no state outside its request, so this works with more than one instance and needs no connection between requests.
+- The stream ends when the request ends or when the server shuts down (`dashboard.Config.Shutdown`). A database error ends the stream. The browser then reconnects with `Last-Event-ID`.
 
 Messages:
 
@@ -435,21 +452,10 @@ data: <session JSON, same shape as one item of GET /v1/sessions>
 
 - `audit_event` messages respect the filters. `session` messages go to every open stream, whatever its filters.
 - A `session` message has no `id:` line, so `Last-Event-ID` stays the `seq` of the last event row.
-- Live messages come in commit order, so the `id:` values are not always increasing. The overlap covers this too.
+- A row that commits late comes after rows with a higher `seq`, so the `id:` values are not always increasing.
 - The stream sends `: ping` every 15 seconds, so proxies do not close an idle connection.
-- After a reconnect, the client loads `GET /v1/sessions` again, because the stream does not resend missed `session` messages.
-
-Fan-out:
-
-- After an insert, `ingest` runs `NOTIFY nosey_events, '<id>'`. `webhook` runs `NOTIFY nosey_sessions, '<session_id>'`. The payload is the key only (Postgres caps a payload at 8000 bytes).
-- Each backend instance holds one `LISTEN` connection, reads the row and pushes it to the matching open streams. This works with more than one instance.
+- After a reconnect, the client loads `GET /v1/sessions` again, because a new stream does not send the session changes from before it opened.
 - Each stream is one goroutine on `huma/v2/sse`. It clears the read deadline for its own request. The sse package sets a 5 s write deadline per message, so a stuck client does not hold the stream. The server `WriteTimeout` still applies to normal requests.
-
-The hub closes streams instead of losing rows. A closed stream makes the browser reconnect with `Last-Event-ID`, and the backlog sends what the stream missed:
-
-- `pgxlisten` holds the `LISTEN` connection and reconnects 2 seconds after it drops. `NOTIFY` messages sent while it was down are lost, so each time `LISTEN` is in place again the hub closes every open stream.
-- When the hub cannot read a notified row for a reason other than "not found", it closes every open stream.
-- A stream that falls 256 messages behind is closed.
 - The Scaleway container timeout cuts each stream after 300 seconds. The browser reconnects by itself with `Last-Event-ID`.
 
 ## Local development

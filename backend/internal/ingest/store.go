@@ -41,31 +41,21 @@ func (s *pgStore) LiveSession(ctx context.Context, sessionID string) (time.Time,
 	return started, err == nil, err
 }
 
-// insertEvent notifies in the same statement, so the NOTIFY is sent exactly
-// when the row commits, and a repeat (no row returned) sends none.
 const insertEvent = `
-WITH inserted AS (
-    INSERT INTO audit_events
-        (session_id, client_event_id, kind, occurred_at, host, path, path_pattern, is_sensitive, payload)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
-    ON CONFLICT (session_id, client_event_id) DO NOTHING
-    RETURNING id
-)
-SELECT pg_notify('nosey_events', id::text) FROM inserted`
+INSERT INTO audit_events
+    (session_id, client_event_id, kind, occurred_at, host, path, path_pattern, is_sensitive, payload)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
+ON CONFLICT (session_id, client_event_id) DO NOTHING`
 
 func (s *pgStore) Insert(ctx context.Context, rec Record) error {
 	payload, err := json.Marshal(rec.Payload)
 	if err != nil {
 		return err
 	}
-	rows, err := s.pool.Query(ctx, insertEvent,
+	_, err = s.pool.Exec(ctx, insertEvent,
 		rec.SessionID, rec.Payload.ID, string(rec.Payload.Kind), rec.OccurredAt,
 		rec.Location.Host, rec.Location.Path, rec.Location.PathPattern, rec.Location.Sensitive,
 		string(payload),
 	)
-	if err != nil {
-		return err
-	}
-	rows.Close()
-	return rows.Err()
+	return err
 }

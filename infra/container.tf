@@ -25,7 +25,6 @@ resource "scaleway_container" "backend" {
   image = local.backend_image
   port  = 8080
 
-  # Scale to zero would drop the LISTEN connection that feeds the live stream.
   min_scale = 1
   max_scale = 2
 
