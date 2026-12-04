@@ -6,9 +6,8 @@ Vue 3, TypeScript, Vite. Node is the current LTS, and pnpm is pinned with `packa
 
 ## Authentication
 
-- The static files are public. They hold no data and no secrets.
-- Every dashboard API call needs basic auth. The backend checks it (see `BACKEND.md`, Dashboard authentication).
-- The first API call gets `401` with `WWW-Authenticate: Basic`. The browser asks for the password once. After that, it sends the `Authorization` header on every same-origin request, the SSE stream included.
+- Every request except `/healthz` needs basic auth, the static files included. Caddy asks the backend with `forward_auth` to `GET /v1/auth`, so the credentials live in the backend only (see `BACKEND.md`, Dashboard authentication).
+- The first request gets `401` with `WWW-Authenticate: Basic`, so the browser asks for the password before it shows the page. After that, it sends the `Authorization` header on every same-origin request, the SSE stream included.
 
 ## Container
 
@@ -34,6 +33,12 @@ Vue 3, TypeScript, Vite. Node is the current LTS, and pnpm is pinned with `packa
 	}
 	handle /healthz {
 		respond 200
+	}
+	# The backend holds the dashboard credentials, so Caddy asks it before it serves anything.
+	@gated not path /healthz
+	forward_auth @gated {$BACKEND_PUBLIC_URL} {
+		uri /v1/auth
+		header_up Host {upstream_hostport}
 	}
 	@read_api {
 		path /v1/*

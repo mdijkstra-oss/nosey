@@ -50,6 +50,7 @@ The backend does not hold `WEBFUSE_SPACE_KEY`. No backend flow calls the Webfuse
 | `POST /webhooks/webfuse` | Webfuse | HMAC signature in `webhook-signature` | `200` |
 | `OPTIONS /v1/events` | browser preflight | none | `204` |
 | `POST /v1/events` | extension background | live session id in `X-Session-Id` | `201` |
+| `GET /v1/auth` | web container (`forward_auth`) | basic auth | `204` |
 | `GET /v1/sessions` | dashboard | basic auth | page of sessions |
 | `GET /v1/events` | dashboard | basic auth | page of events |
 | `GET /v1/events/facets` | dashboard | basic auth | counts per facet value |

@@ -49,6 +49,8 @@ func TestRoutes(t *testing.T) {
 		{"dashboard without auth", http.MethodGet, "/v1/events", false, http.StatusUnauthorized, false},
 		{"stream without auth", http.MethodGet, "/v1/events/stream", false, http.StatusUnauthorized, false},
 		{"facets without auth", http.MethodGet, "/v1/events/facets", false, http.StatusUnauthorized, false},
+		{"auth check without auth", http.MethodGet, "/v1/auth", false, http.StatusUnauthorized, false},
+		{"auth check with auth", http.MethodGet, "/v1/auth", true, http.StatusNoContent, false},
 		{"sessions with auth", http.MethodGet, "/v1/sessions", true, http.StatusOK, false},
 		{"wrong method", http.MethodDelete, "/v1/events", false, http.StatusMethodNotAllowed, false},
 	}

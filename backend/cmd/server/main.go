@@ -93,6 +93,9 @@ func newMux(cfg platform.Config, log *slog.Logger, s Slices) *http.ServeMux {
 		w.WriteHeader(http.StatusNoContent)
 	})))
 	mux.Handle("POST /v1/events", cors.Wrap(s.Ingest))
+	mux.Handle("GET /v1/auth", auth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})))
 	mux.Handle("GET /v1/sessions", auth(http.HandlerFunc(s.Logs.Sessions)))
 	mux.Handle("GET /v1/events", auth(http.HandlerFunc(s.Logs.Events)))
 	mux.Handle("GET /v1/events/facets", auth(http.HandlerFunc(s.Logs.Facets)))
