@@ -56,7 +56,7 @@ if touches '^(extension|packages)/|^backend/openapi\.json$|^pnpm-lock\.yaml$'; t
   for task in typecheck lint test; do
     pnpm --filter "{./extension}..." --filter "./packages/**" run --if-present "$task"
   done
-  BACKEND_PUBLIC_URL=https://nosey-api.mdijkstra.dev pnpm --filter "{./extension}..." run --if-present build
+  pnpm --filter "{./extension}..." run --if-present build
   gitleaks dir --redact --no-banner extension/build
 fi
 

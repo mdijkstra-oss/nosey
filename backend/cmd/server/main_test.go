@@ -55,17 +55,16 @@ func TestRoutes(t *testing.T) {
 		method string
 		path   string
 		want   int
-		cors   bool
 	}{
-		{"health check", http.MethodGet, "/healthz", http.StatusOK, false},
-		{"webhook checks its signature", http.MethodPost, "/webhooks/webfuse", http.StatusUnauthorized, false},
-		{"ingest preflight", http.MethodOptions, "/v1/events", http.StatusNoContent, true},
-		{"ingest checks the session", http.MethodPost, "/v1/events", http.StatusUnauthorized, true},
-		{"dashboard reads its query, with no login", http.MethodGet, "/v1/sessions?limit=0", http.StatusUnprocessableEntity, false},
-		{"no login route", http.MethodGet, "/v1/auth", http.StatusNotFound, false},
-		{"wrong method", http.MethodDelete, "/v1/events", http.StatusMethodNotAllowed, false},
-		{"no OpenAPI document", http.MethodGet, "/openapi.json", http.StatusNotFound, false},
-		{"no docs page", http.MethodGet, "/docs", http.StatusNotFound, false},
+		{"health check", http.MethodGet, "/healthz", http.StatusOK},
+		{"webhook checks its signature", http.MethodPost, "/webhooks/webfuse", http.StatusUnauthorized},
+		{"no ingest route", http.MethodPost, "/v1/events", http.StatusMethodNotAllowed},
+		{"no ingest preflight", http.MethodOptions, "/v1/events", http.StatusMethodNotAllowed},
+		{"dashboard reads its query, with no login", http.MethodGet, "/v1/sessions?limit=0", http.StatusUnprocessableEntity},
+		{"no login route", http.MethodGet, "/v1/auth", http.StatusNotFound},
+		{"wrong method", http.MethodDelete, "/v1/events", http.StatusMethodNotAllowed},
+		{"no OpenAPI document", http.MethodGet, "/openapi.json", http.StatusNotFound},
+		{"no docs page", http.MethodGet, "/docs", http.StatusNotFound},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -82,12 +81,12 @@ func TestRoutes(t *testing.T) {
 			// ⚡ When the request is served
 			h.ServeHTTP(rec, req)
 
-			// ✅ Then it reaches the documented handler, with CORS on ingest only and no login asked
+			// ✅ Then it reaches the documented handler, with no CORS header and no login asked
 			if rec.Code != tc.want {
 				t.Errorf("status = %d, want %d", rec.Code, tc.want)
 			}
-			if got := rec.Header().Get("Access-Control-Allow-Origin") != ""; got != tc.cors {
-				t.Errorf("CORS header present = %v, want %v", got, tc.cors)
+			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+				t.Errorf("CORS header = %q, want none", got)
 			}
 			if got := rec.Header().Get("WWW-Authenticate"); got != "" {
 				t.Errorf("WWW-Authenticate = %q, want none", got)
@@ -131,8 +130,8 @@ func TestConfigAppliesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if cfg.Port != "8080" || cfg.CORSOrigin != "*" {
-		t.Errorf("port %q, cors %q", cfg.Port, cfg.CORSOrigin)
+	if cfg.Port != "8080" {
+		t.Errorf("port %q", cfg.Port)
 	}
 	if !slices.Equal(cfg.SensitivePaths, []string{"/checkout", "/billing", "/settings"}) {
 		t.Errorf("sensitive paths = %v", cfg.SensitivePaths)

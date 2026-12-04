@@ -6,4 +6,3 @@ webfuse_extension_id = "2753"
 
 backend_image_tag = "b556081"
 
-backend_cors_origin = "https://extensions.surfly.online"

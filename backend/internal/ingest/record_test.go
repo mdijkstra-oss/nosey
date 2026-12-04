@@ -50,6 +50,23 @@ func TestRecordStoresTheEntryAtItsWebhookTime(t *testing.T) {
 	}
 }
 
+func TestRecordRedactsTheFormAction(t *testing.T) {
+	// 📦 Given a known session
+	store := &fakeStore{known: map[string]bool{"sLive": true}}
+	h := recorder(t, store)
+
+	// ⚡ When a form submit whose action holds a value is recorded
+	err := h.Record(context.Background(), entry(formWithSecretAction, "sLive"), created)
+
+	// ✅ Then the stored action keeps the query key only
+	if err != nil || len(store.inserted) != 1 {
+		t.Fatalf("err %v, stored %d", err, len(store.inserted))
+	}
+	if f, _ := store.inserted[0].Payload.Detail.(ingest.FormSubmitted); f.Form.Action == nil || *f.Form.Action != "https://shop.example.com/pay?card" {
+		t.Errorf("detail = %+v", store.inserted[0].Payload.Detail)
+	}
+}
+
 func TestRecordKeepsTheEventAsSent(t *testing.T) {
 	for _, body := range []string{validNavigation, validForm} {
 		t.Run(body[:60], func(t *testing.T) {

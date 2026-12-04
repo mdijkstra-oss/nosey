@@ -36,7 +36,7 @@ cat >"$stub_dir/Caddyfile" <<'EOF'
 	handle {
 		header Cache-Control "public, max-age=60"
 		header Content-Security-Policy "default-src *"
-		respond "{env.NAME} {method} {path} xff=[{header.X-Forwarded-For}] client=[{header.X-Nosey-Client-IP}] auth=[{header.Authorization}] host=[{host}]"
+		respond "{env.NAME} {method} {path} xff=[{header.X-Forwarded-For}] auth=[{header.Authorization}] host=[{host}]"
 	}
 }
 EOF
@@ -118,13 +118,11 @@ check "an asset asks for the login" 401 "" "$base/assets/index-1a2b3c.js"
 check "dashboard API asks for the login" 401 "" "$base/v1/sessions"
 check "dashboard API with the login goes to the backend" 200 "backend GET /v1/sessions" "${login[@]}" "$base/v1/sessions"
 check "API write with the login is refused" 405 "" "${login[@]}" --request DELETE "$base/v1/events"
-check "API POST other than ingest is refused" 405 "" "${login[@]}" --request POST "$base/v1/sessions"
-check "ingest needs no login" 200 "backend POST /v1/events" --request POST "$base/v1/events"
-check "ingest preflight needs no login" 200 "backend OPTIONS /v1/events" --request OPTIONS "$base/v1/events"
+check "API POST is refused" 405 "" "${login[@]}" --request POST "$base/v1/events"
+check "a POST to the old ingest path asks for the login" 401 "" --request POST "$base/v1/events"
+check "a preflight to the old ingest path asks for the login" 401 "" --request OPTIONS "$base/v1/events"
 check "webhook needs no login" 200 "backend POST /webhooks/webfuse" --request POST "$base/webhooks/webfuse"
 check "webhook path with GET asks for the login" 401 "" "$base/webhooks/webfuse"
-check "the client header is the X-Real-IP address, a sent value is overwritten" 200 "client=[203.0.113.9]" \
-  --header "X-Real-IP: 203.0.113.9" --header "X-Nosey-Client-IP: 192.0.2.66" --request POST "$base/v1/events"
 check "the backend gets no Authorization header" 200 "auth=[]" "${login[@]}" "$base/v1/sessions"
 check "web gets no Authorization header" 200 "auth=[]" "${login[@]}" "$base/"
 check "web gets its own host name" 200 "host=[$run_id-web]" "${login[@]}" "$base/"

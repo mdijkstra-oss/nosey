@@ -5,7 +5,7 @@ This file holds decisions that apply to more than one part of the monorepo. A de
 ## Platform context
 
 - Webfuse injects the extensions installed in a Space into every session of that Space. End users install nothing.
-- The extension calls the backend from the page, and Webfuse sends webhooks. So ingest and the webhook must be on public HTTPS, and ingest must send CORS headers. The gateway gives them the public entry (`GATEWAY.md`).
+- The extension writes key events to the Webfuse audit log, and Webfuse sends them and the session changes as webhooks (`BACKEND.md`, Events from the audit log). So the webhook must be on public HTTPS. The gateway gives it the public entry (`GATEWAY.md`).
 
 ## Code structure
 
@@ -21,11 +21,11 @@ The brief asks for key events. The extension sends two kinds: `form_submitted` a
 ## Security
 
 - The extension code is public. It holds no secrets.
-- The backend binds each event to a verified session, not to a user. CORS is not the security control for ingest. The session id is (`BACKEND.md`, Session authentication).
+- The backend binds each event to a session that a signed webhook created, not to a user (`BACKEND.md`, Events from the audit log).
 - The webhook signing secret stays on the server. The Webfuse Space API key stays in CI (extension deploy) and in `infra/.env`. No backend flow calls the Webfuse REST API, so the backend does not hold it.
 - The backend removes query values and fragments from URLs before it stores them, because the audit log is append-only.
 - The gateway is the only entry. The backend has no public endpoint. The web bucket website endpoint is public, but holds only the built files (`WEB.md`, Hosting).
-- The gateway asks for basic auth on the dashboard and the dashboard API (`GATEWAY.md`). Ingest and the webhook have their own checks, so they do not need it.
+- The gateway asks for basic auth on the dashboard and the dashboard API (`GATEWAY.md`). The webhook has its own check, the signature, so it does not need it.
 
 ## Configuration and secrets
 
@@ -59,8 +59,8 @@ The test layout rule and its checks are in `../AGENTS.md` (Tests).
 
 The Go types are the one source of the wire format. Huma builds `backend/openapi.json` from them. openapi-typescript generates `packages/api/openapi.d.ts` from that document.
 
-- Two boundaries use the generated types: the ingest API (extension to backend) and the dashboard API (backend to web).
-- Webfuse webhook payloads stay outside, because Webfuse owns that schema. Their types live in the backend webhook slice. Messages inside the extension stay outside too, because both ends are in one package.
+- Two boundaries use the generated types: the key event (extension to backend, through the Webfuse audit log) and the dashboard API (backend to web). The key event is in the document as the `client_log_entry` webhook, because Huma leaves out a schema that nothing refers to.
+- The Webfuse webhook envelope stays outside, because Webfuse owns that schema. Their types live in the backend webhook slice. Messages inside the extension stay outside too, because both ends are in one package.
 - Times are RFC 3339, UTC, with milliseconds (`backend/internal/wiretime`).
 - `@nosey/api` holds types only. No code from it goes into a bundle.
 - Each app's deploy job needs its `check` job, so a failed test stops the deploy. One person works on this repository, so there are no pull requests and no branch protection. The pre-push hook (`scripts/check.sh`) stops a push when a check fails (`AGENTS.md`, Enforcement tiers).

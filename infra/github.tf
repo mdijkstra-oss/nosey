@@ -27,7 +27,6 @@ locals {
       SCW_DEFAULT_REGION          = local.region
       SCW_REGISTRY_ENDPOINT       = scaleway_registry_namespace.main.endpoint
       WEB_BUCKET                  = scaleway_object_bucket.web.name
-      BACKEND_PUBLIC_URL          = local.backend_public_url
       WEBFUSE_API_BASE            = var.webfuse_api_base
       WEBFUSE_SPACE_ID            = var.webfuse_space_id
     },

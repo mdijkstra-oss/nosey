@@ -10,7 +10,7 @@ output "registry_endpoint" {
 
 output "backend_public_url" {
   value       = local.backend_public_url
-  description = "Public URL of the ingest and webhook routes, on the gateway. Known before the gateway exists. make webhook and the extension build read it."
+  description = "Public URL of the webhook route, on the gateway. Known before the gateway exists. make webhook reads it."
 }
 
 output "web_public_url" {

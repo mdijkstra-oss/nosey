@@ -29,9 +29,9 @@ export interface paths {
         };
         get: operations["list-events"];
         put?: never;
-        post: operations["post-event"];
+        post?: never;
         delete?: never;
-        options: operations["preflight-event"];
+        options?: never;
         head?: never;
         patch?: never;
         trace?: never;
@@ -101,7 +101,25 @@ export interface paths {
         trace?: never;
     };
 }
-export type webhooks = Record<string, never>;
+export interface webhooks {
+    client_log_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A key event in the data of a client_log_added webhook. The entry also holds session_id and space_id. */
+        post: operations["client-log-entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
 export interface components {
     schemas: {
         "dashboard.EventsPage": {
@@ -189,6 +207,7 @@ export interface components {
             /** Format: int64 */
             next_cursor: number | null;
         };
+        "ingest.Event": components["schemas"]["ingest.NavigationEvent"] | components["schemas"]["ingest.FormSubmittedEvent"];
         "ingest.Form": {
             action?: string;
             /** Format: int64 */
@@ -327,68 +346,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["dashboard.EventsPage"];
                 };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["v2.ErrorModel"];
-                };
-            };
-        };
-    };
-    "post-event": {
-        parameters: {
-            query?: never;
-            header: {
-                "X-Session-Id"?: string;
-                /** @description Extension clock when this request was sent. Only X-Sent-At minus at is used. */
-                "X-Sent-At": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ingest.NavigationEvent"] | components["schemas"]["ingest.FormSubmittedEvent"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["v2.ErrorModel"];
-                };
-            };
-        };
-    };
-    "preflight-event": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Error */
             default: {
@@ -560,6 +517,28 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["v2.ErrorModel"];
                 };
+            };
+        };
+    };
+    "client-log-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ingest.Event"];
+            };
+        };
+        responses: {
+            /** @description Stored, or dropped with a warning. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

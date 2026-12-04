@@ -71,13 +71,15 @@ Where a decision goes:
 **✅ Enforced**
 - `backend/openapi.json` is the OpenAPI document that Huma builds from the Go types. The committed file matches the routes. 🧪 `go test ./cmd/server` (`TestOpenAPIDocumentIsCommitted`)
 - `packages/api/openapi.d.ts` is generated from `backend/openapi.json` and matches it. 🚪 `web.yml` (`pnpm --filter @nosey/api generate`, then `git diff --exit-code`)
-- An ingest body with an unknown field fails (Huma `additionalProperties: false`). 🧪 `go test ./internal/ingest` (`TestHandlerRefusesBadBodies`)
+- A client log entry with an unknown field, other than `session_id` and `space_id`, is not stored (Huma `additionalProperties: false`). 🧪 `go test ./internal/ingest` (`TestRecordRefusesEntriesThatBreakARule`)
 - Every `kind` enum in `backend/openapi.json` lists exactly the values of the SQL `CHECK` on `audit_events.kind`. 🧪 `go test ./cmd/server` (`TestEveryKindEnumMatchesTheDatabaseCheck`)
 - A wire format change starts with a change to a Go type. A hand edit of `backend/openapi.json` or `packages/api/openapi.d.ts` fails the two checks above. 🧪 `TestOpenAPIDocumentIsCommitted`, 🚪 `web.yml`
 - In web, only `src/shared/api/` calls the backend: no `fetch`, `XMLHttpRequest`, `EventSource`, `WebSocket`, `ky` or `openapi-fetch` elsewhere. 🧹 ESLint (`web/eslint.config.ts`)
 
+- The extension calls no backend. Its manifest has no `host_permissions` and no `env`, and the background writes each key event with `log()`, without `fetch`. 🧪 Vitest (`record.test.ts`, `manifest.test.ts`)
+
 **⚠️ Not enforced**
-- The extension calls the backend through `openapi-fetch`, with paths, parameters and bodies from `@nosey/api`, never from its own declarations. 📝
+- The extension takes `KeyEvent` from `@nosey/api`, never from its own declarations. 📝
 
 ## Audit log
 
@@ -89,16 +91,16 @@ Where a decision goes:
 
 **✅ Enforced**
 - The repository and the extension build hold no secret values. 🚪 `gitleaks` on the repository (`repo.yml`) and on `extension/build/` (`extension.yml`), and the pre-commit hook
-- The backend validates every ingest request at runtime. 🧪 `go test ./internal/ingest` (`TestHandlerRefusesBadBodies`, `TestHandlerRefusals`)
-- Ingest sends the CORS headers from `BACKEND_CORS_ORIGIN`, and answers the preflight without auth. 🧪 `go test ./internal/ingest` (`TestCORS`)
-- A stored URL has no query values and no fragment. 🧪 `go test ./internal/ingest` (`TestRedact`, `TestHandlerStoresRedactedNavigation`)
+- The backend validates every client log entry at runtime. 🧪 `go test ./internal/ingest` (`TestRecordRefusesEntriesThatBreakARule`, `TestRecordReportsAnUnknownSession`)
+- A client log entry of an unknown session gets `503` while it is under 1 hour old, then `200`. Any other entry that cannot be stored gets `200`. 🧪 `go test ./internal/webhook` (`TestHandlerAnswersAClientLogItCannotStore`)
+- A stored event has `occurred_at` = the webhook `created_at`, and a repeat is stored once. 🧪 `go test ./cmd/server` (`TestClientLogBecomesOneAuditEventAtItsCreatedAt`)
+- A stored URL has no query values and no fragment. 🧪 `go test ./internal/ingest` (`TestRedact`, `TestRecordRedactsTheFormAction`, `TestRecordEndToEnd`)
 
 ## Gateway
 
 **✅ Enforced**
-- Every route returns `401` without valid basic auth, except `/healthz`, ingest (`OPTIONS` and `POST /v1/events`) and the webhook (`POST /webhooks/webfuse`). These do not ask for it. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
-- The backend gets `X-Nosey-Client-IP` from `X-Real-IP`, with any sent value overwritten, and no `Authorization` header. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
-- The backend keys the per-IP rate limit on `X-Nosey-Client-IP` only. 🧪 `go test ./internal/ingest` (`TestHandlerRateLimitsOnTheClientHeaderOnly`)
+- Every route returns `401` without valid basic auth, except `/healthz` and the webhook (`POST /webhooks/webfuse`). These do not ask for it. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
+- The backend gets no `Authorization` header. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
 - SSE passes the gateway unbuffered. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
 - Every dashboard path outside `/assets/` gets `/index.html` from the web bucket. `/assets/*` goes to the bucket unchanged. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
 - Dashboard files get the gateway CSP, `nosniff`, `Referrer-Policy` and `Cache-Control`, and no value from the bucket next to them. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
@@ -107,9 +109,6 @@ Where a decision goes:
 - The backend has no public endpoint and no custom domain. Only the gateway has a domain. 📝
 
 ## Configuration
-
-**✅ Enforced**
-- In the generated `manifest.json`, the `env` entry `backendUrl` and the `host_permissions` pattern have the same origin. 🧪 Vitest on the manifest generator
 
 **⚠️ Not enforced**
 - Every config name the code reads is in that app's `.env.example`. Target: 🚪 CI script

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sends a signed space.session.started webhook and about ten ingest events, so
-# the dashboard has data without Webfuse. ENDED=1 also sends the ended webhook.
+# Sends a signed space.session.started webhook and about ten key events as
+# signed client_log_added webhooks, so the dashboard has data without Webfuse. ENDED=1 also sends the ended webhook.
 #
 # Env: WEBFUSE_WEBHOOK_SECRET (required; read from backend/.env when unset), BASE_URL (default http://localhost:8080),
 #      SESSION_ID, SPACE_ID, EVENT_DELAY (seconds between events, default 1), ENDED.
@@ -63,19 +63,11 @@ send_webhook() {
   echo "webhook $category: $status"
 }
 
+# Webfuse adds space_id to the entry that log() wrote (BACKEND.md, Events from the audit log).
 send_event() {
-  local body=$1 status
-  status=$(curl -sS -o /dev/null -w '%{http_code}' \
-    -X POST "$BASE_URL/v1/events" \
-    -H 'Content-Type: application/json' \
-    -H "X-Session-Id: $SESSION_ID" \
-    -H "X-Sent-At: $STAMP" \
-    --data-binary "$body")
-  if [[ $status != 201 ]]; then
-    echo "event $body: HTTP $status" >&2
-    exit 1
-  fi
-  echo "event $status: $body"
+  local entry=$1
+  send_webhook space.session.client_log_added \
+    "$(printf '%s' "$entry" | sed "s/}\$/,\"session_id\":\"$SESSION_ID\",\"space_id\":$SPACE_ID}/")"
   sleep "$EVENT_DELAY"
 }
 

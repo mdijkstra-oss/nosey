@@ -1,13 +1,6 @@
 {
 	auto_https off
 	admin off
-	servers {
-		# Scaleway overwrites X-Real-IP with the caller's address. Its proxy
-		# addresses are not documented, so every peer is trusted. The risk is in
-		# GATEWAY.md (Client address).
-		trusted_proxies static 0.0.0.0/0 ::/0
-		client_ip_headers X-Real-IP
-	}
 }
 
 (backend) {
@@ -15,8 +8,6 @@
 		# The private endpoint routes on the Host header.
 		header_up Host {http.reverse_proxy.upstream.host}
 		header_up -Authorization
-		# Overwrites any incoming value. The backend keys its rate limit on it.
-		header_up X-Nosey-Client-IP {client_ip}
 	}
 }
 
@@ -58,14 +49,7 @@
 		respond 200
 	}
 
-	# Ingest and the webhook have their own checks: the session id and the signature.
-	@ingest {
-		path /v1/events
-		method OPTIONS POST
-	}
-	handle @ingest {
-		import backend
-	}
+	# The webhook has its own check: the signature.
 	@webhook {
 		path /webhooks/webfuse
 		method POST

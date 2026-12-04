@@ -1,62 +1,31 @@
 package ingest
 
 import (
-	"context"
 	"errors"
 	"log/slog"
-	"net/http"
+	"reflect"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/danielgtaylor/huma/v2/adapters/humachi"
-	"github.com/didip/tollbooth/v8"
-	"github.com/didip/tollbooth/v8/limiter"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/rs/cors"
-
-	"github.com/mdijkstra-oss/nosey/backend/internal/wiretime"
 )
 
-// MaxBodyBytes is the body limit from BACKEND.md (Limits).
-const MaxBodyBytes = 16 << 10
-
-// ClientIPHeader carries the client address that the gateway writes over any
-// incoming value. Scaleway documents no use of this name, so nothing between
-// the gateway and the backend sets it (GATEWAY.md, Client address).
-const ClientIPHeader = "X-Nosey-Client-IP"
-
-// Rate is a token bucket per key, in memory and per instance.
-type Rate struct {
-	PerSecond float64
-	Burst     int
-}
-
-var (
-	PerIPRate      = Rate{PerSecond: 20, Burst: 40}
-	PerSessionRate = Rate{PerSecond: 10, Burst: 30}
-)
-
-// Config sets the ingest handler. A zero PerIP, PerSession or Now means the default.
+// Config sets the event rules. A zero Now means time.Now.
 type Config struct {
 	SensitivePaths []string
-	CORSOrigin     string
-	PerIP          Rate
-	PerSession     Rate
 	Now            func() time.Time
 }
 
-// Handler serves POST /v1/events.
+// Handler holds the event rules. It has no route: the webhook slice gives it
+// each client log entry (BACKEND.md, Events from the audit log).
 type Handler struct {
-	store      Store
-	sensitive  []string
-	cors       *cors.Cors
-	perIP      *limiter.Limiter
-	perSession *limiter.Limiter
-	now        func() time.Time
-	log        *slog.Logger
+	store     Store
+	sensitive []string
+	now       func() time.Time
+	log       *slog.Logger
 }
 
-// New serves ingest on the app role pool.
+// New stores events on the app role pool.
 func New(pool *pgxpool.Pool, cfg Config, log *slog.Logger) (*Handler, error) {
 	return newHandler(&pgStore{pool: pool}, cfg, log)
 }
@@ -66,118 +35,32 @@ func newHandler(store Store, cfg Config, log *slog.Logger) (*Handler, error) {
 	if len(sensitive) == 0 {
 		return nil, errors.New("BACKEND_SENSITIVE_PATHS holds no path")
 	}
-	if cfg.PerIP == (Rate{}) {
-		cfg.PerIP = PerIPRate
-	}
-	if cfg.PerSession == (Rate{}) {
-		cfg.PerSession = PerSessionRate
-	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Handler{
-		store:     store,
-		sensitive: sensitive,
-		// No credentials: ingest authenticates with X-Session-Id, not cookies.
-		cors: cors.New(cors.Options{
-			AllowedOrigins: []string{cfg.CORSOrigin},
-			AllowedMethods: []string{http.MethodPost},
-			AllowedHeaders: []string{"Content-Type", "X-Session-Id", "X-Sent-At"},
-			MaxAge:         600,
-		}),
-		perIP:      tollbooth.NewLimiter(cfg.PerIP.PerSecond, nil).SetBurst(cfg.PerIP.Burst),
-		perSession: tollbooth.NewLimiter(cfg.PerSession.PerSecond, nil).SetBurst(cfg.PerSession.Burst),
-		now:        cfg.Now,
-		log:        log,
-	}, nil
+	return &Handler{store: store, sensitive: sensitive, now: cfg.Now, log: log}, nil
 }
 
-type postInput struct {
-	SessionID string             `header:"X-Session-Id"`
-	SentAt    wiretime.Timestamp `header:"X-Sent-At" required:"true" format:"date-time" doc:"Extension clock when this request was sent. Only X-Sent-At minus at is used."`
-	Body      Event
-}
-
-type sessionKey struct{}
-
-// Register adds POST and OPTIONS /v1/events. The middlewares run in the check
-// order of BACKEND.md (Session authentication): the cheap checks first, the
-// session lookup last, all before Huma reads and validates the body.
+// Register puts the event schema in the OpenAPI document, so the extension
+// takes its KeyEvent type from the Go types (ARCHITECTURE.md, Wire contract).
+// Huma leaves out a schema that nothing refers to, so a webhooks item refers
+// to it. It is the entry that Webfuse sends in client_log_added.
 func (h *Handler) Register(api huma.API) {
-	huma.Register(api, huma.Operation{
-		OperationID:   "post-event",
-		Method:        http.MethodPost,
-		Path:          "/v1/events",
-		DefaultStatus: http.StatusCreated,
-		MaxBodyBytes:  MaxBodyBytes,
-		Middlewares: huma.Middlewares{
-			h.applyCORS,
-			h.limitPerIP(api),
-			h.requireSession(api),
-		},
-	}, h.post)
-
-	huma.Register(api, huma.Operation{
-		OperationID:   "preflight-event",
-		Method:        http.MethodOptions,
-		Path:          "/v1/events",
-		DefaultStatus: http.StatusNoContent,
-		Middlewares:   huma.Middlewares{h.applyCORS},
-	}, func(context.Context, *struct{}) (*struct{}, error) { return nil, nil })
-}
-
-// applyCORS answers a real preflight with 204 itself and adds the CORS
-// headers to every other request.
-func (h *Handler) applyCORS(ctx huma.Context, next func(huma.Context)) {
-	r, w := humachi.Unwrap(ctx)
-	h.cors.ServeHTTP(w, r, func(http.ResponseWriter, *http.Request) { next(ctx) })
-}
-
-func (h *Handler) limitPerIP(api huma.API) func(huma.Context, func(huma.Context)) {
-	return func(ctx huma.Context, next func(huma.Context)) {
-		// Requests without the header share one key, so the limit still holds.
-		if tollbooth.LimitByKeys(h.perIP, []string{ctx.Header(ClientIPHeader)}) != nil {
-			_ = huma.WriteErr(api, ctx, http.StatusTooManyRequests, "too many requests from this address")
-			return
-		}
-		next(ctx)
+	doc := api.OpenAPI()
+	reg := doc.Components.Schemas
+	reg.Map()[EventSchemaName] = reg.Schema(reflect.TypeFor[Event](), true, "")
+	if doc.Webhooks == nil {
+		doc.Webhooks = map[string]*huma.PathItem{}
 	}
+	doc.Webhooks["client_log_entry"] = &huma.PathItem{Post: &huma.Operation{
+		OperationID: "client-log-entry",
+		Summary:     "A key event in the data of a client_log_added webhook. The entry also holds session_id and space_id.",
+		RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{
+			"application/json": {Schema: &huma.Schema{Ref: "#/components/schemas/" + EventSchemaName}},
+		}},
+		Responses: map[string]*huma.Response{"200": {Description: "Stored, or dropped with a warning."}},
+	}}
 }
 
-// requireSession runs the session check and the per-session limit before
-// Huma reads the body.
-func (h *Handler) requireSession(api huma.API) func(huma.Context, func(huma.Context)) {
-	return func(ctx huma.Context, next func(huma.Context)) {
-		sessionID := ctx.Header("X-Session-Id")
-		s, err := h.checkSession(ctx.Context(), sessionID)
-		if errors.Is(err, errUnknownSession) {
-			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "unknown session")
-			return
-		}
-		if err != nil {
-			_ = huma.WriteErr(api, ctx, http.StatusInternalServerError, "check session", err)
-			return
-		}
-		if tollbooth.LimitByKeys(h.perSession, []string{sessionID}) != nil {
-			_ = huma.WriteErr(api, ctx, http.StatusTooManyRequests, "too many requests for this session")
-			return
-		}
-		next(huma.WithValue(ctx, sessionKey{}, s))
-	}
-}
-
-// post maps a rule error of save to 422. Any other error is a 500 (router.go, hideServerErrors).
-func (h *Handler) post(ctx context.Context, in *postInput) (*struct{}, error) {
-	s, _ := ctx.Value(sessionKey{}).(Session)
-	err := h.save(ctx, s, in.SentAt.Time, in.Body)
-	var field *invalidField
-	if errors.As(err, &field) {
-		loc := "body." + field.field
-		if field.field == "X-Sent-At" {
-			loc = "header.X-Sent-At"
-		}
-		return nil, huma.Error422UnprocessableEntity("validation failed",
-			&huma.ErrorDetail{Location: loc, Message: field.message})
-	}
-	return nil, err
-}
+// EventSchemaName is the name of the key event in the OpenAPI document.
+const EventSchemaName = "ingest.Event"

@@ -128,17 +128,6 @@ variable "webfuse_webhook_secret" {
   }
 }
 
-variable "backend_cors_origin" {
-  type        = string
-  default     = "*"
-  description = "Access-Control-Allow-Origin of the ingest routes. Starts as *, then becomes the extension origin that the backend logs."
-
-  validation {
-    condition     = var.backend_cors_origin == "*" || can(regex("^https://[a-z0-9.-]+(:[0-9]+)?$", var.backend_cors_origin))
-    error_message = "backend_cors_origin must be * or one https origin with no path, for example https://extensions.example.com."
-  }
-}
-
 variable "backend_sensitive_paths" {
   type        = string
   default     = "/checkout,/billing,/settings"

@@ -330,6 +330,23 @@
         ],
         "type": "object"
       },
+      "ingest.Event": {
+        "discriminator": {
+          "mapping": {
+            "form_submitted": "#/components/schemas/ingest.FormSubmittedEvent",
+            "navigation": "#/components/schemas/ingest.NavigationEvent"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ingest.NavigationEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ingest.FormSubmittedEvent"
+          }
+        ]
+      },
       "ingest.Form": {
         "additionalProperties": false,
         "properties": {
@@ -662,87 +679,6 @@
               }
             },
             "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/v2.ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        }
-      },
-      "options": {
-        "operationId": "preflight-event",
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/v2.ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        }
-      },
-      "post": {
-        "operationId": "post-event",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Session-Id",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Extension clock when this request was sent. Only X-Sent-At minus at is used.",
-            "in": "header",
-            "name": "X-Sent-At",
-            "required": true,
-            "schema": {
-              "description": "Extension clock when this request was sent. Only X-Sent-At minus at is used.",
-              "format": "date-time",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "discriminator": {
-                  "mapping": {
-                    "form_submitted": "#/components/schemas/ingest.FormSubmittedEvent",
-                    "navigation": "#/components/schemas/ingest.NavigationEvent"
-                  },
-                  "propertyName": "kind"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ingest.NavigationEvent"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ingest.FormSubmittedEvent"
-                  }
-                ]
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created"
           },
           "default": {
             "content": {
@@ -1171,6 +1107,29 @@
             "description": "Error"
           }
         }
+      }
+    }
+  },
+  "webhooks": {
+    "client_log_entry": {
+      "post": {
+        "operationId": "client-log-entry",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ingest.Event"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored, or dropped with a warning."
+          }
+        },
+        "summary": "A key event in the data of a client_log_added webhook. The entry also holds session_id and space_id."
       }
     }
   }

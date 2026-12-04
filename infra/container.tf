@@ -39,7 +39,6 @@ resource "scaleway_container" "backend" {
   private_network_id             = scaleway_vpc_private_network.main.id
 
   environment_variables = {
-    BACKEND_CORS_ORIGIN     = var.backend_cors_origin
     BACKEND_SENSITIVE_PATHS = var.backend_sensitive_paths
   }
 

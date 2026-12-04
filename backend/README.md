@@ -16,7 +16,3 @@ Needs Docker and Go.
 1. Once: `make -C .. hooks`. The pre-push hook then runs the CI checks.
 2. After a route or type change: `make openapi`, then commit `openapi.json`.
 
-## After a production deploy
-
-1. In the access log, check that two clients get two different `client_ip` values.
-2. When the Webfuse extension origin changes, read the `Origin` of an ingest request in the access log and set `BACKEND_CORS_ORIGIN` to it.

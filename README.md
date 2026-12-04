@@ -3,7 +3,7 @@
 Real-time activity analyzer for Webfuse sessions.
 
 - Dashboard: https://nosey.mdijkstra.dev (basic auth)
-- API: https://nosey-api.mdijkstra.dev (ingest and webhook. The dashboard API needs basic auth)
+- API: https://nosey-api.mdijkstra.dev (the Webfuse webhook. The dashboard API needs basic auth)
 - Webfuse space: https://surfly.online/+nosey/ (members only)
 
 ## What it does
@@ -60,8 +60,8 @@ After that:
 ## Decisions to discuss
 
 - **The audit log is append-only for every request, but the backend container holds the owner password.** The backend runs the schema migration at start as the table owner, then serves all requests as an app role that has no `DELETE` and no `UPDATE` on audit rows. An attacker who takes control of the container could use the owner password to delete audit rows. Production fix: a separate migration job that alone holds that password. Details: `architecture/INFRA.md` (Database migrations).
-- **The session id is the ingest credential.** The backend accepts events only for a session it learned about from a signed webhook, until 24 hours after its start. An ended session still takes the events the extension queued before the end. The participant knows the id, so a participant can forge events for their own session. The id is also part of the session URL, so it can be in the browser history and in shared links.
-- **CORS is not the control.** Ingest started with `Access-Control-Allow-Origin: *`, because the Webfuse docs do not state the exact extension origin. The backend logs the origin it sees. A real session showed `https://extensions.surfly.online`, and production now allows only that origin. A client outside a browser ignores CORS anyway.
+- **Key events go through the Webfuse audit log.** The extension writes each event with `log()`, and Webfuse sends it to the backend as a signed webhook. Webfuse retries a failed delivery for up to 7 days, so a backend outage loses no event. The extension calls no backend and holds no queue. The event time is the Webfuse server time of the log entry (`architecture/BACKEND.md`, Events from the audit log).
+- **The participant writes the entry.** The backend stores an entry only for a session it learned about from a signed webhook, until 24 hours after its start. A participant can still forge events for their own session.
 - **Query values are removed before storage.** The log is append-only, so a token in a query string could never be deleted. The stored URL keeps only the query keys.
 - **Navigation in single-page apps.** `history.pushState` fires no event. The content script checks the URL on `popstate` and every 500 ms while the page is visible. It sends a `navigation` only when the URL without its fragment changed.
 - **Webhook signature encoding.** The Webfuse docs do not state if the signature is hex or base64, or if it covers the gzipped body. Every real delivery up to 2026-12-04 matched hex HMAC-SHA256 over the gunzipped body, so the backend accepts only that (`architecture/BACKEND.md`, Signature check).

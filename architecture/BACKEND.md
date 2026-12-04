@@ -9,7 +9,7 @@ Go module in `/backend`. Cross-part decisions (stack, wire contract, audit log, 
 - A slice that needs a capability from another slice declares a small interface. `cmd/server` injects the implementation.
 - Tests replace a store through the `export_test.go` file of the slice (`NewWithStore`), so the seam is not in the production build.
 - A handler returns an unexpected error as it is. `hideServerErrors` (`cmd/server/router.go`) logs it and sends a bare `500`, so no database message reaches the client.
-- On `SIGTERM` the server waits up to 10 seconds for open requests. Request contexts do not end at shutdown, so an ingest or webhook write in flight commits. Open SSE streams end when the shutdown starts. 🧪 `TestShutdownLetsAnInFlightWriteFinish`, `TestStreamEndsAtShutdown`
+- On `SIGTERM` the server waits up to 10 seconds for open requests. Request contexts do not end at shutdown, so a webhook write in flight commits. Open SSE streams end when the shutdown starts. 🧪 `TestShutdownLetsAnInFlightWriteFinish`, `TestStreamEndsAtShutdown`
 
 ## Endpoints
 
@@ -17,8 +17,6 @@ Go module in `/backend`. Cross-part decisions (stack, wire contract, audit log, 
 |---|---|---|
 | `GET /healthz` | Scaleway health check | none |
 | `POST /webhooks/webfuse` | Webfuse | HMAC signature in `webhook-signature` |
-| `OPTIONS /v1/events` | browser preflight | none |
-| `POST /v1/events` | extension background | session id in `X-Session-Id` |
 | `GET /v1/sessions`, `GET /v1/events`, `/v1/events/facets`, `/v1/events/stream` | dashboard | basic auth in the gateway |
 
 The backend checks no login. The gateway asks for basic auth on the dashboard routes (`GATEWAY.md`).
@@ -46,7 +44,6 @@ Sources: https://dev.webfu.se/session-api/, https://dev.webfu.se/webhooks/, http
 - The entry follows the event schema of the wire contract. Only `session_id` and `space_id` are extra. An entry that breaks a rule gets `200` and a warning.
 - The session must exist, and must have started at most 24 hours before `created_at`. An ended session still takes entries, because a retry can arrive after the end.
 - Unknown session: a retry of the `started` webhook can arrive after the entries of its session, and `audit_events` needs the session row. So the answer is `503` while `created_at` is less than 1 hour old, and Webfuse retries. After that it is `200` and a warning. Accepted risk: a participant who logs entries with unknown session ids adds failures toward the 300-failure limit.
-- The participant controls the entry, as with the ingest body before. A participant can forge events for their own session.
 
 ### Signature check
 
@@ -60,46 +57,11 @@ On a mismatch the handler logs the header length only, never the secret or the e
 - The `ended` payload holds every column, so repeats and any delivery order end in the same state.
 - An end draws a new `change_seq`, so the streams see it (Live updates).
 
-## Session authentication
+## Event rules
 
-The session id is the credential. Ingest accepts a request only for a session that a signed `space.session.started` webhook created.
-
-### Rules
-
-- The extension reads `sessionId` from `browser.webfuseSession.getSessionInfo()` and sends it in `X-Session-Id`.
-- The session must exist and must have started at most 24 hours ago. Otherwise the answer is `401` `unknown session`. The age limit closes a session whose `ended` webhook never arrived.
-- An ended session still takes events. The extension can hold events in its queue past the end, for example during a backend outage, or when the `ended` webhook arrives before the last POST. `occurred_at` stays inside the session (Event time).
-- The webhook can arrive after the first event. The extension keeps the events and retries a `401` (`EXTENSION.md`, Forward).
-- The Space is a Solo Space: one participant per session. So the session id also identifies the person.
-- Trust boundary: anyone who knows a session id can write events to that session until 24 hours after its start, also after it ended. The participant has the id, so a participant can forge events for their own session. The id is also in the session URL (`data.link`), so it can be in the browser history and in shared links.
-
-### Limits
-
-- Ingest takes `application/json` only (Huma answers `415`). A browser then must send a preflight, so a `text/plain` "simple" POST cannot skip CORS.
-- The checks before the body is read run in this order: CORS, per-IP limit, content type, session lookup with the per-session limit. The cheap checks come first.
-- The rate limiters are in memory, per instance. With `max_scale` 2 the real limit can be twice the value. This is acceptable at this scale.
-- Requests without `X-Nosey-Client-IP` share one per-IP key. This happens only without the gateway (`scripts/fake-session.sh` against `:8080`).
-
-### Event time
-
-- The extension sends the capture time in `at` and its clock at the send in the `X-Sent-At` header. The backend stores `occurred_at = received_at - (X-Sent-At - at)`.
-- Only the difference of two extension times is used. So a wrong participant clock does not move the event, and an event that waited in the queue for any time keeps its real time. An earlier design compared `at` with the server clock and refused a gap over 5 minutes. That lost every event queued during an outage longer than 5 minutes.
-- `occurred_at` is kept between the session `started_at` and `ended_at`. Those come from the Webfuse clock, so an event near an edge can move by the clock difference. A forged age cannot put an event outside its session.
-- `X-Sent-At` more than 1 minute before `at`, or more than 24 hours after it, gets `422`. A smaller negative gap counts as 0, so an NTP correction between capture and send does not lose the event.
-- Webfuse gives the extension no server time and no event times (https://dev.webfu.se/session-events/, https://dev.webfu.se/extension-api/). So the times must come from the extension clock.
-
-### CORS
-
-- The Webfuse docs say only that the background runs on "a dedicated extensions origin (`extensions.<your-domain>`)". They do not give the exact value. So `BACKEND_CORS_ORIGIN` starts as `*`. The access log holds the `Origin` of each request.
-- The dashboard routes send no CORS headers. The dashboard calls them from its own origin through the gateway.
-
-## Ingest body
-
-- One event per request. The extension retries, so a repeated `id` in the same session gets `201` and is not stored again.
+- The participant controls the entry. A participant can forge events for their own session, until 24 hours after its start. The Space is a Solo Space: one participant per session.
 - `url` must be an absolute `http` or `https` URL. `form.action` can also be a relative reference. Any other scheme, such as `javascript:`, fails.
-
-## URL handling at ingest
-
+- A repeated `id` in the same session is stored once.
 - `BACKEND_SENSITIVE_PATHS` is backend config, so a change needs no extension deploy.
 - Redaction keeps the query keys and drops their values and the fragment. A query part without `=` can itself be a secret (`?<token>`), so a long one or one with unusual characters is dropped. The audit log is append-only, so a stored value can never be removed. That is why redaction happens before the insert.
 
@@ -131,7 +93,7 @@ The dashboard reads sessions and events like a log viewer. The response shapes a
 
 ### `GET /v1/events`
 
-- Replay reads `order=asc` and paces by `occurred_at`. Within one session, `seq` order is the send order, because the extension sends one event at a time in capture order (`EXTENSION.md`, Forward).
+- Replay reads `order=asc` and paces by `occurred_at`. Within one session, `occurred_at` is the order of the log entries. A retried delivery gets a later `seq` but keeps its `occurred_at`, so `seq` is not the capture order. The docs do not say if retries keep the order of the deliveries.
 
 ### `GET /v1/events/facets`
 

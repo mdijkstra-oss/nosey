@@ -19,18 +19,8 @@ type Record struct {
 	Payload    Event
 }
 
-// Session is a session that a signed webhook created. EndedAt is nil while it runs.
-type Session struct {
-	ID        string
-	StartedAt time.Time
-	EndedAt   *time.Time
-}
-
 // Store is what the handler needs from the database.
 type Store interface {
-	// Session returns a session that came from a signed webhook. ok is false
-	// for any other session id.
-	Session(ctx context.Context, sessionID string) (s Session, ok bool, err error)
 	// SessionStart returns the start of a session that came from a signed
 	// webhook, ended or not. ok is false for any other session id.
 	SessionStart(ctx context.Context, sessionID string) (startedAt time.Time, ok bool, err error)
@@ -41,20 +31,13 @@ type Store interface {
 // pgStore is the Store on the app role pool. It only ever INSERTs into audit_events.
 type pgStore struct{ pool *pgxpool.Pool }
 
-func (s *pgStore) Session(ctx context.Context, sessionID string) (Session, bool, error) {
-	out := Session{ID: sessionID}
-	err := s.pool.QueryRow(ctx,
-		"SELECT started_at, ended_at FROM sessions WHERE session_id = $1", sessionID,
-	).Scan(&out.StartedAt, &out.EndedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Session{}, false, nil
-	}
-	return out, err == nil, err
-}
-
 func (s *pgStore) SessionStart(ctx context.Context, sessionID string) (time.Time, bool, error) {
-	got, ok, err := s.Session(ctx, sessionID)
-	return got.StartedAt, ok, err
+	var started time.Time
+	err := s.pool.QueryRow(ctx, "SELECT started_at FROM sessions WHERE session_id = $1", sessionID).Scan(&started)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	return started, err == nil, err
 }
 
 const insertEvent = `

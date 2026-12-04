@@ -12,7 +12,7 @@ import (
 const shutdownGrace = 10 * time.Second
 
 // serve runs the HTTP server on ln until ctx ends, then shuts it down
-// gracefully. Request contexts do not end with ctx: an ingest or webhook write
+// gracefully. Request contexts do not end with ctx: a webhook write
 // that is in flight commits before the server stops. The SSE streams end on ctx
 // themselves (dashboard.Config.Shutdown).
 func serve(ctx context.Context, log *slog.Logger, ln net.Listener, h http.Handler) error {

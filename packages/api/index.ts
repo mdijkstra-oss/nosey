@@ -13,7 +13,7 @@ export type EventsPage = Schemas['dashboard.EventsPage']
 export type Facets = Schemas['dashboard.Facets']
 export type Problem = Schemas['v2.ErrorModel']
 
-export type KeyEvent = NonNullable<operations['post-event']['requestBody']>['content']['application/json']
+export type KeyEvent = Schemas['ingest.Event']
 export type KeyEventForm = Schemas['ingest.Form']
 
 type StreamMessage = operations['stream-events']['responses'][200]['content']['text/event-stream'][number]

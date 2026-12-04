@@ -17,7 +17,6 @@ type config struct {
 	DatabaseURL      string   `env:"DATABASE_URL,required,notEmpty"`
 	DatabaseOwnerURL string   `env:"DATABASE_OWNER_URL,required,notEmpty"`
 	WebhookSecret    string   `env:"WEBFUSE_WEBHOOK_SECRET,required,notEmpty"`
-	CORSOrigin       string   `env:"BACKEND_CORS_ORIGIN" envDefault:"*"`
 	SensitivePaths   []string `env:"BACKEND_SENSITIVE_PATHS" envDefault:"/checkout,/billing,/settings"`
 	APIDocs          bool     `env:"BACKEND_API_DOCS" envDefault:"false"`
 }
@@ -32,5 +31,5 @@ func loadConfig() (config, error) {
 }
 
 func (c config) ingestConfig() ingest.Config {
-	return ingest.Config{SensitivePaths: c.SensitivePaths, CORSOrigin: c.CORSOrigin}
+	return ingest.Config{SensitivePaths: c.SensitivePaths}
 }
