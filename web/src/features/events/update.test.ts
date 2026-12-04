@@ -94,19 +94,42 @@ describe('events update', () => {
     expect(effects).toEqual([{ type: 'NotifyEventArrived' }])
   })
 
-  it('puts a row that the stream sends late at its place by seq', () => {
-    // 📦 Given rows with seq 52 and 50, and a row with seq 51 that committed after them
-    const rows = [makeEvent(t(20), { seq: 52 }), makeEvent(t(10), { seq: 50 })]
+  it('puts a row that arrives late at its place by time', () => {
+    // 📦 Given rows of 12:00:20 and 12:00:10, and a retried delivery of 12:00:15 that arrived after both
+    const rows = [makeEvent(t(20), { seq: 50 }), makeEvent(t(10), { seq: 49 })]
     const late = makeEvent(t(15), { seq: 51 })
 
-    // ⚡ When the stream sends the late row, and a row below all of them on a complete list
+    // ⚡ When the stream sends the late row
     const [next] = update(loaded(rows), { type: 'StreamEventReceived', generation: 1, event: late, seq: 51 })
-    const oldest = insertEvent(rows, makeEvent(t(1), { seq: 7 }), 7, null)
 
-    // ✅ Then each one stands between its neighbours by seq, and the late one is highlighted
-    expect(next.items.map((item) => item.seq)).toEqual([52, 51, 50])
+    // ✅ Then it stands between its neighbours by time, not at the top, and it is highlighted
+    expect(next.items.map((item) => item.seq)).toEqual([50, 51, 49])
     expect(next.fresh.has(late.id)).toBe(true)
-    expect(oldest.map((item) => item.seq)).toEqual([52, 50, 7])
+  })
+
+  it('sorts a page by time, and rows of one time by seq', () => {
+    // 📦 Given a page in arrival order, where the newest arrival has the oldest time
+    const [model] = init(emptyFilters)
+    const page = makePage([makeEvent(t(5), { seq: 43 }), makeEvent(t(20), { seq: 42 }), makeEvent(t(20), { seq: 41 })], null, 50)
+
+    // ⚡ When the page arrives
+    const [next] = update(model, { type: 'FirstPageLoaded', generation: 1, page })
+
+    // ✅ Then the rows are in time order, newest first
+    expect(next.items.map((item) => item.seq)).toEqual([42, 41, 43])
+  })
+
+  it('moves the paging cursor above a late row that leaves the window', () => {
+    // 📦 Given a full window of two rows, and a late row that is older than both
+    const model = { ...loaded([makeEvent(t(20), { seq: 49 }), makeEvent(t(10), { seq: 48 })]), window: 2 }
+    const late = makeEvent(t(1), { seq: 51 })
+
+    // ⚡ When the stream sends the late row
+    const [next] = update(model, { type: 'StreamEventReceived', generation: 1, event: late, seq: 51 })
+
+    // ✅ Then the row is outside the window, and the next page starts above it
+    expect(next.items.map((item) => item.seq)).toEqual([49, 48])
+    expect(next.nextCursor).toBe(52)
   })
 
   it('ignores a repeat of a row it holds', () => {
@@ -200,7 +223,7 @@ describe('events update', () => {
     // ⚡ When the stream sends a newer row
     const [next] = update(model, { type: 'StreamEventReceived', generation: 1, event, seq: 51 })
 
-    // ✅ Then the oldest row leaves the list, and the next page starts below the last row kept
+    // ✅ Then the oldest row leaves the list, and the next page starts above it
     expect(next.items.map((item) => item.seq)).toEqual([51, 49])
     expect(next.nextCursor).toBe(49)
   })
