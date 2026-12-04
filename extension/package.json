@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/build.ts",
+    "build": "node --env-file-if-exists=.env scripts/build.ts",
     "test": "vitest run",
     "lint": "eslint . && depcruise src --config .dependency-cruiser.cjs && shellcheck scripts/deploy.sh",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.app.json",

@@ -1,4 +1,4 @@
-import { activityKinds, type ActivityEvent, type ActivityKind } from '../../shared/activity/activity-event.ts'
+import { activityKinds, type ActivityEvent, type ActivityKind } from '../../shared/activity.ts'
 
 export type Counters = Readonly<Record<ActivityKind, number>>
 

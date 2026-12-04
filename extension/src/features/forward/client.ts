@@ -1,29 +1,26 @@
-import type { KeyEvent } from '../../shared/contract/ingest.ts'
+import type { KeyEvent } from '../../shared/contract.ts'
 
-export type SendOutcome = 'sent' | 'retry' | 'unknown-session' | 'drop'
-
-export type BackendClientDeps = {
-  readonly backendUrl: string
-  readonly sessionId: () => Promise<string>
-  readonly fetch: typeof globalThis.fetch
-}
+export type Outcome = 'sent' | 'retry' | 'unknown-session' | 'drop'
 
 // 401: the session webhook can arrive after the first event (architecture/BACKEND.md, Session authentication).
-// 400 and 413: the body itself is wrong, so a retry cannot succeed.
-export function outcomeForStatus(status: number): SendOutcome {
+// Any other 4xx (for example 422 or 413): the body is wrong, so a retry cannot succeed.
+export function outcomeForStatus(status: number): Outcome {
   if (status >= 200 && status < 300) return 'sent'
   if (status === 401) return 'unknown-session'
   if (status === 429 || status >= 500) return 'retry'
   return 'drop'
 }
 
-export function createBackendClient(deps: BackendClientDeps): (event: KeyEvent) => Promise<SendOutcome> {
-  const endpoint = new URL('/v1/events', deps.backendUrl).href
+/** Posts one key event. A network error or a missing session id is a retry. The session id is kept after the first success. */
+export function createBackendClient(backendUrl: string, readSessionId: () => Promise<string>): (event: KeyEvent) => Promise<Outcome> {
+  const endpoint = new URL('/v1/events', backendUrl).href
+  let sessionId: string | undefined
   return async (event) => {
     try {
-      const response = await deps.fetch(endpoint, {
+      sessionId ??= await readSessionId()
+      const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Session-Id': await deps.sessionId() },
+        headers: { 'Content-Type': 'application/json', 'X-Session-Id': sessionId },
         body: JSON.stringify(event),
         credentials: 'omit',
       })
@@ -31,17 +28,5 @@ export function createBackendClient(deps: BackendClientDeps): (event: KeyEvent) 
     } catch {
       return 'retry'
     }
-  }
-}
-
-/** Caches a successful result. A failure is not cached, so the next call tries again. */
-export function cacheSuccess<T>(load: () => Promise<T>): () => Promise<T> {
-  let cached: Promise<T> | null = null
-  return () => {
-    cached ??= load().catch((error: unknown) => {
-      cached = null
-      throw error
-    })
-    return cached
   }
 }

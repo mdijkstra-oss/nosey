@@ -14,7 +14,7 @@ describe('createOverlay', () => {
     const page = document
 
     // ⚡ When the overlay is created and renders a model with a hostile id
-    const overlay = createOverlay(page)
+    const overlay = createOverlay()
     overlay.render({
       ...initialModel,
       last: { id: 'x', kind: 'click', at: '2026-12-03T12:00:00.000Z', url: 'https://a.example/', target: { tag: 'b', id: '<img src=x>' } },

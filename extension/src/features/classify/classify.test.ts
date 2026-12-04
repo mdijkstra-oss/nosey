@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { ActivityEvent } from '../../shared/activity/activity-event.ts'
-import { keyEventSchema } from '../../shared/contract/ingest.ts'
+import type { ActivityEvent } from '../../shared/activity.ts'
+import { keyEventSchema } from '../../shared/contract.ts'
 import { classify } from './classify.ts'
 
 const submit: ActivityEvent = {

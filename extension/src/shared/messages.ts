@@ -1,15 +1,14 @@
 import * as z from 'zod/mini'
-import { keyEventSchema } from '../contract/ingest.ts'
+import { keyEventSchema } from './contract.ts'
 
-// Messages from the content script to the background. The background parses every message,
-// because it must not trust a sender it cannot see.
-export const urlCandidateMessageSchema = z.strictObject({
+// Messages from the content script to the background.
+const urlCandidateMessageSchema = z.strictObject({
   type: z.literal('url_candidate'),
   url: z.string(),
   at: z.iso.datetime({ precision: 3 }),
 })
 
-export const keyEventMessageSchema = z.strictObject({
+const keyEventMessageSchema = z.strictObject({
   type: z.literal('key_event'),
   event: keyEventSchema,
 })

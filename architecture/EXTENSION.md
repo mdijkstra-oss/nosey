@@ -83,7 +83,7 @@ A new source is one more function that sends candidates. The detector does not c
 
 ## Key events
 
-`KeyEvent` is the ingest body in `BACKEND.md` (Ingest body). The Zod schema is in `src/shared/contract/` and the type is `z.infer` of it.
+`KeyEvent` is the ingest body in `BACKEND.md` (Ingest body). The Zod schema is in `src/shared/contract.ts` and the type is `z.infer` of it.
 
 | Key event | Made by | From |
 |---|---|---|
@@ -121,7 +121,7 @@ type ActivityEvent = {
 | `429` | Retry, with no time limit. |
 | `5xx` | Retry, with no time limit. |
 | Network error | Retry, with no time limit. |
-| All other statuses (for example `400`, `413`) | Drop and log the event. A retry cannot fix it. |
+| Any other `4xx` (for example `422` for a validation error, `413`) | Drop and log the event. The body is wrong, so a retry cannot fix it. |
 
 - The 4-minute limit starts again for an event that a new service worker restores, because the queue does not store the time of the first attempt.
 - The queue holds at most 500 events. When it is full, the oldest event is dropped.
@@ -143,7 +143,7 @@ Each full navigation starts a new content script, so its model resets. State for
 
 Webfuse configures extensions through the manifest `env` key, an array of `{ key, value, description }`. Code reads the values as `browser.webfuseSession.env.<key>`. Webfuse does not support options pages or `storage.managed`.
 
-`scripts/build.ts` generates `build/manifest.json` from `BACKEND_PUBLIC_URL` (`extension/.env` locally, the GitHub Environment in CI):
+`scripts/build.ts` generates `build/manifest.json` from `BACKEND_PUBLIC_URL`. Locally, Node reads it from `extension/.env` (`node --env-file-if-exists`). In CI, it comes from the GitHub Environment:
 
 ```json
 {
@@ -193,12 +193,20 @@ extension/
     background.ts   composition root (background)
     features/
       capture/      DOM listeners, normalize, URL candidate sources
-      activity/     model, msg, update, overlay view
+      activity/     model, msg, update, store, overlay view
       classify/     ActivityEvent → form_submitted
       navigation/   URL change detector (background)
       forward/      queue, retry, backend client (background)
     shared/
-      contract/     Zod schema of the ingest body
+      activity.ts   ActivityEvent type
+      browser.ts    Webfuse API type, scoped global lookup, session id, env
+      contract.ts   Zod schema of the ingest body
+      messages.ts   Zod schema of the content-to-background messages
+      url.ts        URL without its fragment
 ```
+
+- `shared/` holds one file per concern. A concern gets a folder only when it has more than one file.
+- Code calls the browser globals (`setTimeout`, `setInterval`, `requestAnimationFrame`, `fetch`, `Date`) directly. Tests replace them with Vitest fake timers (`vi.useFakeTimers`) and `vi.stubGlobal`. There is no timer or clock wrapper.
+- Features take the Webfuse API parts they need as arguments (for example `storage.session`), so tests pass a fake.
 
 The vertical-slice, Elm-style and test rules in `ARCHITECTURE.md` and `../AGENTS.md` apply.
