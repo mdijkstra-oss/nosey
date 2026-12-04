@@ -76,8 +76,8 @@ web/
       events/       log list, SSE stream, older pages
       replay/       timeline, clock, highlight
     shared/
-      api/          ky client, SSE wrapper, filters
-      elm/          the store that runs update.ts, latestRequest (one request at a time per slice)
+      api/          ky client, SSE wrapper, filters, latestRequest (one request at a time per slice)
+      elm/          the store that runs update.ts
       ui/           UI primitives, Intl formats
     testing/        builders for tests. Only *.test.ts files import it (dependency-cruiser rule)
 ```
@@ -97,7 +97,7 @@ A slice uses the simplest form that holds its state.
   - `update.ts`: a pure function `(model, msg) => [model, effects]`.
   - The composable holds the model with `createStore` (`shared/elm/store.ts`), gives `dispatch(msg)` and runs the effects.
 - Side effects (network, timers) run only in the composable. View components receive props and emit events. They hold no business state.
-- `latestRequest` (`shared/elm/request.ts`) runs one request at a time per slice. A new request aborts the older one. An aborted request reports nothing.
+- `latestRequest` (`shared/api/request.ts`) runs one request at a time per slice. A new request aborts the older one. An aborted request reports nothing.
 - Pure logic that is not an `update.ts` goes in its own file with its own test, for example `sessions/list.ts` (`upsertSession`, `orderedSessions`).
 
 Vue reactivity is mutable. Lint rules keep `update.ts` pure, not the framework (`../AGENTS.md`, Frontend structure).

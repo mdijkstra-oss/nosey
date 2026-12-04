@@ -1,7 +1,7 @@
 import type { Session } from '@nosey/api'
 import { computed, ref, shallowRef } from 'vue'
 import { errorMessage, type ApiClient } from '../../shared/api/client'
-import { latestRequest } from '../../shared/elm/request'
+import { latestRequest } from '../../shared/api/request'
 import { orderedSessions, upsertSession } from './list'
 
 const PAGE_SIZE = 50

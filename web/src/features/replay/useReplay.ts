@@ -1,7 +1,7 @@
 import { useRafFn } from '@vueuse/core'
 import { errorMessage, type ApiClient } from '../../shared/api/client'
 import { emptyFilters } from '../../shared/api/filters'
-import { latestRequest } from '../../shared/elm/request'
+import { latestRequest } from '../../shared/api/request'
 import { createStore } from '../../shared/elm/store'
 import { assertNever } from '../../shared/elm/types'
 import type { ReplayEffect, ReplayMsg } from './msg'

@@ -3,7 +3,7 @@ import { useThrottleFn } from '@vueuse/core'
 import { ref, shallowRef, watch, type Ref } from 'vue'
 import { errorMessage, type ApiClient } from '../../shared/api/client'
 import { filtersEqual, type Filters } from '../../shared/api/filters'
-import { latestRequest } from '../../shared/elm/request'
+import { latestRequest } from '../../shared/api/request'
 
 /** architecture/WEB.md, Data flow: refresh the counts at most once every 2 seconds while events stream in. */
 const REFRESH_INTERVAL_MS = 2000
