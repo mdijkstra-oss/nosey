@@ -1,8 +1,12 @@
-.PHONY: hooks secrets-scan test api
+.PHONY: hooks secrets-scan test api check
 
 # Git cannot version core.hooksPath, so a fresh clone has no hooks until this runs.
 hooks:
 	git config core.hooksPath .githooks
+
+# Every CI check on this machine. The pre-push hook runs the ones for the changed files.
+check:
+	CHECK_ALL=1 scripts/check.sh
 
 secrets-scan:
 	gitleaks git --redact --no-banner .

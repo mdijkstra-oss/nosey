@@ -33,6 +33,21 @@ export default defineConfig(
     },
   },
   {
+    // Wire contract (AGENTS.md): paths and bodies come from @nosey/api, so only src/shared/api talks to the backend.
+    files: ['src/**/*.ts', 'src/**/*.vue'],
+    ignores: ['src/shared/api/**', 'src/testing/**', '**/*.test.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...['fetch', 'XMLHttpRequest', 'EventSource', 'WebSocket'].map((name) => ({ name, message: 'Call the backend through src/shared/api.' })),
+      ],
+      'no-restricted-imports': [
+        'error',
+        { paths: ['ky', 'openapi-fetch'].map((name) => ({ name, message: 'Call the backend through src/shared/api.' })) },
+      ],
+    },
+  },
+  {
     // update.ts stays pure (architecture/WEB.md, Slice state): time and I/O come in as messages.
     files: ['src/**/update.ts'],
     rules: {

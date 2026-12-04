@@ -18,9 +18,10 @@ Architecture and decisions live in `architecture/`:
 | 🔒 Compiler | Types, import cycles, `internal/` visibility | Go compiler, `tsc` |
 | 🧹 Lint | Import rules per folder | `go-arch-lint`, `dependency-cruiser` |
 | 🧪 Test | Behaviour, wire contract | `go test`, Vitest |
-| 🚪 Gate | Runs 🧹 and 🧪 for every change | CI |
+| 🚪 Gate | Runs 🧹 and 🧪 for every change | pre-push hook (`scripts/check.sh`), CI |
 | 📝 Prose | Nothing checks it | this file, `architecture/` |
 
+- One person works on this repository. Do not add pull requests, branch protection or required CI checks. The pre-push hook is the gate: it blocks a push when a check fails, and it runs the checks for the changed files only. CI runs the same checks again and only reports. `git push --no-verify` skips the hook.
 - An enforced rule ends with its tier emoji and check name.
 - A rule moves to ✅ only after it was seen failing once (add the bad import or payload, watch the check fail, remove it).
 - When a check starts to hold a rule, move the rule to ✅ in the same change.
@@ -30,24 +31,21 @@ Architecture and decisions live in `architecture/`:
 
 **✅ Enforced**
 - No import cycles between packages. 🔒 `go build`
-- A slice imports only the shared packages `wiretime` and, in tests, `pgtest`. 🧹 `go-arch-lint check`
-- Slices do not import each other. 🧹 `go-arch-lint check`
-- A shared package (`wiretime`, `migrations`, `postgres`, `pgtest`) imports no slice. 🧹 `go-arch-lint check`
-- Only `cmd/` imports slices. 🧹 `go-arch-lint check`
+- Imports between slices, shared packages and `cmd/` follow `backend/.go-arch-lint.yml`. That file is the only list of these rules. 🧹 `go-arch-lint check`
+- The webhook handler rejects a bad HMAC signature, and the store ignores a repeated `sequence_id`. 🧪 `go test ./internal/webhook` (`TestHandlerRefusesBadSignature`, `TestPgStoreDedupesBySequenceID`)
 - Methods follow their type: constructors first, then exported methods, then unexported ones. So `Register` follows `New` in every handler. 🧹 `golangci-lint run` (`funcorder`)
 
 **⚠️ Not enforced**
 - Every slice uses the same file roles: `handler.go` for HTTP, `store.go` for SQL, a file per concept for the rules (`architecture/BACKEND.md`, Layout). 📝
 - A slice that needs another slice declares an interface. `cmd/server` injects the implementation. 📝
-- `GET /v1/events`, `/v1/events/stream` and `/v1/events/facets` parse their filters into one shared Go struct. Target: 🔒 `go build`
-- The webhook handler rejects a bad HMAC signature and ignores a repeated `sequence_id`. Target: 🧪 unit tests with a fake store
+- `GET /v1/events`, `/v1/events/stream` and `/v1/events/facets` parse their filters into one shared Go struct (`EventFilter`). No check fails when a route gets its own struct. 📝
 
 ## Frontend structure (web, extension)
 
 **✅ Enforced**
 - A feature does not import another feature. 🧹 `depcruise`
 - `shared/` imports no feature. 🧹 `depcruise`
-- `update.ts` is pure: no network, timers or Vue imports. Only web has `update.ts` files (`app`, `events`, `replay`). `facets`, `sessions` and the extension have none. 🧹 `depcruise` (`update-is-pure`), ESLint `no-restricted-globals` (web)
+- `update.ts` is pure: no network, timers or Vue imports. 🧹 `depcruise` (`update-is-pure`), ESLint `no-restricted-globals` (web)
 - Only `*.test.ts` files import `src/testing/` (web). 🧹 `depcruise` (`testing-only-in-tests`)
 
 **⚠️ Not enforced**
@@ -63,8 +61,6 @@ Architecture and decisions live in `architecture/`:
 - Vitest: `expect(…)` comes only after Then. `assert(…)` can narrow a type in any section. After Then, only `expect(…)` and `assert(…)` statements come. 🧹 ESLint `@nosey/given-when-then`
 - Each custom check has its own tests. 🧪 `go test ./analyzers/...`, Vitest in `packages/eslint-rules`
 
-**⚠️ Not enforced**
-
 ## Wire contract
 
 **✅ Enforced**
@@ -72,30 +68,25 @@ Architecture and decisions live in `architecture/`:
 - `packages/api/openapi.d.ts` is generated from `backend/openapi.json` and matches it. 🚪 `web.yml` (`pnpm --filter @nosey/api generate`, then `git diff --exit-code`)
 - An ingest body with an unknown field fails (Huma `additionalProperties: false`). 🧪 `go test ./internal/ingest` (`TestHandlerRefusesBadBodies`)
 - Every `kind` enum in `backend/openapi.json` lists exactly the values of the SQL `CHECK` on `audit_events.kind`. 🧪 `go test ./cmd/server` (`TestEveryKindEnumMatchesTheDatabaseCheck`)
+- A wire format change starts with a change to a Go type. A hand edit of `backend/openapi.json` or `packages/api/openapi.d.ts` fails the two checks above. 🧪 `TestOpenAPIDocumentIsCommitted`, 🚪 `web.yml`
+- In web, only `src/shared/api/` calls the backend: no `fetch`, `XMLHttpRequest`, `EventSource`, `WebSocket`, `ky` or `openapi-fetch` elsewhere. 🧹 ESLint (`web/eslint.config.ts`)
 
 **⚠️ Not enforced**
-- Both test suites block the merge. Target: 🚪 CI
-- A wire format change starts with a change to a Go type. 📝
-- Web and extension call the backend through `openapi-fetch`, with paths, parameters and bodies from `@nosey/api`, never from their own declarations. 📝
-- Go is the only runtime check of the wire format. TypeScript does not parse the backend's responses or the bodies it sends. 📝
+- The extension calls the backend through `openapi-fetch`, with paths, parameters and bodies from `@nosey/api`, never from its own declarations. 📝
 
 ## Audit log
 
 **✅ Enforced**
 - The app role cannot `UPDATE`, `DELETE` or `TRUNCATE` the audit table. 🧪 integration test against the local Postgres (`infra/local/compose.yaml`) that runs the migration, then runs each statement as the app role and expects a permission error
-
-**⚠️ Not enforced**
-- The app role does not own the audit table. Target: 🧪 same integration test, checks `pg_tables.tableowner`
+- The app role does not own the audit table. 🧪 `go test ./internal/migrations` (`TestAppRoleOwnsNoTable`)
 
 ## Security
 
 **✅ Enforced**
 - The repository and the extension build hold no secret values. 🚪 `gitleaks` on the repository (`repo.yml`) and on `extension/build/` (`extension.yml`), and the pre-commit hook
 - The backend validates every ingest request at runtime. 🧪 `go test ./internal/ingest` (`TestHandlerRefusesBadBodies`, `TestHandlerRefusals`)
-
-**⚠️ Not enforced**
-- Ingest sends the CORS headers from `BACKEND_CORS_ORIGIN`, and answers the preflight without auth. Target: 🧪 HTTP handler test
-- A stored URL has no query values and no fragment. Target: 🧪 ingest unit test
+- Ingest sends the CORS headers from `BACKEND_CORS_ORIGIN`, and answers the preflight without auth. 🧪 `go test ./internal/ingest` (`TestCORS`)
+- A stored URL has no query values and no fragment. 🧪 `go test ./internal/ingest` (`TestRedact`, `TestHandlerStoresRedactedNavigation`)
 
 ## Gateway
 
@@ -108,7 +99,7 @@ Architecture and decisions live in `architecture/`:
 - Dashboard files get the gateway CSP, `nosniff`, `Referrer-Policy` and `Cache-Control`, and no value from the bucket next to them. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
 
 **⚠️ Not enforced**
-- The backend has no public endpoint and no custom domain. Only the gateway has a domain. Target: 🧪 `tofu test` on `infra/container.tf` and `infra/domains.tf`
+- The backend has no public endpoint and no custom domain. Only the gateway has a domain. 📝
 
 ## Configuration
 
@@ -127,5 +118,3 @@ Architecture and decisions live in `architecture/`:
 
 **✅ Enforced**
 - Every link and file path in the Markdown files resolves. 🚪 lychee in `repo.yml`
-
-**⚠️ Not enforced**
