@@ -64,7 +64,57 @@ describe('app filters and URL sync', () => {
     // ✅ Then only the session filter is active and the old filters are saved
     expect(next.filters).toEqual({ ...emptyFilters, session_id: ['s-ended'] })
     expect(next.replay).toEqual({ session, saved: model.filters })
-    expect(effects).toEqual([{ type: 'PushUrl', search: '?session_id=s-ended' }])
+    expect(effects).toEqual([{ type: 'PushUrl', search: '?session_id=s-ended&replay=s-ended' }])
+  })
+
+  it('reads the replay parameter at start and opens the replay when its session arrives', () => {
+    // 📦 Given a link to a replay
+    const search = '?session_id=s-ended&replay=s-ended'
+    const session = makeSession({ session_id: 's-ended' })
+
+    // ⚡ When the app starts and the session loads
+    const [model, effects] = init(search)
+    const [next, loadedEffects] = update(model, { type: 'ReplaySessionLoaded', sessionId: 's-ended', session })
+
+    // ✅ Then it asks for the session, and then replays it without a new history entry
+    expect(model.replay).toBeNull()
+    expect(effects).toEqual([{ type: 'FetchReplaySession', sessionId: 's-ended' }])
+    expect(next.replay).toEqual({ session, saved: emptyFilters })
+    expect(next.filters).toEqual({ ...emptyFilters, session_id: ['s-ended'] })
+    expect(loadedEffects).toEqual([])
+  })
+
+  it.each([
+    ['is live', makeSession({ session_id: 's1', status: 'live', ended_at: null })],
+    ['does not exist', null],
+  ])('opens no replay from the URL when the session %s', (_, session) => {
+    // 📦 Given an app that started from a replay link
+    const [model] = init('?session_id=s1&replay=s1')
+
+    // ⚡ When the answer arrives
+    const [next, effects] = update(model, { type: 'ReplaySessionLoaded', sessionId: 's1', session })
+
+    // ✅ Then the session filter of the link stays and no replay opens
+    expect(next.replay).toBeNull()
+    expect(next.pendingReplay).toBeNull()
+    expect(next.filters.session_id).toEqual(['s1'])
+    expect(effects).toEqual([])
+  })
+
+  it('opens the replay again when the user goes forward to its URL', () => {
+    // 📦 Given a replay that the user left with the back button
+    const [model] = init('')
+    const [replaying] = update(model, { type: 'ReplayRequested', session: makeSession({ session_id: 's1' }) })
+    const [back] = update(replaying, { type: 'UrlChanged', search: '' })
+
+    // ⚡ When the browser goes forward, and when it reports the URL of a replay that runs
+    const [, forwardEffects] = update(back, { type: 'UrlChanged', search: '?session_id=s1&replay=s1' })
+    const [same, sameEffects] = update(replaying, { type: 'UrlChanged', search: '?session_id=s1&replay=s1' })
+
+    // ✅ Then the first loads the session again, and the second changes nothing
+    expect(forwardEffects).toEqual([{ type: 'FetchReplaySession', sessionId: 's1' }])
+    expect(same).toBe(replaying)
+    expect(sameEffects).toEqual([])
   })
 
   it('restores the saved filters when the replay ends', () => {

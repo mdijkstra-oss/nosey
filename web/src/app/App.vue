@@ -17,7 +17,7 @@ import FilterBar from './FilterBar.vue'
 import { useApp } from './useApp'
 
 const api = createApiClient()
-const app = useApp()
+const app = useApp(api)
 const filters = computed(() => app.model.value.filters)
 
 const sessions = useSessions(api)

@@ -456,6 +456,7 @@ export interface operations {
     "list-sessions": {
         parameters: {
             query?: {
+                session_id?: string[] | null;
                 status?: ("live" | "stale" | "ended")[] | null;
                 /** @description next_cursor of the previous page */
                 cursor?: number;

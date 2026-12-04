@@ -6,7 +6,11 @@ export type AppMsg =
   | { readonly type: 'FiltersCleared' }
   | { readonly type: 'ReplayRequested'; readonly session: Session }
   | { readonly type: 'ReplayExited' }
-  /** The user moved through history (back, forward) or the page loaded. */
+  /** The answer to FetchReplaySession. `session` is null when the backend has no such session. */
+  | { readonly type: 'ReplaySessionLoaded'; readonly sessionId: string; readonly session: Session | null }
+  /** The user moved through history (back, forward). */
   | { readonly type: 'UrlChanged'; readonly search: string }
 
-export type AppEffect = { readonly type: 'PushUrl'; readonly search: string }
+export type AppEffect =
+  | { readonly type: 'PushUrl'; readonly search: string }
+  | { readonly type: 'FetchReplaySession'; readonly sessionId: string }

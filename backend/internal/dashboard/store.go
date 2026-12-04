@@ -62,6 +62,9 @@ func (q SessionQuery) where() sq.And {
 	if q.Cursor > 0 {
 		w = append(w, sq.Lt{"seq": q.Cursor})
 	}
+	if len(q.SessionIDs) > 0 {
+		w = append(w, sq.Eq{"session_id": q.SessionIDs})
+	}
 	if len(q.Status) > 0 {
 		status := sq.Or{}
 		for _, s := range q.Status {

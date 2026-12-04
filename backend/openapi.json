@@ -1011,6 +1011,20 @@
           {
             "explode": true,
             "in": "query",
+            "name": "session_id",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "explode": true,
+            "in": "query",
             "name": "status",
             "schema": {
               "items": {

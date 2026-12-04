@@ -87,11 +87,13 @@ type EventQuery struct {
 	Limit  int   `query:"limit" default:"100" minimum:"1" maximum:"500"`
 }
 
-// SessionQuery is one page request of GET /v1/sessions. Status values are OR.
+// SessionQuery is one page request of GET /v1/sessions. Values of one field
+// are OR, different fields are AND, as in EventFilter.
 type SessionQuery struct {
-	Status []string `query:"status,explode" enum:"live,stale,ended"`
-	Cursor int64    `query:"cursor" minimum:"1" doc:"next_cursor of the previous page"`
-	Limit  int      `query:"limit" default:"100" minimum:"1" maximum:"500"`
+	SessionIDs []string `query:"session_id,explode"`
+	Status     []string `query:"status,explode" enum:"live,stale,ended"`
+	Cursor     int64    `query:"cursor" minimum:"1" doc:"next_cursor of the previous page"`
+	Limit      int      `query:"limit" default:"100" minimum:"1" maximum:"500"`
 }
 
 // StreamQuery opens GET /v1/events/stream.

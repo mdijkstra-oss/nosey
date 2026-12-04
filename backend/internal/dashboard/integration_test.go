@@ -286,14 +286,10 @@ func TestSessionsPagesNewestFirst(t *testing.T) {
 	}
 }
 
-// sessionOf reads one session through the store, by its page position.
-func sessionOf(t *testing.T, db *pgtest.DB, store dashboard.Store, id string) dashboard.Session {
+// sessionOf reads one session through the store, with the session_id filter.
+func sessionOf(t *testing.T, store dashboard.Store, id string) dashboard.Session {
 	t.Helper()
-	var seq int64
-	if err := db.Owner.QueryRow(context.Background(), "SELECT seq FROM sessions WHERE session_id = $1", id).Scan(&seq); err != nil {
-		t.Fatalf("seq of %s: %v", id, err)
-	}
-	page, err := store.Sessions(context.Background(), dashboard.SessionQuery{Cursor: seq + 1, Limit: 1})
+	page, err := store.Sessions(context.Background(), dashboard.SessionQuery{SessionIDs: []string{id}, Limit: 10})
 	if err != nil || len(page.Items) != 1 || page.Items[0].SessionID != id {
 		t.Fatalf("session %s: %+v, %v", id, page.Items, err)
 	}
@@ -309,7 +305,7 @@ func TestSessionWithoutAnEndIsStaleAfterMaxSessionAge(t *testing.T) {
 	old := seedSession(t, db, "s-old-", now.Add(-event.MaxSessionAge-time.Minute))
 
 	// ⚡ When both are read
-	gotYoung, gotOld := sessionOf(t, db, store, young), sessionOf(t, db, store, old)
+	gotYoung, gotOld := sessionOf(t, store, young), sessionOf(t, store, old)
 
 	// ✅ Then the younger one is live and the older one is stale
 	if gotYoung.Status != dashboard.StatusLive || gotOld.Status != dashboard.StatusStale || gotOld.EndedAt != nil {
