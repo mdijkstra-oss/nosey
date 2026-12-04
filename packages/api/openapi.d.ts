@@ -104,26 +104,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        "dashboard.Event": {
-            form?: components["schemas"]["dashboard.Form"];
-            host: string;
-            id: string;
-            is_sensitive: boolean;
-            /** @enum {string} */
-            kind: "navigation" | "form_submitted";
-            /** Format: date-time */
-            occurred_at: string;
-            path: string;
-            path_pattern: string;
-            /** Format: date-time */
-            received_at: string;
-            session_id: string;
-            url: string;
-        };
         "dashboard.EventsPage": {
             /** Format: int64 */
             head_cursor: number;
-            items: components["schemas"]["dashboard.Event"][];
+            items: (components["schemas"]["dashboard.NavigationEvent"] | components["schemas"]["dashboard.FormSubmittedEvent"])[];
             /** Format: int64 */
             next_cursor: number | null;
         };
@@ -153,6 +137,43 @@ export interface components {
             method: "get" | "post" | "dialog";
             name?: string;
         };
+        "dashboard.FormSubmittedEvent": {
+            form: components["schemas"]["dashboard.Form"];
+            host: string;
+            id: string;
+            is_sensitive: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "form_submitted";
+            /** Format: date-time */
+            occurred_at: string;
+            path: string;
+            path_pattern: string;
+            /** Format: date-time */
+            received_at: string;
+            session_id: string;
+            url: string;
+        };
+        "dashboard.NavigationEvent": {
+            host: string;
+            id: string;
+            is_sensitive: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "navigation";
+            /** Format: date-time */
+            occurred_at: string;
+            path: string;
+            path_pattern: string;
+            /** Format: date-time */
+            received_at: string;
+            session_id: string;
+            url: string;
+        };
         "dashboard.Session": {
             /** Format: date-time */
             ended_at: string | null;
@@ -168,16 +189,6 @@ export interface components {
             /** Format: int64 */
             next_cursor: number | null;
         };
-        "ingest.Event": {
-            /** Format: date-time */
-            at: string;
-            form?: components["schemas"]["ingest.Form"];
-            /** Format: uuid */
-            id: string;
-            /** @enum {string} */
-            kind: "navigation" | "form_submitted";
-            url: string;
-        };
         "ingest.Form": {
             action?: string;
             /** Format: int64 */
@@ -186,6 +197,31 @@ export interface components {
             /** @enum {string} */
             method: "get" | "post" | "dialog";
             name?: string;
+        };
+        "ingest.FormSubmittedEvent": {
+            /** Format: date-time */
+            at: string;
+            form: components["schemas"]["ingest.Form"];
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "form_submitted";
+            url: string;
+        };
+        "ingest.NavigationEvent": {
+            /** Format: date-time */
+            at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "navigation";
+            url: string;
         };
         "v2.ErrorDetail": {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -314,7 +350,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ingest.Event"];
+                "application/json": components["schemas"]["ingest.NavigationEvent"] | components["schemas"]["ingest.FormSubmittedEvent"];
             };
         };
         responses: {
@@ -424,7 +460,7 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": ({
-                        data: components["schemas"]["dashboard.Event"];
+                        data: components["schemas"]["dashboard.NavigationEvent"] | components["schemas"]["dashboard.FormSubmittedEvent"];
                         /**
                          * @description The event name.
                          * @constant

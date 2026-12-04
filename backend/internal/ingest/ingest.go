@@ -55,26 +55,17 @@ func (h *Handler) save(ctx context.Context, sessionID string, e Event) error {
 	if e.URL, err = Redact(e.URL); err != nil {
 		return &invalidField{"url", err.Error()}
 	}
-	if e.Form, err = redactForm(e.Form); err != nil {
-		return &invalidField{"form.action", err.Error()}
+	if f, ok := e.Detail.(FormSubmitted); ok && f.Form.Action != nil {
+		action, err := Redact(*f.Form.Action)
+		if err != nil {
+			return &invalidField{"form.action", err.Error()}
+		}
+		f.Form.Action = &action
+		e.Detail = f
 	}
 	rec := Record{SessionID: sessionID, OccurredAt: e.At.Time, Location: loc, Payload: e}
 	if err := h.store.Insert(ctx, rec); err != nil {
 		return fmt.Errorf("insert event: %w", err)
 	}
 	return nil
-}
-
-// redactForm returns a copy, so the caller's form keeps the raw action.
-func redactForm(f *Form) (*Form, error) {
-	if f == nil || f.Action == nil {
-		return f, nil
-	}
-	action, err := Redact(*f.Action)
-	if err != nil {
-		return nil, err
-	}
-	c := *f
-	c.Action = &action
-	return &c, nil
 }

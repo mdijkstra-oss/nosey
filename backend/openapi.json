@@ -1,65 +1,6 @@
 {
   "components": {
     "schemas": {
-      "dashboard.Event": {
-        "additionalProperties": false,
-        "properties": {
-          "form": {
-            "$ref": "#/components/schemas/dashboard.Form"
-          },
-          "host": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "is_sensitive": {
-            "type": "boolean"
-          },
-          "kind": {
-            "enum": [
-              "navigation",
-              "form_submitted"
-            ],
-            "type": "string"
-          },
-          "occurred_at": {
-            "format": "date-time",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
-            "type": "string"
-          },
-          "path": {
-            "type": "string"
-          },
-          "path_pattern": {
-            "type": "string"
-          },
-          "received_at": {
-            "format": "date-time",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "session_id",
-          "kind",
-          "occurred_at",
-          "received_at",
-          "url",
-          "host",
-          "path",
-          "path_pattern",
-          "is_sensitive"
-        ],
-        "type": "object"
-      },
       "dashboard.EventsPage": {
         "additionalProperties": false,
         "properties": {
@@ -69,7 +10,21 @@
           },
           "items": {
             "items": {
-              "$ref": "#/components/schemas/dashboard.Event"
+              "discriminator": {
+                "mapping": {
+                  "form_submitted": "#/components/schemas/dashboard.FormSubmittedEvent",
+                  "navigation": "#/components/schemas/dashboard.NavigationEvent"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/dashboard.NavigationEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/dashboard.FormSubmittedEvent"
+                }
+              ]
             },
             "type": "array"
           },
@@ -199,6 +154,120 @@
         ],
         "type": "object"
       },
+      "dashboard.FormSubmittedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "form": {
+            "$ref": "#/components/schemas/dashboard.Form"
+          },
+          "host": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_sensitive": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "form_submitted"
+            ],
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "path_pattern": {
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "session_id",
+          "occurred_at",
+          "received_at",
+          "url",
+          "host",
+          "path",
+          "path_pattern",
+          "is_sensitive",
+          "form"
+        ],
+        "type": "object"
+      },
+      "dashboard.NavigationEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_sensitive": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "navigation"
+            ],
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "path_pattern": {
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "session_id",
+          "occurred_at",
+          "received_at",
+          "url",
+          "host",
+          "path",
+          "path_pattern",
+          "is_sensitive"
+        ],
+        "type": "object"
+      },
       "dashboard.Session": {
         "additionalProperties": false,
         "properties": {
@@ -261,41 +330,6 @@
         ],
         "type": "object"
       },
-      "ingest.Event": {
-        "additionalProperties": false,
-        "properties": {
-          "at": {
-            "format": "date-time",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
-            "type": "string"
-          },
-          "form": {
-            "$ref": "#/components/schemas/ingest.Form"
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "navigation",
-              "form_submitted"
-            ],
-            "type": "string"
-          },
-          "url": {
-            "maxLength": 2048,
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "at",
-          "url"
-        ],
-        "type": "object"
-      },
       "ingest.Form": {
         "additionalProperties": false,
         "properties": {
@@ -329,6 +363,72 @@
         "required": [
           "method",
           "field_count"
+        ],
+        "type": "object"
+      },
+      "ingest.FormSubmittedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "type": "string"
+          },
+          "form": {
+            "$ref": "#/components/schemas/ingest.Form"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "form_submitted"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "at",
+          "url",
+          "form"
+        ],
+        "type": "object"
+      },
+      "ingest.NavigationEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "navigation"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "at",
+          "url"
         ],
         "type": "object"
       },
@@ -608,7 +708,21 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ingest.Event"
+                "discriminator": {
+                  "mapping": {
+                    "form_submitted": "#/components/schemas/ingest.FormSubmittedEvent",
+                    "navigation": "#/components/schemas/ingest.NavigationEvent"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ingest.NavigationEvent"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ingest.FormSubmittedEvent"
+                  }
+                ]
               }
             }
           },
@@ -854,7 +968,21 @@
                       {
                         "properties": {
                           "data": {
-                            "$ref": "#/components/schemas/dashboard.Event"
+                            "discriminator": {
+                              "mapping": {
+                                "form_submitted": "#/components/schemas/dashboard.FormSubmittedEvent",
+                                "navigation": "#/components/schemas/dashboard.NavigationEvent"
+                              },
+                              "propertyName": "kind"
+                            },
+                            "oneOf": [
+                              {
+                                "$ref": "#/components/schemas/dashboard.NavigationEvent"
+                              },
+                              {
+                                "$ref": "#/components/schemas/dashboard.FormSubmittedEvent"
+                              }
+                            ]
                           },
                           "event": {
                             "const": "audit_event",

@@ -53,7 +53,7 @@ func (s *pgStore) Insert(ctx context.Context, rec Record) error {
 		return err
 	}
 	_, err = s.pool.Exec(ctx, insertEvent,
-		rec.SessionID, rec.Payload.ID, string(rec.Payload.Kind), rec.OccurredAt,
+		rec.SessionID, rec.Payload.ID, string(rec.Payload.Detail.kind()), rec.OccurredAt,
 		rec.Location.Host, rec.Location.Path, rec.Location.PathPattern, rec.Location.Sensitive,
 		string(payload),
 	)

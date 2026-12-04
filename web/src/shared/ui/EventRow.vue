@@ -9,8 +9,8 @@ const props = defineProps<{
 }>()
 
 const formSummary = computed(() => {
+  if (props.event.kind !== 'form_submitted') return ''
   const form = props.event.form
-  if (form === undefined) return ''
   return form.field_count === null ? form.method.toUpperCase() : `${form.method.toUpperCase()} · ${String(form.field_count)} fields`
 })
 </script>

@@ -7,13 +7,13 @@ type Schemas = components['schemas']
 
 export type Session = Schemas['dashboard.Session']
 export type SessionsPage = Schemas['dashboard.SessionsPage']
-export type AuditEvent = Schemas['dashboard.Event']
+export type AuditEvent = Schemas['dashboard.EventsPage']['items'][number]
 export type EventKind = AuditEvent['kind']
 export type EventsPage = Schemas['dashboard.EventsPage']
 export type Facets = Schemas['dashboard.Facets']
 export type Problem = Schemas['v2.ErrorModel']
 
-export type KeyEvent = Schemas['ingest.Event']
+export type KeyEvent = NonNullable<operations['post-event']['requestBody']>['content']['application/json']
 export type KeyEventForm = Schemas['ingest.Form']
 
 type StreamMessage = operations['stream-events']['responses'][200]['content']['text/event-stream'][number]

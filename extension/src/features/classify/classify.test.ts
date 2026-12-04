@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { assert, describe, expect, it } from 'vitest'
 import type { ActivityEvent } from '../../shared/activity.ts'
 import { classify } from './classify.ts'
 
@@ -51,7 +51,8 @@ describe('classify', () => {
     const keyEvent = classify(activity)
 
     // ✅ Then the action is left out, the id is cut and the count is capped
-    expect(keyEvent?.form).toEqual({ id: 'x'.repeat(256), method: 'post', field_count: 500 })
+    assert(keyEvent?.kind === 'form_submitted')
+    expect(keyEvent.form).toEqual({ id: 'x'.repeat(256), method: 'post', field_count: 500 })
   })
 
   it('drops a submit the backend would reject', () => {

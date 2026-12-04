@@ -75,11 +75,11 @@ func (f *fakeStore) latest() []dashboard.Session {
 var at = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 
 func event(n int, session string, seq int64) dashboard.Event {
-	return dashboard.Event{
-		ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", n), Seq: seq, SessionID: session, Kind: dashboard.KindNavigation,
+	return dashboard.Event{Base: dashboard.Base{
+		ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", n), Seq: seq, SessionID: session,
 		OccurredAt: wiretime.New(at), ReceivedAt: wiretime.New(at),
 		URL: "https://shop.example.com/cart", Host: "shop.example.com", Path: "/cart", PathPattern: "/cart",
-	}
+	}, Detail: dashboard.Navigation{}}
 }
 
 func session(id string, changeSeq int64, ended bool) dashboard.Session {

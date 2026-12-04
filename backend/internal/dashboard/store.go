@@ -3,6 +3,7 @@ package dashboard
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
@@ -131,13 +132,19 @@ func scanEvent(row pgx.CollectableRow) (Event, error) {
 		&e.Host, &e.Path, &e.PathPattern, &e.IsSensitive, &form, &e.Seq); err != nil {
 		return Event{}, err
 	}
-	e.Kind = Kind(kind)
 	e.OccurredAt = wiretime.New(occurred)
 	e.ReceivedAt = wiretime.New(received)
-	if len(form) > 0 {
-		if err := json.Unmarshal(form, &e.Form); err != nil {
-			return Event{}, err
+	switch Kind(kind) {
+	case KindNavigation:
+		e.Detail = Navigation{}
+	case KindFormSubmitted:
+		var d FormSubmitted
+		if err := json.Unmarshal(form, &d.Form); err != nil {
+			return Event{}, fmt.Errorf("form of event %s: %w", e.ID, err)
 		}
+		e.Detail = d
+	default:
+		return Event{}, fmt.Errorf("event %s has kind %q", e.ID, kind)
 	}
 	return e, nil
 }

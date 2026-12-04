@@ -113,8 +113,8 @@ func TestHandlerRedactsFormAction(t *testing.T) {
 	if rec.Code != http.StatusCreated || len(store.inserted) != 1 {
 		t.Fatalf("status %d, inserted %d", rec.Code, len(store.inserted))
 	}
-	if got := *store.inserted[0].Payload.Form.Action; got != "https://shop.example.com/pay?card" {
-		t.Errorf("action = %q", got)
+	if f, _ := store.inserted[0].Payload.Detail.(ingest.FormSubmitted); f.Form.Action == nil || *f.Form.Action != "https://shop.example.com/pay?card" {
+		t.Errorf("detail = %+v", store.inserted[0].Payload.Detail)
 	}
 }
 

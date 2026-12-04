@@ -1,12 +1,14 @@
 import type { AuditEvent, EventsPage, Session } from '@nosey/api'
 
+type NavigationEvent = Extract<AuditEvent, { kind: 'navigation' }>
+
 let counter = 0
 
 function uuid(n: number): string {
   return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 }
 
-export function makeEvent(occurredAt: string, overrides: Partial<AuditEvent> = {}): AuditEvent {
+export function makeEvent(occurredAt: string, overrides: Partial<Omit<NavigationEvent, 'kind'>> = {}): NavigationEvent {
   counter += 1
   return {
     id: uuid(counter),

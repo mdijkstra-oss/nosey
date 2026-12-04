@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -12,8 +13,8 @@ import (
 	"github.com/mdijkstra-oss/nosey/backend/internal/pgtest"
 )
 
-// The kind values live in the SQL CHECK and in each Go enum tag. The spec
-// holds every enum tag, so one comparison covers them all.
+// The kind values live in the SQL CHECK, in each event union and in each kind
+// filter. The spec holds all of them, so one comparison covers them all.
 func TestEveryKindEnumMatchesTheDatabaseCheck(t *testing.T) {
 	// 📦 Given the migrated database and the committed OpenAPI document
 	db := pgtest.Open(t)
@@ -33,7 +34,7 @@ func TestEveryKindEnumMatchesTheDatabaseCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// ⚡ When the kinds of the check and of every kind enum are collected
+	// ⚡ When the kinds of the check, of every event union and of every kind filter are collected
 	var sqlKinds []string
 	for _, m := range regexp.MustCompile(`'([^']+)'::text`).FindAllStringSubmatch(check, -1) {
 		sqlKinds = append(sqlKinds, m[1])
@@ -42,7 +43,7 @@ func TestEveryKindEnumMatchesTheDatabaseCheck(t *testing.T) {
 	enums := map[string][]string{}
 	collectKindEnums(spec, "", enums)
 
-	// ✅ Then every enum lists exactly the kinds of the check
+	// ✅ Then each lists exactly the kinds of the check
 	if len(sqlKinds) == 0 || len(enums) == 0 {
 		t.Fatalf("check %q, %d enums", check, len(enums))
 	}
@@ -53,17 +54,15 @@ func TestEveryKindEnumMatchesTheDatabaseCheck(t *testing.T) {
 	}
 }
 
-// collectKindEnums finds each "kind" property and "kind" parameter that has an
-// enum. The facet counts also have a kind property, without an enum.
+// collectKindEnums finds the mapping of each union on kind, and the enum of
+// each kind parameter.
 func collectKindEnums(node any, path string, out map[string][]string) {
 	switch n := node.(type) {
 	case map[string]any:
-		if props, ok := n["properties"].(map[string]any); ok {
-			if kind, ok := props["kind"].(map[string]any); ok {
-				if e := enumOf(kind); e != nil {
-					out[path+"/properties/kind"] = e
-				}
-			}
+		if d, ok := n["discriminator"].(map[string]any); ok && d["propertyName"] == "kind" {
+			mapping, _ := d["mapping"].(map[string]any)
+			kinds := slices.Sorted(maps.Keys(mapping))
+			out[path+"/discriminator"] = kinds
 		}
 		if schema, ok := n["schema"].(map[string]any); ok && n["name"] == "kind" {
 			if e := enumOf(schema); e != nil {

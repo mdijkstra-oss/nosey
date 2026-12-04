@@ -220,7 +220,7 @@ One event per request. JSON, `Content-Type: application/json`. Unknown fields fa
 | `kind` | `navigation` or `form_submitted` |
 | `at` | RFC 3339 with milliseconds, UTC. Stored as `occurred_at` |
 | `url` | absolute `http` or `https` URL, at most 2048 characters |
-| `form` | required for `form_submitted`, not allowed for `navigation` |
+| `form` | required for `form_submitted`, not allowed for `navigation`. The body schema is a `oneOf` on `kind`, one schema per kind, so Huma checks this. In Go, `Event` holds the shared fields and a `Detail` with one type per kind (`ingest/event.go`). The dashboard `Event` has the same shape |
 | `form.id`, `form.name` | optional, at most 256 characters |
 | `form.action` | optional, at most 2048 characters. An absolute `http` or `https` URL, or a relative reference (no scheme). Any other scheme, such as `javascript:`, fails |
 | `form.method` | `get`, `post` or `dialog` |
