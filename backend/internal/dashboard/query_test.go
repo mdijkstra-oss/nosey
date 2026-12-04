@@ -55,12 +55,15 @@ func TestQueriesRefuseBadValues(t *testing.T) {
 		"/v1/events?limit=ten",
 		"/v1/events?order=up",
 		"/v1/events?cursor=not-a-cursor",
-		"/v1/events?cursor=" + dashboard.SessionCursor{At: time.Now(), SessionID: "not-a-uuid"}.String(),
+		"/v1/events?cursor=0",
+		"/v1/events/stream",
+		"/v1/events/stream?after=-1",
 		"/v1/events/stream?after=not-a-cursor",
 		"/v1/events?from=yesterday",
 		"/v1/events/facets?kind=click",
 		"/v1/sessions?status=gone",
 		"/v1/sessions?cursor=not-a-cursor",
+		"/v1/sessions?cursor=1.5",
 	}
 	for _, target := range cases {
 		t.Run(target, func(t *testing.T) {
@@ -97,6 +100,24 @@ func TestEventQueryDefaultsAndRepeatedKeys(t *testing.T) {
 	}
 }
 
+func TestCursorIsTheSeqNumber(t *testing.T) {
+	// 📦 Given the dashboard routes
+	store := &queryStore{}
+	h := queryRouter(store)
+
+	// ⚡ When an events page and a sessions page are asked for after seq 1234
+	eventsRec := get(h, "/v1/events?order=asc&cursor=1234")
+	sessionsRec := get(h, "/v1/sessions?cursor=1234")
+
+	// ✅ Then both queries hold the number as it was sent
+	if eventsRec.Code != http.StatusOK || sessionsRec.Code != http.StatusOK {
+		t.Fatalf("status %d, %d", eventsRec.Code, sessionsRec.Code)
+	}
+	if store.events.Cursor != 1234 || store.events.Order != dashboard.OrderAsc || store.sessions.Cursor != 1234 {
+		t.Errorf("events %+v, sessions %+v", store.events, store.sessions)
+	}
+}
+
 func TestFilterMatches(t *testing.T) {
 	at := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	e := dashboard.Event{
@@ -130,36 +151,5 @@ func TestFilterMatches(t *testing.T) {
 				t.Errorf("got %v, want %v", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestCursorDecodesTheFixtureCursor(t *testing.T) {
-	// 📦 Given head_cursor from the events page fixture
-	c := "MjAyNi0xMi0wM1QxMjowMDowNS4xMjBafDFiOWQ2YmNkLWJiZmQtNGIyZC05YjVkLWFiOGRmYmJkNGJlZA"
-
-	// ⚡ When it is decoded
-	var got dashboard.EventCursor
-	err := got.UnmarshalText([]byte(c))
-
-	// ✅ Then it holds the time and id of the first item
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.At.Equal(time.Date(2026, 12, 3, 12, 0, 5, 120e6, time.UTC)) || got.ID != "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed" {
-		t.Errorf("cursor = %+v", got)
-	}
-}
-
-func TestCursorKeepsMicroseconds(t *testing.T) {
-	// 📦 Given a Postgres time with microseconds
-	in := dashboard.SessionCursor{At: time.Date(2026, 12, 3, 12, 0, 5, 123456000, time.UTC), SessionID: "s|with|bars"}
-
-	// ⚡ When it is encoded and decoded
-	var out dashboard.SessionCursor
-	err := out.UnmarshalText([]byte(in.String()))
-
-	// ✅ Then nothing is lost
-	if err != nil || !out.At.Equal(in.At) || out.SessionID != in.SessionID {
-		t.Errorf("got %+v (%v), want %+v", out, err, in)
 	}
 }

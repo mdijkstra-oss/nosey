@@ -24,11 +24,13 @@ type Session struct {
 	StartedAt wiretime.Timestamp  `json:"started_at"`
 	EndedAt   *wiretime.Timestamp `json:"ended_at"`
 	Status    Status              `json:"status"`
+	// Seq is the page cursor. It is not part of the session JSON.
+	Seq int64 `json:"-"`
 }
 
 type SessionsPage struct {
 	Items      []Session `json:"items"`
-	NextCursor *string   `json:"next_cursor"`
+	NextCursor *int64    `json:"next_cursor"`
 }
 
 type Kind string
@@ -50,7 +52,7 @@ type Event struct {
 	PathPattern string             `json:"path_pattern"`
 	IsSensitive bool               `json:"is_sensitive"`
 	Form        *Form              `json:"form,omitempty"`
-	// Seq is the stream position. It is not part of the event JSON.
+	// Seq is the page cursor and the stream position. It is not part of the event JSON.
 	Seq int64 `json:"-"`
 }
 
@@ -65,8 +67,8 @@ type Form struct {
 
 type EventsPage struct {
 	Items      []Event `json:"items"`
-	HeadCursor *string `json:"head_cursor"`
-	NextCursor *string `json:"next_cursor"`
+	HeadCursor int64   `json:"head_cursor"`
+	NextCursor *int64  `json:"next_cursor"`
 }
 
 type FacetValue[T string | bool] struct {

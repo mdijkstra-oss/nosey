@@ -39,15 +39,11 @@ type pgStore struct{ pool *pgxpool.Pool }
 // Pagination is keyset only (BACKEND.md, Query rules): each page starts at an
 // index position, so it costs the same at any depth.
 
-const sessionColumns = "session_id, space_id, started_at, ended_at"
+const sessionColumns = "session_id, space_id, started_at, ended_at, seq"
 
 func (s *pgStore) Sessions(ctx context.Context, q SessionQuery) (SessionsPage, error) {
-	sel := psql.Select(sessionColumns).From("sessions").Where(q.where()).
-		OrderBy("started_at DESC", "session_id DESC").Limit(uint64(q.Limit + 1))
-	if c := q.Cursor; !c.IsZero() {
-		sel = sel.Where(sq.Expr("(started_at, session_id) < (?, ?)", c.At, c.SessionID))
-	}
-	sql, args, err := sel.ToSql()
+	sql, args, err := psql.Select(sessionColumns).From("sessions").Where(q.where()).
+		OrderBy("seq DESC").Limit(uint64(q.Limit + 1)).ToSql()
 	if err != nil {
 		return SessionsPage{}, err
 	}
@@ -60,7 +56,7 @@ func (s *pgStore) Sessions(ctx context.Context, q SessionQuery) (SessionsPage, e
 		return SessionsPage{}, err
 	}
 	page := SessionsPage{}
-	page.Items, page.NextCursor = trimPage(items, q.Limit, sessionCursor)
+	page.Items, page.NextCursor = trimPage(items, q.Limit, func(s Session) int64 { return s.Seq })
 	return page, nil
 }
 
@@ -82,7 +78,7 @@ func scanSession(row pgx.CollectableRow) (Session, error) {
 		started time.Time
 		ended   *time.Time
 	)
-	if err := row.Scan(&s.SessionID, &s.SpaceID, &started, &ended); err != nil {
+	if err := row.Scan(&s.SessionID, &s.SpaceID, &started, &ended, &s.Seq); err != nil {
 		return Session{}, err
 	}
 	s.StartedAt = wiretime.New(started)
@@ -105,33 +101,32 @@ func (s *pgStore) Events(ctx context.Context, q EventQuery) (EventsPage, error) 
 	if err := s.pool.QueryRow(ctx, "SELECT coalesce(max(seq), 0) FROM audit_events").Scan(&head); err != nil {
 		return EventsPage{}, err
 	}
-	cmp, dir := "<", "DESC"
+	order, next := "seq DESC", sq.Sqlizer(sq.Lt{"seq": q.Cursor})
 	if q.Order == OrderAsc {
-		cmp, dir = ">", "ASC"
+		order, next = "seq ASC", sq.Gt{"seq": q.Cursor}
 	}
 	sel := psql.Select(eventColumns).From("audit_events").Where(q.where(FacetNone)).
-		OrderBy("occurred_at "+dir, "id "+dir).Limit(uint64(q.Limit + 1))
-	if c := q.Cursor; !c.IsZero() {
-		sel = sel.Where(sq.Expr("(occurred_at, id) "+cmp+" (?, ?::uuid)", c.At, c.ID))
+		OrderBy(order).Limit(uint64(q.Limit + 1))
+	if q.Cursor > 0 {
+		sel = sel.Where(next)
 	}
 	items, err := s.queryEvents(ctx, sel)
 	if err != nil {
 		return EventsPage{}, err
 	}
-	headCursor := NewSeqCursor(head).String()
-	page := EventsPage{HeadCursor: &headCursor}
-	page.Items, page.NextCursor = trimPage(items, q.Limit, eventCursor)
+	page := EventsPage{HeadCursor: head}
+	page.Items, page.NextCursor = trimPage(items, q.Limit, func(e Event) int64 { return e.Seq })
 	return page, nil
 }
 
-// trimPage cuts a page read with limit+1 rows to limit, and returns the cursor
+// trimPage cuts a page read with limit+1 rows to limit, and returns the seq
 // of its last row when a next page exists.
-func trimPage[T any](items []T, limit int, cursorOf func(T) string) ([]T, *string) {
+func trimPage[T any](items []T, limit int, seqOf func(T) int64) ([]T, *int64) {
 	if len(items) <= limit {
 		return items, nil
 	}
 	items = items[:limit]
-	next := cursorOf(items[limit-1])
+	next := seqOf(items[limit-1])
 	return items, &next
 }
 

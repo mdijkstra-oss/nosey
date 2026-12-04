@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"sync"
 )
 
@@ -12,7 +13,7 @@ import (
 const subscriberBuffer = 256
 
 // Message is one SSE message. Data is an Event or a Session. A session
-// message has no ID, so Last-Event-ID stays the cursor of the last event row.
+// message has no ID, so Last-Event-ID stays the seq of the last event row.
 type Message struct {
 	ID   string
 	Data any
@@ -90,7 +91,7 @@ func (h *Hub) DropAll() {
 }
 
 func eventMessage(e Event) Message {
-	return Message{ID: NewSeqCursor(e.Seq).String(), Data: e}
+	return Message{ID: strconv.FormatInt(e.Seq, 10), Data: e}
 }
 
 func (h *Hub) publish(msg Message, match func(*Subscription) bool) {
