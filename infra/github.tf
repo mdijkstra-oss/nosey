@@ -32,6 +32,7 @@ locals {
     },
     local.backend_enabled ? { SCW_BACKEND_CONTAINER_ID = local.backend_container_id } : {},
     local.web_enabled ? { SCW_WEB_CONTAINER_ID = local.web_container_id } : {},
+    local.gateway_enabled ? { SCW_GATEWAY_CONTAINER_ID = local.gateway_container_id } : {},
     var.webfuse_extension_id != "" ? { WEBFUSE_EXTENSION_ID = var.webfuse_extension_id } : {},
   )
 

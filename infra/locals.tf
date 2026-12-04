@@ -13,26 +13,37 @@ locals {
 
   backend_enabled = var.backend_image_tag != ""
   web_enabled     = var.web_image_tag != ""
+  # The gateway forwards to both, so it needs both.
+  gateway_enabled = var.gateway_image_tag != "" && local.backend_enabled && local.web_enabled
 
   backend_image = "${scaleway_registry_namespace.main.endpoint}/nosey-backend:${var.backend_image_tag}"
   web_image     = "${scaleway_registry_namespace.main.endpoint}/nosey-web:${var.web_image_tag}"
+  gateway_image = "${scaleway_registry_namespace.main.endpoint}/nosey-gateway:${var.gateway_image_tag}"
 
-  backend_host = "nosey-api.${var.dns_zone}"
-  web_host     = "nosey.${var.dns_zone}"
+  # Both hosts point to the gateway. The names stay as they were, so the
+  # extension and the Webfuse webhook keep their URLs.
+  api_host       = "nosey-api.${var.dns_zone}"
+  dashboard_host = "nosey.${var.dns_zone}"
 
-  # Known before the containers exist, so the extension build and the web
-  # container can be configured in the same apply that creates the backend.
-  backend_public_url = "https://${local.backend_host}"
-  web_public_url     = "https://${local.web_host}"
+  # Known before the gateway exists, so the extension build can be configured
+  # in the same apply that creates it.
+  backend_public_url = "https://${local.api_host}"
+  web_public_url     = "https://${local.dashboard_host}"
 
   # public_endpoint carries a scheme. A CNAME wants a bare host with the
   # trailing dot. The comprehension gives null, not an error, when count is 0.
-  backend_endpoint = one([for e in scaleway_container.backend[*].public_endpoint : "${trimprefix(e, "https://")}."])
-  web_endpoint     = one([for e in scaleway_container.web[*].public_endpoint : "${trimprefix(e, "https://")}."])
+  gateway_endpoint = one([for e in scaleway_container.gateway[*].public_endpoint : "${trimprefix(e, "https://")}."])
+
+  # Scaleway documents the private endpoint as http://<container id>.<private
+  # network id>.internal. The provider docs do not say if the attribute holds
+  # the scheme, so it is set here.
+  backend_private_url = one([for e in scaleway_container.backend[*].private_endpoint : "http://${trimprefix(e, "http://")}"])
+  web_private_url     = one([for e in scaleway_container.web[*].private_endpoint : "http://${trimprefix(e, "http://")}"])
 
   # Container ids are "<region>/<uuid>". The scw CLI takes the bare uuid.
   backend_container_id = one([for id in scaleway_container.backend[*].id : element(split("/", id), 1)])
   web_container_id     = one([for id in scaleway_container.web[*].id : element(split("/", id), 1)])
+  gateway_container_id = one([for id in scaleway_container.gateway[*].id : element(split("/", id), 1)])
 
   database_endpoint = scaleway_rdb_instance.main.private_network[0]
 

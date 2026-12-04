@@ -2,20 +2,33 @@
 # HTTP-01 check needs the CNAME in public DNS first, so each binding waits on
 # its own record.
 
-resource "scaleway_container_domain" "backend" {
-  count = local.backend_enabled ? 1 : 0
+resource "scaleway_container_domain" "api" {
+  count = local.gateway_enabled ? 1 : 0
 
-  container_id = scaleway_container.backend[0].id
-  hostname     = local.backend_host
+  container_id = scaleway_container.gateway[0].id
+  hostname     = local.api_host
 
-  depends_on = [scaleway_domain_record.backend]
+  depends_on = [scaleway_domain_record.api]
 }
 
-resource "scaleway_container_domain" "web" {
-  count = local.web_enabled ? 1 : 0
+resource "scaleway_container_domain" "dashboard" {
+  count = local.gateway_enabled ? 1 : 0
 
-  container_id = scaleway_container.web[0].id
-  hostname     = local.web_host
+  container_id = scaleway_container.gateway[0].id
+  hostname     = local.dashboard_host
 
-  depends_on = [scaleway_domain_record.web]
+  depends_on = [scaleway_domain_record.dashboard]
+}
+
+# The bindings were on the backend and web containers before the gateway. A
+# new container_id replaces a binding, and a replace destroys the old binding
+# first, so the host is never bound to two containers.
+moved {
+  from = scaleway_container_domain.backend
+  to   = scaleway_container_domain.api
+}
+
+moved {
+  from = scaleway_container_domain.web
+  to   = scaleway_container_domain.dashboard
 }

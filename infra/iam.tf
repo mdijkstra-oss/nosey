@@ -1,4 +1,4 @@
-# CI identity: pushes images and updates the two containers. Registry and
+# CI identity: pushes images and updates the three containers. Registry and
 # Containers IAM stop at the project, so this key reaches every registry
 # namespace and container in nosey, and nothing outside it.
 
