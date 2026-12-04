@@ -130,8 +130,6 @@ func TestHandlerRefusals(t *testing.T) {
 		{"unknown session", navigation, "sNope", "application/json", http.StatusUnauthorized},
 		{"ended session", navigation, "sEnded", "application/json", http.StatusUnauthorized},
 		{"session older than MaxSessionAge", navigation, "sOld", "application/json", http.StatusUnauthorized},
-		{"javascript form action", strings.Replace(formSubmitted, "https://shop.example.com/pay?card=4111#x", "javascript:alert(1)", 1), "sLive", "application/json", http.StatusUnprocessableEntity},
-		{"data form action", strings.Replace(formSubmitted, "https://shop.example.com/pay?card=4111#x", "data:text/html,x", 1), "sLive", "application/json", http.StatusUnprocessableEntity},
 		{"text/plain body", navigation, "sLive", "text/plain", http.StatusUnsupportedMediaType},
 		{"invalid body", `{"kind":"click"}`, "sLive", "application/json", http.StatusUnprocessableEntity},
 		{"not JSON", `{"kind":`, "sLive", "application/json", http.StatusBadRequest},
@@ -229,6 +227,7 @@ func TestHandlerRefusesBadBodies(t *testing.T) {
 		"field_count over 500":        {form(`"field_count":7`, `"field_count":501`), http.StatusUnprocessableEntity},
 		"form id over 256":            {form(`"id":"checkout"`, `"id":"`+strings.Repeat("a", 257)+`"`), http.StatusUnprocessableEntity},
 		"javascript form action":      {form(`https://shop.example.com/pay`, `javascript:alert(document.cookie)`), http.StatusUnprocessableEntity},
+		"data form action":            {form(`https://shop.example.com/pay`, `data:text/html,x`), http.StatusUnprocessableEntity},
 		"two JSON values":             {validNavigation + validNavigation, http.StatusBadRequest},
 	}
 	for name, tc := range cases {

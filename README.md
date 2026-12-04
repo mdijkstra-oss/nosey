@@ -9,7 +9,7 @@ Real-time activity analyzer for Webfuse sessions.
 ## What it does
 
 - A Webfuse extension runs inside each session. It captures activity in the page and shows the last event in a small box on the page.
-- The extension sends every navigation and every form submit to the backend. A URL change detector also finds navigations in single-page apps.
+- The extension sends every navigation and every form submit to the backend. A URL check in the page also finds navigations in single-page apps.
 - The backend groups URLs by host and path pattern (`/user/:id`) and marks sensitive paths (for example `/checkout`, `/billing`, `/settings`). It removes query values before it stores a URL.
 - A Go backend stores these events in an append-only audit log in PostgreSQL. It learns about session start and end from signed Webfuse webhooks.
 - A Caddy gateway is the only public entry. It asks for the dashboard login and forwards to the backend and the dashboard, which have no public endpoint.
@@ -55,7 +55,7 @@ The first deploy is in `architecture/INFRA.md` (First deploy order). After that:
 - **The session id is the ingest credential.** The backend accepts events only for a session it learned about from a signed webhook and that has not ended. The participant knows the id, so a participant can forge events for their own session. The id is also part of the session URL, so it can be in the browser history and in shared links.
 - **CORS is not the control.** Ingest started with `Access-Control-Allow-Origin: *`, because the Webfuse docs do not state the exact extension origin. The backend logs the origin it sees. A real session showed `https://extensions.surfly.online`, and production now allows only that origin. A client outside a browser ignores CORS anyway.
 - **Query values are removed before storage.** The log is append-only, so a token in a query string could never be deleted. The stored URL keeps only the query keys.
-- **Navigation in single-page apps.** `history.pushState` fires no event. The extension sends URL candidates from many sources to one detector in the background, which sends a `navigation` only when the URL really changed.
+- **Navigation in single-page apps.** `history.pushState` fires no event. The content script checks the URL on `popstate`, `hashchange` and every 500 ms while the page is visible. It sends a `navigation` only when the URL without its fragment changed.
 - **Webhook signature encoding.** The Webfuse docs do not state if the signature is hex or base64, or if it covers the gzipped body. The first version accepts each of these variants (each a full HMAC with the secret) and logs which one matched. The real delivery then becomes a test fixture.
 - **Forms sent by script are not captured.** A form that a script sends without a `submit` event is not seen as `form_submitted`.
 
@@ -65,7 +65,7 @@ The first deploy is in `architecture/INFRA.md` (First deploy order). After that:
 - `architecture/BACKEND.md`: endpoints, API shapes, session authentication, database schema, URL handling, live updates.
 - `architecture/WEB.md`: dashboard layout, replay, container.
 - `architecture/GATEWAY.md`: routes, dashboard login, client address, security headers.
-- `architecture/EXTENSION.md`: capture, URL change detector, forward, overlay, build and deploy.
+- `architecture/EXTENSION.md`: capture, navigation, forward, overlay, build and deploy.
 - `architecture/INFRA.md`: Scaleway resources, domains, OpenTofu, CI/CD, first deploy order.
 - `AGENTS.md`: rules for contributors and agents, and how each rule is enforced.
 - Webfuse developer documentation: https://dev.webfu.se

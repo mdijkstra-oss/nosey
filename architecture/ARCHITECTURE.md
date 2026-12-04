@@ -81,7 +81,7 @@ The extension captures activity in the page (see `EXTENSION.md`).
 The extension sends two key event types to the backend:
 
 1. `form_submitted`: a form was submitted.
-2. `navigation`: the page URL changed. Every navigation is sent, also the ones a single-page app makes with `history.pushState`. A URL change detector finds them (see `EXTENSION.md`).
+2. `navigation`: the page URL changed. Every navigation is sent, also the ones a single-page app makes with `history.pushState`. The content script finds them with a URL check (see `EXTENSION.md`, Navigation).
 
 The backend marks a navigation as sensitive when its path matches a configured list (for example `/checkout`, `/billing`, `/settings`). This flag is the "sensitive URL visited" event from the brief.
 
@@ -232,7 +232,6 @@ Two kinds of types stay outside the generated types:
 - `@nosey/api` (`packages/api`) holds the generated `openapi.d.ts` and `index.ts`, which gives the types short names (`Session`, `AuditEvent`, `KeyEvent`).
 - The package holds types only. No code from it goes into a bundle.
 - SSE: the spec lists each message as `{ event, data }`. `StreamData<'audit_event'>` is the data type of one event name.
-- TypeScript does not parse the responses of the backend, or the bodies that it sends.
 
 ### Rules
 

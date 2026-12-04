@@ -1,8 +1,8 @@
 import { createOverlay } from './features/activity/overlay.ts'
 import { createActivity } from './features/activity/store.ts'
 import { startCapture } from './features/capture/capture.ts'
-import { startUrlSources } from './features/capture/url-sources.ts'
 import { classify } from './features/classify/classify.ts'
+import { startNavigation } from './features/navigation/navigation.ts'
 import { webfuseApi } from './shared/browser.ts'
 import type { ContentMessage } from './shared/messages.ts'
 
@@ -25,7 +25,7 @@ startCapture(overlay.host, (event) => {
   if (keyEvent !== null) send({ type: 'key_event', event: keyEvent })
 })
 
-startUrlSources((url, at) => {
-  dispatch({ type: 'url_observed', id: crypto.randomUUID(), url, at })
-  send({ type: 'url_candidate', url, at })
+startNavigation((event) => {
+  dispatch({ type: 'url_observed', id: event.id, url: event.url, at: event.at })
+  send({ type: 'key_event', event })
 })
