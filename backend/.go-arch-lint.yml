@@ -22,8 +22,8 @@ components:
   webhook:       { in: internal/webhook/** }
   ingest:        { in: internal/ingest/** }
   logs:          { in: internal/logs/** }
-  analyzers:     { in: [tools/givenwhenthen, tools/nooffset] }
-  vettool:       { in: tools/cmd/** }
+  analyzers:     { in: [analyzers/givenwhenthen, analyzers/nooffset] }
+  vettool:       { in: analyzers/cmd/** }
 
 # A component lists itself so its external test package (package x_test) may import it.
 deps:

@@ -59,7 +59,7 @@ Architecture and decisions live in `architecture/`:
 - Every Vitest test follows the same rule, with `expect(…)` as the assertion. 🧹 ESLint `@nosey/given-when-then`
 
 **⚠️ Not enforced**
-- Each custom check (`givenwhenthen`, `nooffset`, `given-when-then`) has its own tests. Target: 🧪 `go test ./tools/...`, 🧪 Vitest for the ESLint rule
+- Each custom check (`givenwhenthen`, `nooffset`, `given-when-then`) has its own tests. Target: 🧪 `go test ./analyzers/...`, 🧪 Vitest for the ESLint rule
 
 ## Wire contract
 

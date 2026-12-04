@@ -82,7 +82,7 @@ jobs:
 
       - name: go vet with the nosey analyzers (givenwhenthen, nooffset)
         run: |
-          go build -o "${RUNNER_TEMP}/noseyvet" ./tools/cmd/noseyvet
+          go build -o "${RUNNER_TEMP}/noseyvet" ./analyzers/cmd/noseyvet
           go vet -vettool="${RUNNER_TEMP}/noseyvet" ./...
 
       - name: go-arch-lint

@@ -5,7 +5,7 @@ import (
 
 	"golang.org/x/tools/go/analysis/analysistest"
 
-	"github.com/mdijkstra-oss/nosey/backend/tools/nooffset"
+	"github.com/mdijkstra-oss/nosey/backend/analyzers/nooffset"
 )
 
 func TestAnalyzerMatchesWantComments(t *testing.T) {

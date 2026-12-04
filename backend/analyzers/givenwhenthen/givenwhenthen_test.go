@@ -7,7 +7,7 @@ import (
 
 	"golang.org/x/tools/go/analysis/analysistest"
 
-	"github.com/mdijkstra-oss/nosey/backend/tools/givenwhenthen"
+	"github.com/mdijkstra-oss/nosey/backend/analyzers/givenwhenthen"
 )
 
 func TestAnalyzerMatchesWantComments(t *testing.T) {

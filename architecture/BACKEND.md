@@ -14,7 +14,7 @@ backend/
     ingest/            POST /v1/events, URL handling
     logs/              dashboard API: sessions, events, facets, SSE stream
   migrations/          embedded goose migrations (00001_init.sql, 00002_audit_event_seq.sql) and grants.sql
-  tools/
+  analyzers/
     cmd/noseyvet/      vet tool that runs givenwhenthen and nooffset (make vet)
     givenwhenthen/     go/analysis analyzer
     nooffset/          go/analysis analyzer
