@@ -33,7 +33,6 @@ export function startNavigation(onNavigation: (event: KeyEvent) => void): () => 
 
   check()
   window.addEventListener('popstate', check, { signal })
-  window.addEventListener('hashchange', check, { signal })
   document.addEventListener('visibilitychange', pollWhileVisible, { signal })
   pollWhileVisible()
 

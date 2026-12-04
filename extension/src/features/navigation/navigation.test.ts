@@ -58,9 +58,9 @@ describe('startNavigation', () => {
     history.replaceState(null, '', '/a')
     start()
 
-    // ⚡ When the fragment changes, then the path changes, and each fires its event
+    // ⚡ When the fragment changes, then the path changes, and each fires popstate
     history.replaceState(null, '', '/a#part')
-    window.dispatchEvent(new HashChangeEvent('hashchange'))
+    window.dispatchEvent(new PopStateEvent('popstate'))
     history.replaceState(null, '', '/b')
     window.dispatchEvent(new PopStateEvent('popstate'))
 

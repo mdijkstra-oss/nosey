@@ -66,7 +66,7 @@ navigation ───────────────────────
 The content script is the only source of `navigation` events. The background only forwards them.
 
 - **Last URL.** The content script keeps the last URL of the page, without its fragment. A change of the fragment only is not a navigation.
-- **Checks.** It compares `location.href` with the last URL at start, on `popstate`, on `hashchange`, and every 500 ms while the page is visible.
+- **Checks.** It compares `location.href` with the last URL at start, on `popstate`, and every 500 ms while the page is visible. The compare ignores the fragment, so `hashchange` is not watched. Hash-routed apps (`/#/cart`) are not captured.
 - **Poll.** `history.pushState` and `history.replaceState` fire no event, so only the poll finds them. A hidden page gets no user input, so the poll stops there.
 - **Send.** On a change, it sends a `navigation` key event with the URL without its fragment. It does not send a URL that is not `http` or `https`.
 - **Reload.** Each page load starts a new content script with no last URL (Platform facts). So a reload of the same URL sends one new `navigation`. A reload is a real page load, so the event is correct.
