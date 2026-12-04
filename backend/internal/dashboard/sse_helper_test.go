@@ -21,9 +21,9 @@ import (
 func quietLog() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 // newRouter serves the dashboard routes through Huma on chi, as the server does.
-func newRouter(api *dashboard.API) http.Handler {
+func newRouter(h *dashboard.Handler) http.Handler {
 	router := chi.NewMux()
-	api.Register(humachi.New(router, huma.DefaultConfig("test", "1.0.0")))
+	h.Register(humachi.New(router, huma.DefaultConfig("test", "1.0.0")))
 	return router
 }
 
@@ -33,7 +33,7 @@ func newRouter(api *dashboard.API) http.Handler {
 func streamServer(store dashboard.Store, cfg dashboard.Config) *httptest.Server {
 	cfg.Ping = 20 * time.Millisecond
 	cfg.Poll = 10 * time.Millisecond
-	return httptest.NewServer(newRouter(dashboard.NewAPI(store, cfg, quietLog())))
+	return httptest.NewServer(newRouter(dashboard.NewWithStore(store, cfg, quietLog())))
 }
 
 type sseMessage struct {

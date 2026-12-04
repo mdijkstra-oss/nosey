@@ -20,12 +20,6 @@ const MaxBodyBytes = 1 << 20
 
 var gzipMagic = []byte{0x1f, 0x8b}
 
-// Store persists a verified delivery.
-type Store interface {
-	// Apply stores d once. applied is false for a repeat of the same sequence id.
-	Apply(ctx context.Context, d Delivery) (applied bool, err error)
-}
-
 // Handler serves POST /webhooks/webfuse. Webfuse counts a delivery as failed
 // without a 2xx within 5 seconds, so it verifies, stores and returns, nothing more.
 type Handler struct {

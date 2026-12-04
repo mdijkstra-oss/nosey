@@ -7,6 +7,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// Store persists a verified delivery.
+type Store interface {
+	// Apply stores d once. applied is false for a repeat of the same sequence id.
+	Apply(ctx context.Context, d Delivery) (applied bool, err error)
+}
+
 // pgStore applies deliveries with the app role. The dedupe row and the
 // session write share one transaction, so a failed write is retried by
 // Webfuse instead of being taken for a repeat.

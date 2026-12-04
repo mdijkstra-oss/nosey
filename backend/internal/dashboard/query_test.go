@@ -40,7 +40,7 @@ func get(h http.Handler, target string) *httptest.ResponseRecorder {
 }
 
 func queryRouter(store *queryStore) http.Handler {
-	return newRouter(dashboard.NewAPI(store, dashboard.Config{}, quietLog()))
+	return newRouter(dashboard.NewWithStore(store, dashboard.Config{}, quietLog()))
 }
 
 func TestQueriesRefuseBadValues(t *testing.T) {
