@@ -78,7 +78,7 @@ Source: https://dev.webfu.se/webhooks/
 
 ### Signature check
 
-The docs say: the signature is HMAC-SHA256 with the webhook secret, it is in the `webhook-signature` header, and "the payload dictionary is serialized as-is without any sorting". They do not state the encoding (hex or base64), or if the signed bytes are the gzipped or the plain body.
+The docs say: the signature is HMAC-SHA256 with the webhook secret, it is in the `webhook-signature` header, and "the payload dictionary is serialized as-is without any sorting". They do not state the encoding (hex or base64), or if the signed bytes are the gzipped or the plain body. Observed: a real `space.session.started` delivery to production on 2026-12-04 passed this check. Which variant matched is not logged.
 
 1. Read the raw body, at most 1 MiB. If it starts with the gzip magic bytes, gunzip it.
 2. Strip a known prefix from the header value (`sha256=`, `v1,`).

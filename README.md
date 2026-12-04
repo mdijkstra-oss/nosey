@@ -4,6 +4,7 @@ Real-time activity analyzer for Webfuse sessions.
 
 - Dashboard: https://nosey.mdijkstra.dev (basic auth)
 - API: https://nosey-api.mdijkstra.dev
+- Webfuse space: https://surfly.online/+nosey/ (members only)
 
 ## What it does
 

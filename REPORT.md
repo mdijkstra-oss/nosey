@@ -116,3 +116,42 @@ Check on the live platform:
 - `pnpm install --frozen-lockfile` passes.
 - `pnpm -r typecheck`, `lint` and `test` are green: contract 4, eslint-rules 17, web 102, extension 75.
 - The extension and web builds pass.
+
+## Phase 5: deploy
+
+1. gitleaks: clean on all commits and on `extension/build/`. The repo is now public. The state bucket `nosey-tfstate` (nl-ams, private, versioned) is in the main project.
+2. First apply with no containers: 29 resources. The database was ready after 4 min 34 s.
+3. The first images (`b556081`, linux/amd64) were pushed with the deploy scripts.
+4. Second apply with the image tags: containers, CNAME records (TTL 60), domains with TLS. 8 resources.
+   - `/healthz` returns 200. The dashboard routes return 401 without login and 200 with it.
+   - Fake sessions against production: webhooks 200, events stored, live SSE seen in Chrome.
+5. `make webhook`: a webhook for `space.session.started` and `space.session.ended` is in space 4933.
+6. Extension uploaded to Webfuse: id `2753`. The id is in `terraform.tfvars` and in GitHub.
+7. Push to `main`: all workflows pass (`repo`, `infra`, `backend`, `web`, `extension`), including the three deploy jobs. Both containers run the CI image of `3552e39`.
+   - Fix: the part workflows did not start on the first push of a new branch. They now also have `workflow_dispatch`.
+8. Real Webfuse session: opening https://surfly.online/+nosey/ created session `s20vq8Sagm55SpK652LEktRjlg`. Its `space.session.started` webhook passed the signature check and shows as live. The space asks for a name and email (or a login) to join, so I did not go further. The extension in a real session is not tested yet.
+
+Local DNS on this machine still had a negative answer for the new names. Tests used DNS-over-HTTPS (1.1.1.1). Public resolvers answer correctly.
+
+## Phase 6: result
+
+Live:
+- Dashboard: https://nosey.mdijkstra.dev (user `nosey`, password: `cd infra && make get KEY=basic_auth_password`)
+- API: https://nosey-api.mdijkstra.dev
+- Webfuse space: https://surfly.online/+nosey/ (extension "nosey", id 2753)
+
+Brief, checked:
+- Extension captures `navigation` (sensitive `/checkout`, `/billing`, `/settings`) and `form_submitted`, in real time. Listeners are passive, and the overlay is in a closed shadow root.
+- Live sessions list and key events: SSE, seen in production.
+- Replay after the session ends: play, pause, speed, scrub, original order and pace. Seen locally.
+- The audit log persists: Postgres, insert-only for the app role (tested).
+- Vue and Go, README with run steps and decisions.
+
+For you (the owner):
+1. Copy `TF_VAR_state_passphrase` from `infra/.env` to a password manager. A lost passphrase is a lost state.
+2. Join a real session in the space and browse to a `/checkout` page. Check that events appear on the dashboard. If ingest returns 401, the webhook `session_id` and `getSessionInfo().sessionId` differ (see Phase 4).
+3. Read the backend logs (Scaleway Cockpit) for the extension's `Origin`. Put it in `backend_cors_origin` and apply.
+4. The CI key expires on 2026-12-18.
+5. Production holds my test sessions (`fakeprod…`, and `s20vq8…`). The audit log is append-only, so they stay. A new database is the only way to remove them.
+
+Costs: one db-dev-s (about €10/month), two containers with min_scale 1, a registry, a private network.
