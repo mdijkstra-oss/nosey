@@ -14,6 +14,7 @@ nosey has its own Scaleway project, `nosey` (reason in `project.tf`). The state 
 - The provider docs do not say if `https_connections_only` applies to the private endpoint. The backend leaves it at `false`, because its public endpoint is off. The gateway sets it to `true`.
 - The container `timeout` (default 300 seconds) also cuts SSE streams. Both containers keep the default. The browser reconnects by itself. The gateway's timeout must not be lower than the backend's, because the gateway is in the same request path.
 - Backend `min_scale` is 1. The live stream holds no connection between requests (`BACKEND.md`, Live updates (SSE)), so scale to zero could work, but it is not tested.
+- Known gap: the base images use tags, not digests (`backend/Dockerfile`, `gateway/Dockerfile`), so a build can get another image under the same tag. Nothing updates the tags, and nothing scans the images.
 - Images are built for `linux/amd64`. A Mac builds `arm64` by default, so every build passes `--platform linux/amd64`.
 
 ## Web bucket
@@ -47,7 +48,7 @@ Postgres gives the owner of a table every privilege, whatever the grants say.
 
 ## Local database
 
-`infra/local/compose.yaml` stands in for the Scaleway database and, with the profile `stack`, for the whole deployment (`GATEWAY.md`, Local stack). `initdb/01-roles.sql` must create the same users and database as `database.tf`. Backend CI runs the same SQL files with `psql`.
+`infra/local/compose.yaml` stands in for the Scaleway database and, with the profile `stack`, for the whole deployment (`GATEWAY.md`, Local stack). `initdb/01-roles.sql` must create the same users and database as `database.tf`. The `check-backend` job of `.github/workflows/deploy.yml` runs the same SQL files with `psql`.
 
 ## Domains
 
@@ -66,7 +67,8 @@ Secrets come from `infra/.env` (gitignored) as `TF_VAR_*`. `infra/terraform.tfva
 ## CI/CD
 
 - GitHub Environments on a private repository need a paid plan. So the repository becomes public before OpenTofu creates the Environment (First deploy order, step 1).
-- The Environment `production` allows deployments from `main` only. Only deploy jobs set `environment: production`, so pull request jobs never see a secret.
+- The Environment `production` allows deployments from a tag `v*` only (`github.tf`). The policy does not look at the branch, so a tag on any commit deploys. Only the deploy jobs set `environment: production`, so the check jobs never see a secret.
+- Why a tag starts the deploy, and why the workflow runs the checks first: `ARCHITECTURE.md` (Checks and deploy).
 - The same deploy scripts run locally and in CI. Only the source of the values differs.
 - `scripts/deploy-web.sh` uses the AWS CLI, the client the Scaleway docs use ([cli-tools-and-clients](https://github.com/scaleway/docs-content/blob/main/pages/object-storage/api-clients/cli-tools-and-clients.mdx)).
 

@@ -24,19 +24,33 @@ The content script sends each key event to the background, which writes it to th
 
 ## Capture
 
-- A form that a script sends without a `submit` event (for example a `fetch` on a button click) is not captured as `form_submitted`. This is a known limit.
+`form_submitted` means that the browser fired a `submit` event and the event reached the document. There is no `formdata` listener, and the extension does not check what the page does with the submit. Known limits:
+
+- A submit that the page cancels (`preventDefault()`) still sends an event.
+- A form that is sent without a `submit` event sends none: `form.submit()`, or a script that sends the fields with `fetch` on a button click.
+- A form in a shadow root sends none. The `submit` event is not composed, so it does not leave the shadow root (https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-algorithm).
+- A form in an iframe sends none, because the content script runs in the top frame only (`all_frames` is `false`).
 
 ## Navigation
 
 The content script is the only source of `navigation` events. The background only records them.
 
+- Where the browser has the Navigation API (`window.navigation`), the content script listens to `currententrychange`. It fires after each same-document change of the URL, also for `history.pushState` and `replaceState`. No poll runs then. The `navigate` event is not used: it fires before the URL changes, and the page can still cancel it (https://developer.chrome.com/docs/web-platform/navigation-api).
+- 91.58% of browser use has the API (https://caniuse.com/mdn-api_navigation, StatCounter data of November 2026). Firefox has it from 147 and Safari from 26.2.
+- Without the API, `pushState` and `replaceState` fire no event. The content script then checks the URL on `popstate` and every 500 ms while the page is visible. Known limit of the poll: two route changes in one interval give one event.
+- A page from the back/forward cache runs no script again. So the content script also sends a navigation on `pageshow` when `persisted` is true (https://web.dev/articles/bfcache).
+- Not tested in a real Webfuse session: that one route change in a single-page app gives one event.
 - A change of the fragment only is not a navigation. Hash-routed apps (`/#/cart`) are not captured.
 - Each page load starts a new content script with no last URL (Platform facts). So a reload of the same URL sends one new `navigation`. A reload is a real page load, so the event is correct.
 - Each tab has its own content script and its own last URL, so the background needs no tab id.
 
 ## Key events
 
-The backend redacts URLs and decides which URLs are sensitive.
+- Only the origin and the path of an address leave the page, with `:id` for each id-like segment. This applies to the page URL and to a form `action`. The rule, its reason and its known limit are in `ARCHITECTURE.md` (Security).
+- The compare for a navigation uses the full URL, which stays in the page. So a change of the query string only, or from `/user/1` to `/user/2`, sends a navigation with the same address as the one before.
+- An address over 2048 characters is cut to 2048. The backend refuses a longer one, and the event would be lost.
+- The backend decides which paths are sensitive (`ARCHITECTURE.md`, Events).
+
 ## Record
 
 - The background calls `log()` with the key event plus `session_id`. Webfuse sends the entry to the backend as `client_log_added` and keeps retrying it after the session ended (`BACKEND.md`, Events from the audit log). So the extension keeps no queue and does not retry.

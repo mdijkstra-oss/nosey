@@ -19,6 +19,7 @@ The routes are in `gateway/Caddyfile`. `gateway/scripts/test.sh` checks each one
 - Caddy `basic_auth` with bcrypt. A `401` carries `WWW-Authenticate`, so the browser asks for the password. Then it sends `Authorization` on every same-origin request, the SSE stream included.
 - The Caddyfile parser turns on the `basic_auth` hash cache (Caddy source, `modules/caddyhttp/caddyauth/caddyfile.go`). So bcrypt runs once per instance for each new login, not on every request.
 - The gateway removes `Authorization` before it forwards. The upstreams do not need it, and the private endpoint is plain HTTP.
+- Accepted risk: the login only keeps the dashboard private. It is not hardened against an attacker. There is no rate limit and no lockout, and each new wrong password costs the gateway one bcrypt compare. The gateway writes no access log, so wrong logins leave no trace.
 
 ## Forwarding
 
@@ -31,6 +32,8 @@ The routes are in `gateway/Caddyfile`. `gateway/scripts/test.sh` checks each one
 
 The gateway sets the security and cache headers of the dashboard files in `gateway/Caddyfile`, not the bucket.
 
+- HSTS and `nosniff` are on every answer, error answers included. The CSP, `Referrer-Policy` and `Cache-Control` are on the dashboard files only.
+- A browser ignores HSTS over plain HTTP, so the local stack still works.
 - The policy fits the build: no inline script and no inline style element (`WEB.md`, Hosting). A build change that breaks this needs a policy change in `gateway/Caddyfile`.
 - Vite puts a content hash in every file name under `/assets/`, so a file never changes under its name. `index.html` names the current files, so the browser checks it on every load.
 - `private`: the files are behind the login, so a shared cache must not keep them.
