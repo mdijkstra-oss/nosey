@@ -1,4 +1,5 @@
-import type { KeyEvent } from '@nosey/api'
+import type { KeyEvent, paths } from '@nosey/api'
+import createClient from 'openapi-fetch'
 
 export type Outcome = 'sent' | 'retry' | 'unknown-session' | 'drop'
 
@@ -13,16 +14,18 @@ export function outcomeForStatus(status: number): Outcome {
 
 /** Posts one key event. A network error or a missing session id is a retry. The session id is kept after the first success. */
 export function createBackendClient(backendUrl: string, readSessionId: () => Promise<string>): (event: KeyEvent) => Promise<Outcome> {
-  const endpoint = new URL('/v1/events', backendUrl).href
+  // fetch is read on each call, not once here, so a test can replace it.
+  const api = createClient<paths>({ baseUrl: new URL(backendUrl).origin, fetch: (request) => globalThis.fetch(request) })
   let sessionId: string | undefined
   return async (event) => {
     try {
       sessionId ??= await readSessionId()
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Session-Id': sessionId },
-        body: JSON.stringify(event),
+      const { response } = await api.POST('/v1/events', {
+        params: { header: { 'X-Session-Id': sessionId } },
+        body: event,
         credentials: 'omit',
+        // Only the status matters, so the body is not read.
+        parseAs: 'stream',
       })
       return outcomeForStatus(response.status)
     } catch {

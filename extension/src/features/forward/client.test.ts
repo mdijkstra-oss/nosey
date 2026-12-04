@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, assert, describe, expect, it, vi } from 'vitest'
 import type { KeyEvent } from '@nosey/api'
 import { createBackendClient, outcomeForStatus } from './client.ts'
 
@@ -17,20 +17,16 @@ describe('backend client', () => {
 
     // ⚡ When an event is sent
     const outcome = await send(event)
+    const request = fetch.mock.calls[0]?.[0]
 
-    // ✅ Then it is a POST to /v1/events with X-Session-Id and the JSON body
+    // ✅ Then it is one POST to /v1/events with X-Session-Id, no credentials and the JSON body
     expect(outcome).toBe('sent')
-    expect(fetch.mock.calls).toEqual([
-      [
-        'https://nosey-api.example/v1/events',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Session-Id': 'session-1' },
-          body: JSON.stringify(event),
-          credentials: 'omit',
-        },
-      ],
-    ])
+    expect(fetch).toHaveBeenCalledTimes(1)
+    assert(request instanceof Request)
+    expect([request.method, request.url, request.credentials]).toEqual(['POST', 'https://nosey-api.example/v1/events', 'omit'])
+    expect(request.headers.get('X-Session-Id')).toBe('session-1')
+    expect(request.headers.get('Content-Type')).toBe('application/json')
+    expect(await request.text()).toBe(JSON.stringify(event))
   })
 
   it('retries on a network error', async () => {

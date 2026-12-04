@@ -71,13 +71,13 @@ Architecture and decisions live in `architecture/`:
 - `backend/openapi.json` is the OpenAPI document that Huma builds from the Go types. The committed file matches the routes. 🧪 `go test ./cmd/server` (`TestOpenAPIDocumentIsCommitted`)
 - `packages/api/openapi.d.ts` is generated from `backend/openapi.json` and matches it. 🚪 `web.yml` (`pnpm --filter @nosey/api generate`, then `git diff --exit-code`)
 - An ingest body with an unknown field fails (Huma `additionalProperties: false`). 🧪 `go test ./internal/ingest` (`TestHandlerRefusesBadBodies`)
+- Every `kind` enum in `backend/openapi.json` lists exactly the values of the SQL `CHECK` on `audit_events.kind`. 🧪 `go test ./cmd/server` (`TestEveryKindEnumMatchesTheDatabaseCheck`)
 
 **⚠️ Not enforced**
 - Both test suites block the merge. Target: 🚪 CI
 - A wire format change starts with a change to a Go type. 📝
-- Web and extension take wire types from `@nosey/api` only, never from their own declarations. 📝
+- Web and extension call the backend through `openapi-fetch`, with paths, parameters and bodies from `@nosey/api`, never from their own declarations. 📝
 - Go is the only runtime check of the wire format. TypeScript does not parse the backend's responses or the bodies it sends. 📝
-- The `kind` values in the SQL `CHECK` match the Go `kind` constants. Target: 🧪 Go test that reads the migration file
 
 ## Audit log
 

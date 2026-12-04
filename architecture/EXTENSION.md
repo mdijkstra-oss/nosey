@@ -99,7 +99,7 @@ type ActivityEvent = {
 ## Forward
 
 - The background reads `sessionId` once from `browser.webfuseSession.getSessionInfo()`.
-- It sends each key event with `POST {backendUrl}/v1/events` and `X-Session-Id`.
+- It sends each key event with `POST {backendUrl}/v1/events` and `X-Session-Id`, through `openapi-fetch`. The path, the header and the body type come from `@nosey/api`.
 - The background sends one event at a time from one queue. A retry holds back the events behind it.
 - A retry waits with backoff: 1 s, doubling, at most 30 s.
 - The background handles each response as follows:
