@@ -131,7 +131,9 @@ Each event has two times:
 | `occurred_at` | Webfuse server (`created_at` of the webhook) | Order in the lists, the 24 h and 1 h limits |
 | `at` | Participant's browser, at capture | Order and pace of the replay of one session |
 
-The extension cuts the URL in step 5, and the backend cuts it again in step 11. The backend cut is for an entry that our extension did not write. The audit log is append-only, so we cannot remove a secret after we store it. The tests of both sides read the same cases from `packages/api/url-cases.json`.
+Before an address is stored, it is cut to the origin and the path. The query string, the fragment and the user info are removed. Each path segment that looks like an id becomes `:id`. For example, `https://shop.example/user/48213/orders?token=abc#top` becomes `https://shop.example/user/:id/orders`. A path segment looks like an id when it is digits, a UUID, 8 or more hex characters, or 16 or more token characters with a letter and a digit. A token of letters only stays in the path.
+
+The extension does this cut in step 5, so the full address never leaves the page. The backend does the same cut in step 11, for an entry that our extension did not write. The audit log is append-only, so we cannot remove a secret after we store it. The tests of both sides read the same cases from `packages/api/url-cases.json`.
 
 Next: [`architecture/BACKEND.md`](architecture/BACKEND.md) (Events from the audit log), [`architecture/EXTENSION.md`](architecture/EXTENSION.md) (Key events).
 
