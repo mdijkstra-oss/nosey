@@ -55,6 +55,7 @@ After that:
 - A tag `v*` deploys all four parts (`backend`, `web`, `gateway`, `extension`) with GitHub Actions, after it ran every check (`.github/workflows/deploy.yml`): `git tag v1.0.0`, then `git push origin v1.0.0`. A push without a tag deploys nothing.
 - After a change to a Go wire type: `make api`, then commit `backend/openapi.json` and `packages/api/openapi.d.ts`.
 - Infrastructure changes: `cd infra && make plan && make apply`.
+- The dashboard login: the user is `nosey`. For the password, run `make -C infra get KEY=basic_auth_password`. OpenTofu made it, and only the state holds it.
 - The extension upload does not reload running sessions. Start a new session to get the new version.
 
 ## Decisions to discuss
