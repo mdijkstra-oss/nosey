@@ -60,10 +60,10 @@ const navigation = `{"id":"7f8c1c1e-1f0b-4a51-9d8e-2b6a8f2e9c11","kind":"navigat
 const formSubmitted = `{"id":"0c7b0a8e-5d3e-4c47-8f0a-6b0a3d9f1e22","kind":"form_submitted","at":"2026-12-03T12:00:00.500Z",
 "url":"https://shop.example.com/checkout","form":{"id":"checkout","action":"https://shop.example.com/pay?card=4111#x","method":"post","field_count":7}}`
 
-// postEvent sends an ingest request. headers are "Name: value" strings and
-// override the JSON content type.
+// postEvent sends an ingest request from one client address, as the gateway
+// reports it. headers are "Name: value" strings and override the defaults.
 func postEvent(api humatest.TestAPI, body, session string, headers ...string) *httptest.ResponseRecorder {
-	args := []any{"Content-Type: application/json"}
+	args := []any{"Content-Type: application/json", "X-Forwarded-For: 192.0.2.10"}
 	if session != "" {
 		args = append(args, "X-Session-Id: "+session)
 	}
@@ -175,6 +175,40 @@ func TestHandlerRateLimitsPerIPBeforeTheSessionLookup(t *testing.T) {
 	// ✅ Then the third is refused with 429
 	if codes[0] != http.StatusUnauthorized || codes[1] != http.StatusUnauthorized || codes[2] != http.StatusTooManyRequests {
 		t.Errorf("codes = %v", codes)
+	}
+}
+
+func TestHandlerRateLimitsOnTheLastForwardedAddress(t *testing.T) {
+	// 📦 Given a per-IP burst of 1
+	api := ingestAPI(t, &fakeStore{}, ingest.Rate{PerSecond: 0.001, Burst: 1}, generous)
+
+	// ⚡ When a client sends twice and forges a new first X-Forwarded-For entry the second time
+	codes := []int{
+		postEvent(api, navigation, "sNope", "X-Forwarded-For: 198.51.100.1, 203.0.113.9").Code,
+		postEvent(api, navigation, "sNope", "X-Forwarded-For: 198.51.100.2, 203.0.113.9").Code,
+	}
+
+	// ✅ Then the gateway entry counts, so the second request is refused
+	if codes[0] != http.StatusUnauthorized || codes[1] != http.StatusTooManyRequests {
+		t.Errorf("codes = %v", codes)
+	}
+}
+
+func TestHandlerSkipsThePerIPLimitWithoutForwardedFor(t *testing.T) {
+	// 📦 Given a per-IP burst of 1 and a request without X-Forwarded-For, as in local development
+	api := ingestAPI(t, &fakeStore{}, ingest.Rate{PerSecond: 0.001, Burst: 1}, generous)
+
+	// ⚡ When it is sent three times
+	var codes []int
+	for range 3 {
+		codes = append(codes, postEvent(api, navigation, "sNope", "X-Forwarded-For: ").Code)
+	}
+
+	// ✅ Then no request is rate limited, and the session check still answers
+	for _, c := range codes {
+		if c != http.StatusUnauthorized {
+			t.Errorf("codes = %v", codes)
+		}
 	}
 }
 

@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strconv"
 	"time"
 
+	sq "github.com/Masterminds/squirrel"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -43,30 +43,32 @@ func NewPgStore(pool *pgxpool.Pool) *PgStore { return &PgStore{pool: pool} }
 const sessionColumns = "session_id, space_id, started_at, ended_at"
 
 func (s *PgStore) Sessions(ctx context.Context, q SessionQuery) (SessionsPage, error) {
-	var w sqlWhere
+	sel := psql.Select(sessionColumns).From("sessions").
+		OrderBy("started_at DESC", "session_id DESC").Limit(uint64(q.Limit + 1))
 	switch live, ended := q.wants(StatusLive), q.wants(StatusEnded); {
 	case live && !ended:
-		w.add("ended_at IS NULL")
+		sel = sel.Where(sq.Eq{"ended_at": nil})
 	case ended && !live:
-		w.add("ended_at IS NOT NULL")
+		sel = sel.Where(sq.NotEq{"ended_at": nil})
 	}
 	if !q.From.IsZero() {
-		w.add("started_at >= " + w.arg(q.From))
+		sel = sel.Where(sq.GtOrEq{"started_at": q.From})
 	}
 	if !q.To.IsZero() {
-		w.add("started_at < " + w.arg(q.To))
+		sel = sel.Where(sq.Lt{"started_at": q.To})
 	}
 	if q.Cursor != "" {
 		c, err := DecodeCursor(q.Cursor)
 		if err != nil {
 			return SessionsPage{}, err
 		}
-		w.add("(started_at, session_id) < (" + w.arg(c.At) + ", " + w.arg(c.Key) + ")")
+		sel = sel.Where(sq.Expr("(started_at, session_id) < (?, ?)", c.At, c.Key))
 	}
-	sql := "SELECT " + sessionColumns + " FROM sessions" + w.String() +
-		" ORDER BY started_at DESC, session_id DESC LIMIT " + w.arg(q.Limit+1)
-
-	rows, err := s.pool.Query(ctx, sql, w.args...)
+	sql, args, err := sel.ToSql()
+	if err != nil {
+		return SessionsPage{}, err
+	}
+	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return SessionsPage{}, err
 	}
@@ -124,23 +126,20 @@ func (s *PgStore) Events(ctx context.Context, q EventQuery) (EventsPage, error) 
 	if err := s.pool.QueryRow(ctx, "SELECT coalesce(max(seq), 0) FROM audit_events").Scan(&head); err != nil {
 		return EventsPage{}, err
 	}
-	var w sqlWhere
-	q.apply(&w, FacetNone)
 	cmp, dir := "<", "DESC"
 	if q.Order == OrderAsc {
 		cmp, dir = ">", "ASC"
 	}
+	sel := psql.Select(eventColumns).From("audit_events").Where(q.where(FacetNone)).
+		OrderBy("occurred_at "+dir, "id "+dir).Limit(uint64(q.Limit + 1))
 	if q.Cursor != "" {
 		c, err := decodeEventCursor(q.Cursor)
 		if err != nil {
 			return EventsPage{}, err
 		}
-		w.add("(occurred_at, id) " + cmp + " (" + w.arg(c.At) + ", " + w.arg(c.Key) + "::uuid)")
+		sel = sel.Where(sq.Expr("(occurred_at, id) "+cmp+" (?, ?::uuid)", c.At, c.Key))
 	}
-	sql := "SELECT " + eventColumns + " FROM audit_events" + w.String() +
-		" ORDER BY occurred_at " + dir + ", id " + dir + " LIMIT " + w.arg(q.Limit+1)
-
-	items, err := s.queryEvents(ctx, sql, w.args)
+	items, err := s.queryEvents(ctx, sel)
 	if err != nil {
 		return EventsPage{}, err
 	}
@@ -155,12 +154,9 @@ func (s *PgStore) Events(ctx context.Context, q EventQuery) (EventsPage, error) 
 }
 
 func (s *PgStore) EventsAfter(ctx context.Context, f EventFilter, after int64, limit int) ([]Event, error) {
-	var w sqlWhere
-	f.apply(&w, FacetNone)
-	w.add("seq > " + w.arg(after))
-	sql := "SELECT " + eventColumns + " FROM audit_events" + w.String() +
-		" ORDER BY seq ASC LIMIT " + w.arg(limit)
-	return s.queryEvents(ctx, sql, w.args)
+	return s.queryEvents(ctx, psql.Select(eventColumns).From("audit_events").
+		Where(f.where(FacetNone)).Where(sq.Gt{"seq": after}).
+		OrderBy("seq ASC").Limit(uint64(limit)))
 }
 
 func (s *PgStore) Event(ctx context.Context, id string) (Event, error) {
@@ -168,7 +164,7 @@ func (s *PgStore) Event(ctx context.Context, id string) (Event, error) {
 	if err != nil {
 		return Event{}, ErrNotFound
 	}
-	items, err := s.queryEvents(ctx, "SELECT "+eventColumns+" FROM audit_events WHERE id = $1::uuid", []any{key.String()})
+	items, err := s.queryEvents(ctx, psql.Select(eventColumns).From("audit_events").Where(sq.Expr("id = ?::uuid", key.String())))
 	if err != nil {
 		return Event{}, err
 	}
@@ -178,7 +174,11 @@ func (s *PgStore) Event(ctx context.Context, id string) (Event, error) {
 	return items[0], nil
 }
 
-func (s *PgStore) queryEvents(ctx context.Context, sql string, args []any) ([]Event, error) {
+func (s *PgStore) queryEvents(ctx context.Context, sel sq.SelectBuilder) ([]Event, error) {
+	sql, args, err := sel.ToSql()
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
@@ -213,12 +213,13 @@ func scanEvent(row pgx.CollectableRow) (Event, error) {
 func (s *PgStore) Facets(ctx context.Context, f EventFilter) (Facets, error) {
 	batch := &pgx.Batch{}
 	for _, facet := range allFacets {
-		var w sqlWhere
-		f.apply(&w, facet)
 		col := string(facet)
-		sql := "SELECT " + col + ", count(*) FROM audit_events" + w.String() +
-			" GROUP BY " + col + " ORDER BY count(*) DESC, " + col + " LIMIT " + strconv.Itoa(maxFacetValues)
-		batch.Queue(sql, w.args...)
+		sql, args, err := psql.Select(col, "count(*)").From("audit_events").Where(f.where(facet)).
+			GroupBy(col).OrderBy("count(*) DESC", col).Limit(maxFacetValues).ToSql()
+		if err != nil {
+			return Facets{}, err
+		}
+		batch.Queue(sql, args...)
 	}
 	results := s.pool.SendBatch(ctx, batch)
 	defer results.Close()

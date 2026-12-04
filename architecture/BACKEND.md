@@ -25,7 +25,7 @@ backend/
 
 - One package per feature under `internal/`. Each slice holds its own Huma operations, storage and types. A slice has a `Register(huma.API)` method. `cmd/server` calls it.
 - The import rules are in `backend/.go-arch-lint.yml` only. Summary: a slice imports the shared package `wiretime` only (and `pgtest` in tests). A shared package imports no slice. Only `cmd/` imports slices.
-- Libraries do the plumbing: Huma v2 on chi (routing, input parsing, validation, errors, SSE), `caarlos0/env` (config), `rs/cors`, `tollbooth` (rate limits), `pgxlisten` (LISTEN), `cenkalti/backoff` (start retries), `pressly/goose` (migrations).
+- Libraries do the plumbing: Huma v2 on chi (routing, input parsing, validation, errors, SSE), `Masterminds/squirrel` (SQL builder), `caarlos0/env` (config), `rs/cors`, `tollbooth` (rate limits), `pgxlisten` (LISTEN), `cenkalti/backoff` (start retries), `pressly/goose` (migrations).
 - A slice that needs a capability from another slice declares a small interface. `cmd/server` injects the implementation.
 - The Go version is the latest stable release at build time, pinned with the `toolchain` line in `go.mod`.
 
@@ -162,7 +162,11 @@ sequenceDiagram
 | Requests per session | 10 per second, burst 30 | after the session lookup. `429` |
 | `occurred_at` skew | at most 5 minutes from server time | after decoding. `422` at `body.at` |
 
-The checks before the body is read are Huma operation middlewares, in this order: CORS, per-IP limit, content type, session lookup with the per-session limit. The client address is the last `X-Forwarded-For` entry, because the Scaleway gateway appends the caller there. The rate limiters (`tollbooth`, a token bucket per key) are in memory, per instance. With `max_scale` 2, the real limit can be twice the value. This is acceptable for this scale.
+The checks before the body is read are Huma operation middlewares, in this order: CORS, per-IP limit, content type, session lookup with the per-session limit. The rate limiters (`tollbooth`, a token bucket per key) are in memory, per instance.
+
+- The per-IP limit keys on the last `X-Forwarded-For` entry, because the Scaleway gateway appends the caller there. A client can forge only the earlier entries.
+- `tollbooth` has no `RemoteAddr` fallback. A request without `X-Forwarded-For` has no address, and `tollbooth` skips the per-IP limit for it. In production the gateway always adds the header. In local development (`go run`, `scripts/fake-session.sh`) the per-IP limit is therefore off. The per-session limit still applies.
+- `tollbooth` adds `X-Rate-Limit-*` headers to ingest responses. They echo the request `X-Forwarded-For` and remote address back to the caller. With `max_scale` 2, the real limit can be twice the value. This is acceptable for this scale.
 
 ### CORS
 
@@ -379,7 +383,7 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 
 ### Query rules
 
-- Pagination is keyset, never `OFFSET`. An offset query reads and discards every skipped row, so it gets slower with depth. A keyset query starts at the index position, so each page costs the same. New rows do not shift the pages.
+- Pagination is keyset, never `OFFSET`. The `nooffset` analyzer reports `OFFSET` in SQL strings and squirrel `Offset` calls. An offset query reads and discards every skipped row, so it gets slower with depth. A keyset query starts at the index position, so each page costs the same. New rows do not shift the pages.
 - Facet filters use no index of their own. A query reads through `audit_events_by_time` and skips rows that do not match. A new index is added only when `EXPLAIN` shows a slow query.
 - `id` is a UUID v4. It only breaks ties, so it needs no order.
 - A late event (older `occurred_at`, inserted later) appears in its time slot on the next query.

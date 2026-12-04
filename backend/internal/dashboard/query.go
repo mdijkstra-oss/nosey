@@ -3,9 +3,9 @@ package dashboard
 import (
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
+	sq "github.com/Masterminds/squirrel"
 	"github.com/danielgtaylor/huma/v2"
 )
 
@@ -134,50 +134,30 @@ const (
 
 var allFacets = []Facet{FacetKind, FacetHost, FacetPathPattern, FacetSensitive, FacetSession}
 
-// sqlWhere collects conditions and positional arguments.
-type sqlWhere struct {
-	conds []string
-	args  []any
-}
+// psql builds Postgres statements with $n placeholders.
+var psql = sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
 
-func (w *sqlWhere) arg(v any) string {
-	w.args = append(w.args, v)
-	return "$" + strconv.Itoa(len(w.args))
-}
-
-func (w *sqlWhere) add(cond string) { w.conds = append(w.conds, cond) }
-
-func (w *sqlWhere) String() string {
-	if len(w.conds) == 0 {
-		return ""
+// where is the filter as SQL, leaving out the one facet named by skip, so a
+// facet counts with every filter except its own.
+func (f EventFilter) where(skip Facet) sq.And {
+	w := sq.And{}
+	add := func(facet Facet, col string, values any, n int) {
+		if n > 0 && skip != facet {
+			w = append(w, sq.Eq{col: values})
+		}
 	}
-	return " WHERE " + strings.Join(w.conds, " AND ")
-}
-
-// apply adds the filter, leaving out the one facet named by skip, so a facet
-// counts with every filter except its own.
-func (f EventFilter) apply(w *sqlWhere, skip Facet) {
-	if len(f.SessionIDs) > 0 && skip != FacetSession {
-		w.add("session_id = ANY(" + w.arg(f.SessionIDs) + ")")
-	}
-	if len(f.Kinds) > 0 && skip != FacetKind {
-		w.add("kind = ANY(" + w.arg(f.Kinds) + ")")
-	}
-	if len(f.Hosts) > 0 && skip != FacetHost {
-		w.add("host = ANY(" + w.arg(f.Hosts) + ")")
-	}
-	if len(f.PathPatterns) > 0 && skip != FacetPathPattern {
-		w.add("path_pattern = ANY(" + w.arg(f.PathPatterns) + ")")
-	}
-	if len(f.Sensitive) > 0 && skip != FacetSensitive {
-		w.add("is_sensitive = ANY(" + w.arg(f.sensitiveValues()) + ")")
-	}
+	add(FacetSession, "session_id", f.SessionIDs, len(f.SessionIDs))
+	add(FacetKind, "kind", f.Kinds, len(f.Kinds))
+	add(FacetHost, "host", f.Hosts, len(f.Hosts))
+	add(FacetPathPattern, "path_pattern", f.PathPatterns, len(f.PathPatterns))
+	add(FacetSensitive, "is_sensitive", f.sensitiveValues(), len(f.Sensitive))
 	if !f.From.IsZero() {
-		w.add("occurred_at >= " + w.arg(f.From))
+		w = append(w, sq.GtOrEq{"occurred_at": f.From})
 	}
 	if !f.To.IsZero() {
-		w.add("occurred_at < " + w.arg(f.To))
+		w = append(w, sq.Lt{"occurred_at": f.To})
 	}
+	return w
 }
 
 func (f EventFilter) sensitiveValues() []bool {

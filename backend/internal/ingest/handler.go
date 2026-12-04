@@ -69,7 +69,10 @@ func New(store Store, cfg Config, log *slog.Logger) (*Handler, error) {
 			AllowedHeaders: []string{"Content-Type", "X-Session-Id"},
 			MaxAge:         600,
 		}),
-		perIP:      tollbooth.NewLimiter(cfg.PerIP.PerSecond, nil).SetBurst(cfg.PerIP.Burst),
+		// The Scaleway gateway appends the caller to X-Forwarded-For, so the
+		// last entry is the one a client cannot forge.
+		perIP: tollbooth.NewLimiter(cfg.PerIP.PerSecond, nil).SetBurst(cfg.PerIP.Burst).
+			SetIPLookup(limiter.IPLookup{Name: "X-Forwarded-For", IndexFromRight: 0}),
 		perSession: tollbooth.NewLimiter(cfg.PerSession.PerSecond, nil).SetBurst(cfg.PerSession.Burst),
 		now:        time.Now,
 		log:        log,
@@ -123,8 +126,8 @@ func (h *Handler) applyCORS(ctx huma.Context, next func(huma.Context)) {
 
 func (h *Handler) limitPerIP(api huma.API) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
-		r, _ := humachi.Unwrap(ctx)
-		if h.perIP.LimitReached(ClientIP(r)) {
+		r, w := humachi.Unwrap(ctx)
+		if tollbooth.LimitByRequest(h.perIP, w, r) != nil {
 			_ = huma.WriteErr(api, ctx, http.StatusTooManyRequests, "too many requests from this address")
 			return
 		}
@@ -163,7 +166,7 @@ func (h *Handler) requireLiveSession(api huma.API) func(huma.Context, func(huma.
 			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "unknown session")
 			return
 		}
-		if h.perSession.LimitReached(sessionID) {
+		if tollbooth.LimitByKeys(h.perSession, []string{sessionID}) != nil {
 			_ = huma.WriteErr(api, ctx, http.StatusTooManyRequests, "too many requests for this session")
 			return
 		}

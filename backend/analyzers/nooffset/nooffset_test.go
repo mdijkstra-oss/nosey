@@ -9,7 +9,7 @@ import (
 )
 
 func TestAnalyzerMatchesWantComments(t *testing.T) {
-	// 📦 Given SQL strings with and without OFFSET, each bad line marked with a want comment
+	// 📦 Given SQL strings and squirrel builders with and without an offset, each bad line marked with a want comment
 	dir := analysistest.TestData()
 
 	// ⚡ When the analyzer runs over them

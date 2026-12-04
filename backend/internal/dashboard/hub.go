@@ -5,21 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
-	"time"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgxlisten"
 )
-
-// The NOTIFY channels. The payload is the row key only, because Postgres caps a payload at 8000 bytes.
-const (
-	EventsChannel   = "nosey_events"
-	SessionsChannel = "nosey_sessions"
-)
-
-// ReconnectDelay is the wait before the LISTEN connection tries again.
-const ReconnectDelay = 2 * time.Second
 
 // subscriberBuffer is how far a stream may fall behind before it is dropped.
 // A dropped browser reconnects with Last-Event-ID and catches up from the database.
@@ -57,40 +43,6 @@ type Hub struct {
 
 func NewHub(store Store, log *slog.Logger) *Hub {
 	return &Hub{store: store, log: log, subs: make(map[*Subscription]struct{})}
-}
-
-// NewListener returns the one LISTEN connection of an instance (BACKEND.md, Live updates).
-func NewListener(databaseURL string, hub *Hub, log *slog.Logger) *pgxlisten.Listener {
-	l := &pgxlisten.Listener{
-		Connect: func(ctx context.Context) (*pgx.Conn, error) { return pgx.Connect(ctx, databaseURL) },
-		LogError: func(ctx context.Context, err error) {
-			log.WarnContext(ctx, "listen", slog.String("error", err.Error()))
-		},
-		ReconnectDelay: ReconnectDelay,
-	}
-	l.Handle(EventsChannel, hub)
-	l.Handle(SessionsChannel, hub)
-	return l
-}
-
-// HandleBacklog runs each time LISTEN is in place, also after a lost
-// connection. NOTIFY messages sent while it was down are lost, so every open
-// stream is closed.
-func (h *Hub) HandleBacklog(_ context.Context, channel string, _ *pgx.Conn) error {
-	if channel == EventsChannel {
-		h.DropAll()
-	}
-	return nil
-}
-
-func (h *Hub) HandleNotification(ctx context.Context, n *pgconn.Notification, _ *pgx.Conn) error {
-	switch n.Channel {
-	case EventsChannel:
-		h.OnEvent(ctx, n.Payload)
-	case SessionsChannel:
-		h.OnSession(ctx, n.Payload)
-	}
-	return nil
 }
 
 func (h *Hub) Subscribe(f EventFilter) *Subscription {

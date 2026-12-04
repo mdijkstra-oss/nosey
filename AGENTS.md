@@ -34,7 +34,7 @@ Architecture and decisions live in `architecture/`:
 - Slices do not import each other. 🧹 `go-arch-lint check`
 - A shared package (`wiretime`, `migrations`, `pgtest`) imports no slice. 🧹 `go-arch-lint check`
 - Only `cmd/` imports slices. 🧹 `go-arch-lint check`
-- Queries page with a keyset cursor, never `OFFSET`. 🧹 `go vet -vettool=noseyvet` (`nooffset`)
+- Queries page with a keyset cursor, never `OFFSET` in SQL and never squirrel `Offset`. 🧹 `go vet -vettool=noseyvet` (`nooffset`)
 
 **⚠️ Not enforced**
 - A slice that needs another slice declares an interface. `cmd/server` injects the implementation. 📝

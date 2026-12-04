@@ -1,8 +1,6 @@
 package ingest_test
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -125,36 +123,5 @@ func TestSensitivePrefixesNormalises(t *testing.T) {
 	// ✅ Then each entry is a lower-case prefix with one leading slash
 	if strings.Join(got, ",") != "/checkout,/billing,/settings" {
 		t.Errorf("got %v", got)
-	}
-}
-
-func TestClientIP(t *testing.T) {
-	cases := []struct {
-		name   string
-		remote string
-		xff    []string
-		want   string
-	}{
-		{"remote address", "203.0.113.7:5555", nil, "203.0.113.7"},
-		{"gateway appends the caller last", "10.0.0.1:1", []string{"198.51.100.1, 203.0.113.9"}, "203.0.113.9"},
-		{"last header wins", "10.0.0.1:1", []string{"198.51.100.1", "203.0.113.10"}, "203.0.113.10"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			// 📦 Given a request with a forged first X-Forwarded-For entry
-			req := httptest.NewRequest(http.MethodPost, "/v1/events", nil)
-			req.RemoteAddr = tc.remote
-			for _, v := range tc.xff {
-				req.Header.Add("X-Forwarded-For", v)
-			}
-
-			// ⚡ When the client address is read
-			got := ingest.ClientIP(req)
-
-			// ✅ Then it is the entry the gateway wrote
-			if got != tc.want {
-				t.Errorf("got %q, want %q", got, tc.want)
-			}
-		})
 	}
 }
