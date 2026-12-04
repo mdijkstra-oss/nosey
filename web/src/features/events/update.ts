@@ -16,6 +16,7 @@ export function init(filters: Filters): Result {
     status: 'loading',
     error: null,
     items: [],
+    fresh: new Set(),
     window: WINDOW_ROWS,
     nextCursor: null,
     loadingMore: false,
@@ -35,13 +36,15 @@ function restart(model: EventsModel, filters: Filters): Result {
 }
 
 /**
- * Adds a live row at the top. A row below the loaded range (the stream resends up to 200 seq values) is left for
+ * Adds a live row at its place by seq. The stream can send a row after a newer one: a row that committed late, or a
+ * resend after a reconnect. A row below the loaded range (the stream resends up to 200 seq values) is left for
  * paging, so it is not shown twice.
  */
 export function insertEvent(items: readonly AuditEvent[], event: AuditEvent, seq: number, nextCursor: number | null): readonly AuditEvent[] {
   if (items.some((item) => item.id === event.id)) return items
   if (nextCursor !== null && seq < nextCursor) return items
-  return [event, ...items]
+  const index = items.findIndex((item) => item.seq < seq)
+  return index === -1 ? [...items, event] : [...items.slice(0, index), event, ...items.slice(index)]
 }
 
 function appendPage(items: readonly AuditEvent[], page: readonly AuditEvent[]): readonly AuditEvent[] {
@@ -109,9 +112,12 @@ export function update(model: EventsModel, msg: EventsMsg): Result {
     case 'StreamEventReceived': {
       const items = insertEvent(model.items, msg.event, msg.seq, model.nextCursor)
       const kept = items.slice(0, model.window)
+      const fresh = new Set(model.fresh)
+      if (items !== model.items) fresh.add(msg.event.id)
+      for (const dropped of items.slice(model.window)) fresh.delete(dropped.id)
       // The rows that left the window are older than the last one kept. "Load older events" gets them again.
       const nextCursor = kept.length < items.length ? (kept.at(-1)?.seq ?? model.nextCursor) : model.nextCursor
-      return [{ ...model, items: kept, nextCursor, streamCursor: msg.seq }, [{ type: 'NotifyEventArrived' }]]
+      return [{ ...model, items: kept, fresh, nextCursor, streamCursor: msg.seq }, [{ type: 'NotifyEventArrived' }]]
     }
 
     default:

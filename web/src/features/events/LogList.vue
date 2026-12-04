@@ -14,7 +14,7 @@ const emit = defineEmits<{ msg: [EventsMsg] }>()
     <div class="list" role="table" aria-label="Events, newest first">
       <EventHeader />
       <div role="rowgroup">
-        <EventRow v-for="event in model.items" :key="event.id" :event="event" />
+        <EventRow v-for="event in model.items" :key="event.id" :event="event" :fresh="model.fresh.has(event.id)" />
       </div>
       <StatusNotice v-if="model.status === 'loading'">Loading events…</StatusNotice>
       <StatusNotice v-else-if="model.status === 'failed'" tone="error" action="Retry" @action="emit('msg', { type: 'RetryRequested' })">

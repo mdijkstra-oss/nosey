@@ -6,6 +6,8 @@ import { formatClock, formatDateTime, shortId } from './format'
 const props = defineProps<{
   event: AuditEvent
   highlighted?: boolean
+  /** The row arrived while the list was open. */
+  fresh?: boolean
 }>()
 
 const formSummary = computed(() => {
@@ -16,7 +18,7 @@ const formSummary = computed(() => {
 </script>
 
 <template>
-  <div class="row" :class="{ highlighted, sensitive: event.is_sensitive }" role="row" :aria-current="highlighted ? 'true' : undefined">
+  <div class="row" :class="{ highlighted, fresh, sensitive: event.is_sensitive }" role="row" :aria-current="highlighted ? 'true' : undefined">
     <span class="cell marker" aria-hidden="true">{{ highlighted ? '▶' : '' }}</span>
     <span class="cell mono time" :title="formatDateTime(event.occurred_at)">{{ formatClock(event.occurred_at) }}</span>
     <span class="cell">
@@ -45,6 +47,24 @@ const formSummary = computed(() => {
 
 .row:hover {
   background: var(--row-hover);
+}
+
+/* The animation runs one time, when the row gets into the page. */
+.row.fresh {
+  animation: arrive 2s ease-out;
+}
+
+@keyframes arrive {
+  from {
+    background: var(--accent-soft);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row.fresh {
+    animation: none;
+  }
 }
 
 .row.highlighted {

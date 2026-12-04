@@ -14,6 +14,8 @@ export interface EventsModel {
   readonly error: string | null
   /** Newest seq first. */
   readonly items: readonly AuditEvent[]
+  /** Ids of the rows that the stream added. The list shows each with a short highlight. */
+  readonly fresh: ReadonlySet<string>
   /** The most rows the list keeps while the stream adds rows. It grows when the user loads older rows. */
   readonly window: number
   readonly nextCursor: number | null

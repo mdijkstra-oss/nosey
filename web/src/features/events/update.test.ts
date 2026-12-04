@@ -79,18 +79,34 @@ describe('events update', () => {
     expect(effects).toEqual([])
   })
 
-  it('adds a live row at the top and tells the facets', () => {
+  it('adds a live row at the top, highlights it, and tells the facets', () => {
     // 📦 Given a loaded slice
-    const model = loaded()
-    const event = makeEvent(t(30))
+    const model = loaded([makeEvent(t(20), { seq: 49 }), makeEvent(t(10), { seq: 48 })])
+    const event = makeEvent(t(30), { seq: 51 })
 
     // ⚡ When the stream sends a newer event
     const [next, effects] = update(model, { type: 'StreamEventReceived', generation: 1, event, seq: 51 })
 
-    // ✅ Then it is first, the stream cursor moves, and the facets hear of it
+    // ✅ Then it is first and the only highlighted row, the stream cursor moves, and the facets hear of it
     expect(next.items[0]).toBe(event)
+    expect([...next.fresh]).toEqual([event.id])
     expect(next.streamCursor).toBe(51)
     expect(effects).toEqual([{ type: 'NotifyEventArrived' }])
+  })
+
+  it('puts a row that the stream sends late at its place by seq', () => {
+    // 📦 Given rows with seq 52 and 50, and a row with seq 51 that committed after them
+    const rows = [makeEvent(t(20), { seq: 52 }), makeEvent(t(10), { seq: 50 })]
+    const late = makeEvent(t(15), { seq: 51 })
+
+    // ⚡ When the stream sends the late row, and a row below all of them on a complete list
+    const [next] = update(loaded(rows), { type: 'StreamEventReceived', generation: 1, event: late, seq: 51 })
+    const oldest = insertEvent(rows, makeEvent(t(1), { seq: 7 }), 7, null)
+
+    // ✅ Then each one stands between its neighbours by seq, and the late one is highlighted
+    expect(next.items.map((item) => item.seq)).toEqual([52, 51, 50])
+    expect(next.fresh.has(late.id)).toBe(true)
+    expect(oldest.map((item) => item.seq)).toEqual([52, 50, 7])
   })
 
   it('ignores a repeat of a row it holds', () => {
@@ -106,8 +122,8 @@ describe('events update', () => {
 
   it('leaves a row below the loaded seq range to paging when more pages exist', () => {
     // 📦 Given loaded rows down to seq 40, and a resent row with seq 30 that the list does not hold
-    const rows = [makeEvent(t(20)), makeEvent(t(10))]
-    const old = makeEvent(t(1))
+    const rows = [makeEvent(t(20), { seq: 41 }), makeEvent(t(10), { seq: 40 })]
+    const old = makeEvent(t(1), { seq: 30 })
 
     // ⚡ When it is inserted with and without more pages
     const partial = insertEvent(rows, old, 30, 40)
@@ -115,7 +131,7 @@ describe('events update', () => {
 
     // ✅ Then only the complete list shows it
     expect(partial).toBe(rows)
-    expect(complete[0]).toBe(old)
+    expect(complete.at(-1)).toBe(old)
   })
 
   it('requests the next page once, with the cursor', () => {
