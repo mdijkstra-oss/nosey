@@ -40,7 +40,7 @@ func testRouter(t *testing.T) http.Handler {
 		health.New(),
 		webhook.New(pool, []byte(cfg.WebhookSecret), log),
 		ingestSlice,
-		dashboard.New(pool, cfg.dashboardConfig(), log),
+		dashboard.New(pool, dashboard.Config{}, log),
 	)
 }
 
@@ -49,24 +49,18 @@ func TestRoutes(t *testing.T) {
 		name   string
 		method string
 		path   string
-		auth   bool
 		want   int
 		cors   bool
-		asks   bool
 	}{
-		{"health check", http.MethodGet, "/healthz", false, http.StatusOK, false, false},
-		{"webhook checks its signature, not basic auth", http.MethodPost, "/webhooks/webfuse", false, http.StatusUnauthorized, false, false},
-		{"ingest preflight", http.MethodOptions, "/v1/events", false, http.StatusNoContent, true, false},
-		{"ingest checks the session, not basic auth", http.MethodPost, "/v1/events", false, http.StatusUnauthorized, true, false},
-		{"events without auth", http.MethodGet, "/v1/events", false, http.StatusUnauthorized, false, true},
-		{"stream without auth", http.MethodGet, "/v1/events/stream", false, http.StatusUnauthorized, false, true},
-		{"facets without auth", http.MethodGet, "/v1/events/facets", false, http.StatusUnauthorized, false, true},
-		{"sessions without auth", http.MethodGet, "/v1/sessions", false, http.StatusUnauthorized, false, true},
-		{"auth check without auth", http.MethodGet, "/v1/auth", false, http.StatusUnauthorized, false, true},
-		{"auth check with auth", http.MethodGet, "/v1/auth", true, http.StatusNoContent, false, false},
-		{"wrong method", http.MethodDelete, "/v1/events", false, http.StatusMethodNotAllowed, false, false},
-		{"no OpenAPI document", http.MethodGet, "/openapi.json", false, http.StatusNotFound, false, false},
-		{"no docs page", http.MethodGet, "/docs", false, http.StatusNotFound, false, false},
+		{"health check", http.MethodGet, "/healthz", http.StatusOK, false},
+		{"webhook checks its signature", http.MethodPost, "/webhooks/webfuse", http.StatusUnauthorized, false},
+		{"ingest preflight", http.MethodOptions, "/v1/events", http.StatusNoContent, true},
+		{"ingest checks the session", http.MethodPost, "/v1/events", http.StatusUnauthorized, true},
+		{"dashboard reads its query, with no login", http.MethodGet, "/v1/sessions?limit=0", http.StatusUnprocessableEntity, false},
+		{"no login route", http.MethodGet, "/v1/auth", http.StatusNotFound, false},
+		{"wrong method", http.MethodDelete, "/v1/events", http.StatusMethodNotAllowed, false},
+		{"no OpenAPI document", http.MethodGet, "/openapi.json", http.StatusNotFound, false},
+		{"no docs page", http.MethodGet, "/docs", http.StatusNotFound, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,23 +72,20 @@ func TestRoutes(t *testing.T) {
 			if tc.method == http.MethodOptions {
 				req.Header.Set("Access-Control-Request-Method", http.MethodPost)
 			}
-			if tc.auth {
-				req.SetBasicAuth("nosey", "test-password")
-			}
 			rec := httptest.NewRecorder()
 
 			// ⚡ When the request is served
 			h.ServeHTTP(rec, req)
 
-			// ✅ Then it reaches the documented handler, with CORS on ingest only and basic auth on the dashboard only
+			// ✅ Then it reaches the documented handler, with CORS on ingest only and no login asked
 			if rec.Code != tc.want {
 				t.Errorf("status = %d, want %d", rec.Code, tc.want)
 			}
 			if got := rec.Header().Get("Access-Control-Allow-Origin") != ""; got != tc.cors {
 				t.Errorf("CORS header present = %v, want %v", got, tc.cors)
 			}
-			if got := rec.Header().Get("WWW-Authenticate") != ""; got != tc.asks {
-				t.Errorf("WWW-Authenticate present = %v, want %v", got, tc.asks)
+			if got := rec.Header().Get("WWW-Authenticate"); got != "" {
+				t.Errorf("WWW-Authenticate = %q, want none", got)
 			}
 		})
 	}
@@ -104,7 +95,6 @@ func TestErrorsAreProblemDetailsWithoutSchemaLinks(t *testing.T) {
 	// 📦 Given the route table
 	h := testRouter(t)
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions?limit=0", nil)
-	req.SetBasicAuth("nosey", "test-password")
 	rec := httptest.NewRecorder()
 
 	// ⚡ When a request breaks a query rule
@@ -120,11 +110,9 @@ func TestErrorsAreProblemDetailsWithoutSchemaLinks(t *testing.T) {
 }
 
 var required = map[string]string{
-	"DATABASE_URL":                "postgres://app",
-	"DATABASE_OWNER_URL":          "postgres://owner",
-	"WEBFUSE_WEBHOOK_SECRET":      "test-secret",
-	"BACKEND_BASIC_AUTH_USER":     "nosey",
-	"BACKEND_BASIC_AUTH_PASSWORD": "test-password",
+	"DATABASE_URL":           "postgres://app",
+	"DATABASE_OWNER_URL":     "postgres://owner",
+	"WEBFUSE_WEBHOOK_SECRET": "test-secret",
 }
 
 func TestConfigAppliesDefaults(t *testing.T) {
@@ -161,7 +149,7 @@ func TestConfigNamesMissingVariablesOnly(t *testing.T) {
 	if err == nil {
 		t.Fatal("want an error")
 	}
-	for _, name := range []string{"DATABASE_URL", "DATABASE_OWNER_URL", "BACKEND_BASIC_AUTH_USER", "BACKEND_BASIC_AUTH_PASSWORD"} {
+	for _, name := range []string{"DATABASE_URL", "DATABASE_OWNER_URL"} {
 		if !strings.Contains(msg, name) {
 			t.Errorf("error %q does not name %s", msg, name)
 		}

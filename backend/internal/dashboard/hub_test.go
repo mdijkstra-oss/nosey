@@ -264,7 +264,6 @@ func TestStreamRefusesAPageCursor(t *testing.T) {
 	t.Cleanup(srv.Close)
 	pageCursor := dashboard.EventCursor{At: at, ID: idA}.String()
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/v1/events/stream?"+url.Values{"after": {pageCursor}}.Encode(), nil)
-	req.SetBasicAuth(testLogin.User, testLogin.Password)
 
 	// ⚡ When a stream starts from it
 	resp, err := srv.Client().Do(req)

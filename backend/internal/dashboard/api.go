@@ -2,14 +2,11 @@ package dashboard
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/danielgtaylor/huma/v2/sse"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgxlisten"
@@ -24,15 +21,8 @@ const PingInterval = 15 * time.Second
 // drops the rows it already holds by id.
 const ResumeOverlap = 200
 
-// Login is the dashboard credential pair (BACKEND.md, Dashboard authentication).
-type Login struct {
-	User     string
-	Password string
-}
-
 // Config sets the dashboard API. A zero Ping or BacklogPage means the default.
 type Config struct {
-	Login       Login
 	Ping        time.Duration
 	BacklogPage int
 }
@@ -82,69 +72,36 @@ type sessionsOutput struct{ Body SessionsPage }
 type eventsOutput struct{ Body EventsPage }
 type facetsOutput struct{ Body Facets }
 
-// Register adds the dashboard routes, each behind basic auth.
+// Register adds the dashboard routes. The gateway asks for the login before a
+// request reaches them (GATEWAY.md).
 func (a *API) Register(api huma.API) {
-	login := requireLogin(api, a.cfg.Login)
-
-	huma.Register(api, huma.Operation{
-		OperationID:   "check-login",
-		Method:        http.MethodGet,
-		Path:          "/v1/auth",
-		DefaultStatus: http.StatusNoContent,
-		Middlewares:   huma.Middlewares{login},
-	}, func(context.Context, *struct{}) (*struct{}, error) { return nil, nil })
-
 	huma.Register(api, huma.Operation{
 		OperationID: "list-sessions",
 		Method:      http.MethodGet,
 		Path:        "/v1/sessions",
-		Middlewares: huma.Middlewares{login},
 	}, a.sessions)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "list-events",
 		Method:      http.MethodGet,
 		Path:        "/v1/events",
-		Middlewares: huma.Middlewares{login},
 	}, a.events)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "count-event-facets",
 		Method:      http.MethodGet,
 		Path:        "/v1/events/facets",
-		Middlewares: huma.Middlewares{login},
 	}, a.facets)
 
 	sse.Register(api, huma.Operation{
 		OperationID: "stream-events",
 		Method:      http.MethodGet,
 		Path:        "/v1/events/stream",
-		Middlewares: huma.Middlewares{login, prepareStream},
+		Middlewares: huma.Middlewares{prepareStream},
 	}, map[string]any{
 		"audit_event": Event{},
 		"session":     Session{},
 	}, a.stream)
-}
-
-// requireLogin hashes both values before the compare, so the compare time
-// does not depend on the length of either.
-func requireLogin(api huma.API, login Login) func(huma.Context, func(huma.Context)) {
-	wantUser := sha256.Sum256([]byte(login.User))
-	wantPass := sha256.Sum256([]byte(login.Password))
-	return func(ctx huma.Context, next func(huma.Context)) {
-		r, _ := humachi.Unwrap(ctx)
-		user, pass, ok := r.BasicAuth()
-		gotUser := sha256.Sum256([]byte(user))
-		gotPass := sha256.Sum256([]byte(pass))
-		userOK := subtle.ConstantTimeCompare(gotUser[:], wantUser[:])
-		passOK := subtle.ConstantTimeCompare(gotPass[:], wantPass[:])
-		if !ok || userOK&passOK != 1 {
-			ctx.SetHeader("WWW-Authenticate", `Basic realm="nosey", charset="UTF-8"`)
-			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "unauthorized")
-			return
-		}
-		next(ctx)
-	}
 }
 
 // prepareStream clears the server read deadline for this connection only: a

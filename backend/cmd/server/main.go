@@ -48,7 +48,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	webhookSlice := webhook.New(pool, []byte(cfg.WebhookSecret), log)
-	dashboardSlice := dashboard.New(pool, cfg.dashboardConfig(), log)
+	dashboardSlice := dashboard.New(pool, dashboard.Config{}, log)
 	go func() {
 		// pgxlisten returns early only for a setup error (no Connect, no handlers).
 		if err := dashboardSlice.Listen(ctx); err != nil && ctx.Err() == nil {

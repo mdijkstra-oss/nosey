@@ -179,18 +179,19 @@ func TestHandlerRateLimitsPerIPBeforeTheSessionLookup(t *testing.T) {
 	}
 }
 
-func TestHandlerRateLimitsOnTheLastForwardedAddress(t *testing.T) {
+func TestHandlerRateLimitsOnTheAddressTheGatewayWrote(t *testing.T) {
 	// 📦 Given a per-IP burst of 1
 	api := ingestAPI(t, &fakeStore{}, ingest.Rate{PerSecond: 0.001, Burst: 1}, generous)
 
-	// ⚡ When a client sends twice and forges a new first X-Forwarded-For entry the second time
+	// ⚡ When one client sends twice, once with a proxy address appended, and a second client sends through the same proxy
 	codes := []int{
-		postEvent(api, navigation, "sNope", "X-Forwarded-For: 198.51.100.1, 203.0.113.9").Code,
-		postEvent(api, navigation, "sNope", "X-Forwarded-For: 198.51.100.2, 203.0.113.9").Code,
+		postEvent(api, navigation, "sNope", "X-Forwarded-For: 203.0.113.9").Code,
+		postEvent(api, navigation, "sNope", "X-Forwarded-For: 203.0.113.9, 100.64.0.7").Code,
+		postEvent(api, navigation, "sNope", "X-Forwarded-For: 198.51.100.2, 100.64.0.7").Code,
 	}
 
-	// ✅ Then the gateway entry counts, so the second request is refused
-	if codes[0] != http.StatusUnauthorized || codes[1] != http.StatusTooManyRequests {
+	// ✅ Then the first entry is the key: the first client is refused, the second client is not
+	if codes[0] != http.StatusUnauthorized || codes[1] != http.StatusTooManyRequests || codes[2] != http.StatusUnauthorized {
 		t.Errorf("codes = %v", codes)
 	}
 }

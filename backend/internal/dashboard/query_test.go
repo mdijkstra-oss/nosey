@@ -36,14 +36,13 @@ func (s *queryStore) Facets(_ context.Context, f dashboard.EventFilter) (dashboa
 
 func get(h http.Handler, target string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodGet, target, nil)
-	req.SetBasicAuth(testLogin.User, testLogin.Password)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
 }
 
 func queryRouter(store *queryStore) http.Handler {
-	return newRouter(dashboard.NewAPI(store, dashboard.NewHub(store, quietLog()), dashboard.Config{Login: testLogin}, quietLog()))
+	return newRouter(dashboard.NewAPI(store, dashboard.NewHub(store, quietLog()), dashboard.Config{}, quietLog()))
 }
 
 func TestQueriesRefuseBadValues(t *testing.T) {

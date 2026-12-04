@@ -18,8 +18,6 @@ import (
 	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
 )
 
-var testLogin = dashboard.Login{User: "nosey", Password: "test-password"}
-
 func quietLog() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 // newRouter serves the dashboard routes through Huma on chi, as the server does.
@@ -33,7 +31,6 @@ func newRouter(api *dashboard.API) http.Handler {
 // run last-in first-out, so the streams end before Close waits for them. The
 // short ping lets openStream see when the stream is live.
 func streamServer(store dashboard.Store, hub *dashboard.Hub, cfg dashboard.Config) *httptest.Server {
-	cfg.Login = testLogin
 	cfg.Ping = 20 * time.Millisecond
 	return httptest.NewServer(newRouter(dashboard.NewAPI(store, hub, cfg, quietLog())))
 }
@@ -59,7 +56,6 @@ func openStream(t *testing.T, srv *httptest.Server, query string, header http.He
 		cancel()
 		t.Fatal(err)
 	}
-	req.SetBasicAuth(testLogin.User, testLogin.Password)
 	for k, v := range header {
 		req.Header[k] = v
 	}

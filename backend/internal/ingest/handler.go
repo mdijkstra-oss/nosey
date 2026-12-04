@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"mime"
 	"net/http"
 	"time"
@@ -87,10 +88,12 @@ func newHandler(store Store, cfg Config, log *slog.Logger) (*Handler, error) {
 			AllowedHeaders: []string{"Content-Type", "X-Session-Id"},
 			MaxAge:         600,
 		}),
-		// The Scaleway gateway appends the caller to X-Forwarded-For, so the
-		// last entry is the one a client cannot forge.
+		// The gateway replaces X-Forwarded-For with the one client address it
+		// trusts. Scaleway does not document if the private endpoint appends to
+		// it, so the limit keys on the first entry: tollbooth clamps an index
+		// past the left end to it (BACKEND.md, Limits).
 		perIP: tollbooth.NewLimiter(cfg.PerIP.PerSecond, nil).SetBurst(cfg.PerIP.Burst).
-			SetIPLookup(limiter.IPLookup{Name: "X-Forwarded-For", IndexFromRight: 0}),
+			SetIPLookup(limiter.IPLookup{Name: "X-Forwarded-For", IndexFromRight: math.MaxInt}),
 		perSession: tollbooth.NewLimiter(cfg.PerSession.PerSecond, nil).SetBurst(cfg.PerSession.Burst),
 		now:        cfg.Now,
 		log:        log,
