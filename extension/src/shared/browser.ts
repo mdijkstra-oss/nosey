@@ -1,7 +1,5 @@
 // The part of the Webfuse extension API that nosey uses (https://dev.webfu.se/extension-api/).
 
-export type MessageSender = { readonly tab?: { readonly id?: number } }
-
 export type StorageArea = {
   get(key: string): Promise<Record<string, unknown>>
   set(items: Record<string, unknown>): Promise<void>
@@ -10,10 +8,7 @@ export type StorageArea = {
 export type WebfuseApi = {
   runtime: {
     sendMessage(message: unknown): Promise<unknown>
-    onMessage: { addListener(listener: (message: unknown, sender: MessageSender) => void): void }
-  }
-  tabs: {
-    onUpdated: { addListener(listener: (tabId: number, changeInfo: { url?: string }) => void): void }
+    onMessage: { addListener(listener: (message: unknown) => void): void }
   }
   storage: { session: StorageArea }
   webfuseSession: {
