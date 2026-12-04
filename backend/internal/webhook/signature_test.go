@@ -31,33 +31,29 @@ func gzipped(b []byte) []byte {
 	return buf.Bytes()
 }
 
-func TestVerifyAcceptsEveryDocumentedVariant(t *testing.T) {
+func TestVerifyAcceptsHexOfPlainBody(t *testing.T) {
 	plain := []byte(`{"category":"space.session.started"}`)
-	raw := gzipped(plain)
+	sum := hex.EncodeToString(sign(plain))
 	cases := []struct {
-		name    string
-		header  string
-		variant string
+		name   string
+		header string
 	}{
-		{"hex of plain", hex.EncodeToString(sign(plain)), "hex(plain)"},
-		{"upper-case hex of plain", strings.ToUpper(hex.EncodeToString(sign(plain))), "hex(plain)"},
-		{"base64 of plain", base64.StdEncoding.EncodeToString(sign(plain)), "base64(plain)"},
-		{"hex of gzipped", hex.EncodeToString(sign(raw)), "hex(raw)"},
-		{"base64 of gzipped", base64.StdEncoding.EncodeToString(sign(raw)), "base64(raw)"},
-		{"sha256= prefix", "sha256=" + hex.EncodeToString(sign(plain)), "hex(plain)"},
-		{"v1, prefix", "v1," + base64.StdEncoding.EncodeToString(sign(plain)), "base64(plain)"},
+		{"lower-case hex", sum},
+		{"upper-case hex", strings.ToUpper(sum)},
+		{"sha256= prefix", "sha256=" + sum},
+		{"v1, prefix", "v1," + sum},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// 📦 Given a gzipped body and a header in one variant
+			// 📦 Given a header with the hex HMAC of the plain body
 			header := tc.header
 
 			// ⚡ When the signature is checked
-			variant, ok := webhook.Verify([]byte(secret), header, raw, plain)
+			ok := webhook.Verify([]byte(secret), header, plain)
 
-			// ✅ Then it matches and names the variant
-			if !ok || variant != tc.variant {
-				t.Errorf("ok %v, variant %q, want %q", ok, variant, tc.variant)
+			// ✅ Then it matches
+			if !ok {
+				t.Error("rejected")
 			}
 		})
 	}
@@ -76,14 +72,17 @@ func TestVerifyRejects(t *testing.T) {
 		{"other secret", hex.EncodeToString(other.Sum(nil))},
 		{"signature of another body", hex.EncodeToString(sign([]byte("{}")))},
 		{"truncated", hex.EncodeToString(sign(plain))[:32]},
+		{"base64 of plain body", base64.StdEncoding.EncodeToString(sign(plain))},
+		{"hex of gzipped body", hex.EncodeToString(sign(gzipped(plain)))},
+		{"base64 of gzipped body", base64.StdEncoding.EncodeToString(sign(gzipped(plain)))},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// 📦 Given a header that is not a valid signature of the body
+			// 📦 Given a header that is not the hex HMAC of the plain body
 			header := tc.header
 
 			// ⚡ When the signature is checked
-			_, ok := webhook.Verify([]byte(secret), header, plain, plain)
+			ok := webhook.Verify([]byte(secret), header, plain)
 
 			// ✅ Then it does not match
 			if ok {

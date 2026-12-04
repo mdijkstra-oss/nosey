@@ -50,12 +50,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	header := r.Header.Get("webhook-signature")
-	variant, ok := Verify(h.secret, header, raw, plain)
-	if !ok {
-		h.log.Warn("webhook signature mismatch",
-			slog.Any("variants", Variants()),
-			slog.Int("header_length", len(header)),
-		)
+	if !Verify(h.secret, header, plain) {
+		h.log.Warn("webhook signature mismatch", slog.Int("header_length", len(header)))
 		platform.WriteError(w, http.StatusUnauthorized, "bad_signature")
 		return
 	}
@@ -68,7 +64,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	log := h.log.With(
 		slog.String("category", env.Category),
 		slog.String("sequence_id", string(env.SequenceID)),
-		slog.String("signature_variant", variant),
 	)
 	if env.Category != CategorySessionStarted && env.Category != CategorySessionEnded {
 		log.Info("webhook ignored")

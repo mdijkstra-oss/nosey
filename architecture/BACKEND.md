@@ -78,15 +78,15 @@ Source: https://dev.webfu.se/webhooks/
 
 ### Signature check
 
-The docs say: the signature is HMAC-SHA256 with the webhook secret, it is in the `webhook-signature` header, and "the payload dictionary is serialized as-is without any sorting". They do not state the encoding (hex or base64), or if the signed bytes are the gzipped or the plain body. Observed: a real `space.session.started` delivery to production on 2026-12-04 passed this check. Which variant matched is not logged.
+The docs say: the signature is HMAC-SHA256 with the webhook secret, it is in the `webhook-signature` header, and "the payload dictionary is serialized as-is without any sorting". They do not state the encoding (hex or base64), or if the signed bytes are the gzipped or the plain body. Observed: on 2026-12-04, all 12 deliveries to production matched lower- or upper-case hex HMAC-SHA256 over the gunzipped body. Six of them were real Webfuse deliveries (`sequence_id` 3615 to 3620). No delivery matched another variant. The header prefix was not observed.
 
 1. Read the raw body, at most 1 MiB. If it starts with the gzip magic bytes, gunzip it.
 2. Strip a known prefix from the header value (`sha256=`, `v1,`).
-3. Compute HMAC-SHA256 over the plain body, and also over the raw body as received.
-4. Accept when the header equals one of these values in hex or in standard base64. Compare in constant time.
-5. On a match, log which variant matched. On a mismatch, log the variant list and the header length, never the secret or the expected value. Return `401`.
+3. Compute HMAC-SHA256 over the plain body.
+4. Accept when the header equals this value in hex, in any case. Compare in constant time. Reject base64 and a signature over the gzipped body.
+5. On a mismatch, log the header length, never the secret or the expected value. Return `401`.
 
-After the first real delivery, a person saves it as a test fixture (`backend/internal/webhook/testdata/`) and removes the variants that did not match. Until then all variants stay. Each variant is a full HMAC with the secret, so this weakens nothing.
+`backend/internal/webhook/testdata/` holds one `space.session.started` and one `space.session.ended` body with the fields from the docs. The handler test gzips and signs each one as Webfuse does.
 
 ### Writes
 

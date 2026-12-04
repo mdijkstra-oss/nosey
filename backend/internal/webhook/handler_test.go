@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -67,6 +69,53 @@ func TestHandlerStoresSignedGzippedStart(t *testing.T) {
 	}
 	if started := store.got[0].StartedAt; !started.Equal(time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)) {
 		t.Errorf("started_at = %v", started)
+	}
+}
+
+func readFixture(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestHandlerStoresDocumentedFixtures(t *testing.T) {
+	started := time.Date(2026, 12, 4, 10, 15, 0, 0, time.UTC)
+	cases := []struct {
+		fixture string
+		want    webhook.Delivery
+	}{
+		{"space.session.started.json", webhook.Delivery{SequenceID: "40", SessionID: "s8KQw3ZrT5", SpaceID: "23", StartedAt: started}},
+		{"space.session.ended.json", webhook.Delivery{SequenceID: "53", Ended: true, SessionID: "s8KQw3ZrT5", SpaceID: "23", StartedAt: started, EndedAt: started.Add(600 * time.Second)}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.fixture, func(t *testing.T) {
+			// 📦 Given a fixture with the documented fields, gzipped and signed as Webfuse sends it
+			plain := readFixture(t, tc.fixture)
+			store := &fakeStore{}
+			h := newHandler(store)
+			req := httptest.NewRequest(http.MethodPost, "/webhooks/webfuse", bytes.NewReader(gzipped(plain)))
+			req.Header.Set("webhook-signature", hex.EncodeToString(sign(plain)))
+			req.Header.Set("User-Agent", "webfuse-webhooks/1.0")
+			rec := httptest.NewRecorder()
+
+			// ⚡ When it is delivered
+			h.ServeHTTP(rec, req)
+
+			// ✅ Then it gets 200 and the delivery is stored
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d", rec.Code)
+			}
+			if len(store.got) != 1 {
+				t.Fatalf("stored %d deliveries", len(store.got))
+			}
+			if d := store.got[0]; d.SequenceID != tc.want.SequenceID || d.Ended != tc.want.Ended || d.SessionID != tc.want.SessionID ||
+				d.SpaceID != tc.want.SpaceID || !d.StartedAt.Equal(tc.want.StartedAt) || !d.EndedAt.Equal(tc.want.EndedAt) {
+				t.Errorf("delivery = %+v, want %+v", d, tc.want)
+			}
+		})
 	}
 }
 

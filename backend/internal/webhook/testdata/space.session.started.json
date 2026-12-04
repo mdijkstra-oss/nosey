@@ -1,0 +1,16 @@
+{
+  "category": "space.session.started",
+  "created_at": "2026-12-04T10:15:00.412Z",
+  "data": {
+    "duration": null,
+    "first_member": null,
+    "link": "https://webfu.se/+nosey/s8KQw3ZrT5/",
+    "participant_count": 0,
+    "pin": null,
+    "queue_duration": null,
+    "session_id": "s8KQw3ZrT5",
+    "space_id": 23,
+    "started_at": "2026-12-04T10:15:00Z"
+  },
+  "sequence_id": 40
+}
