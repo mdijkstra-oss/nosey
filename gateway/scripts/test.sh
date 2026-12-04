@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts the gateway image between two stub upstreams and checks every route
-# of GATEWAY.md (Routes): who needs the login, where each request goes, and
-# which headers reach the upstream. Needs Docker and curl.
+# of GATEWAY.md (Routes): who needs the login, where each request goes, which
+# headers reach the upstream, and that SSE is not buffered. Needs Docker and curl.
 set -euo pipefail
 
 gateway_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,22 +9,44 @@ run_id="nosey-gateway-test-$$"
 image="$run_id:latest"
 network="$run_id"
 password="test-password"
+stub_dir="$(mktemp -d)"
 
 cleanup() {
   docker rm -f "$run_id-gateway" "$run_id-backend" "$run_id-web" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   docker image rm "$image" >/dev/null 2>&1 || true
+  rm -rf "$stub_dir"
 }
 trap cleanup EXIT
+
+# Each stub answers with its name and the request headers the gateway set. The
+# backend stub sends the stream path to an SSE server that sends one event and
+# then holds the connection open.
+cat >"$stub_dir/Caddyfile" <<'EOF'
+:80 {
+	handle /v1/events/stream {
+		reverse_proxy localhost:81
+	}
+	handle {
+		respond "{env.NAME} {method} {path} xff=[{header.X-Forwarded-For}] client=[{header.X-Nosey-Client-IP}] auth=[{header.Authorization}] host=[{host}]"
+	}
+}
+EOF
+cat >"$stub_dir/sse.sh" <<'EOF'
+#!/bin/sh
+printf 'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n\r\n'
+printf 'event: tick\ndata: 1\n\n'
+sleep 30
+EOF
+chmod +x "$stub_dir/sse.sh"
 
 docker build --quiet --tag "$image" "$gateway_dir" >/dev/null
 docker network create "$network" >/dev/null
 
-# Each stub answers with its name and the request headers the gateway set.
-stub='respond "{env.NAME} {method} {path} xff=[{header.X-Forwarded-For}] auth=[{header.Authorization}] host=[{host}]"'
 for name in backend web; do
   docker run --detach --name "$run_id-$name" --network "$network" --env NAME="$name" \
-    caddy:2.11-alpine sh -c "printf ':80 {\n%s\n}\n' '$stub' > /tmp/Caddyfile && caddy run --config /tmp/Caddyfile" >/dev/null
+    --volume "$stub_dir:/stub:ro" caddy:2.11-alpine \
+    sh -c "nc -lk -p 81 -e /stub/sse.sh & caddy run --config /stub/Caddyfile --adapter caddyfile" >/dev/null
 done
 
 hash="$(docker run --rm "$image" caddy hash-password --plaintext "$password")"
@@ -42,6 +64,10 @@ for _ in $(seq 50); do
 done
 
 failures=0
+fail() {
+  echo "FAIL $*" >&2
+  failures=$((failures + 1))
+}
 
 # check <name> <status> <body substring> <curl arguments...>
 check() {
@@ -53,8 +79,7 @@ check() {
   if [[ $status == "$want_status" && $body == *"$want_body"* ]]; then
     echo "ok   $name"
   else
-    echo "FAIL $name: status $status, body $body" >&2
-    failures=$((failures + 1))
+    fail "$name: status $status, body $body"
   fi
 }
 
@@ -66,18 +91,26 @@ check "dashboard with a wrong password" 401 "" --user nosey:wrong "$base/"
 check "dashboard with the login goes to web" 200 "web GET /" "${login[@]}" "$base/"
 check "dashboard API asks for the login" 401 "" "$base/v1/sessions"
 check "dashboard API with the login goes to the backend" 200 "backend GET /v1/sessions" "${login[@]}" "$base/v1/sessions"
-check "stream with the login goes to the backend" 200 "backend GET /v1/events/stream" "${login[@]}" "$base/v1/events/stream"
 check "API write with the login is refused" 405 "" "${login[@]}" --request DELETE "$base/v1/events"
 check "API POST other than ingest is refused" 405 "" "${login[@]}" --request POST "$base/v1/sessions"
 check "ingest needs no login" 200 "backend POST /v1/events" --request POST "$base/v1/events"
 check "ingest preflight needs no login" 200 "backend OPTIONS /v1/events" --request OPTIONS "$base/v1/events"
 check "webhook needs no login" 200 "backend POST /webhooks/webfuse" --request POST "$base/webhooks/webfuse"
 check "webhook path with GET asks for the login" 401 "" "$base/webhooks/webfuse"
-check "the backend gets only the client address" 200 "xff=[203.0.113.9]" \
-  --header "X-Real-IP: 203.0.113.9" --header "X-Forwarded-For: 198.51.100.1" --request POST "$base/v1/events"
+check "the client header is the X-Real-IP address, a sent value is overwritten" 200 "client=[203.0.113.9]" \
+  --header "X-Real-IP: 203.0.113.9" --header "X-Nosey-Client-IP: 192.0.2.66" --request POST "$base/v1/events"
 check "the backend gets no Authorization header" 200 "auth=[]" "${login[@]}" "$base/v1/sessions"
 check "web gets no Authorization header" 200 "auth=[]" "${login[@]}" "$base/"
 check "the upstream gets its own host name" 200 "host=[$run_id-backend]" "${login[@]}" "$base/v1/sessions"
+
+# curl exits 28 at --max-time, so the stream was still open when the event arrived.
+stream_exit=0
+stream="$(curl --silent --no-buffer --max-time 3 "${login[@]}" "$base/v1/events/stream")" || stream_exit=$?
+if [[ $stream_exit == 28 && $stream == *"event: tick"* ]]; then
+  echo "ok   SSE event arrives while the stream stays open"
+else
+  fail "SSE event arrives while the stream stays open: curl exit $stream_exit, body $stream"
+fi
 
 if ((failures > 0)); then
   echo "$failures check(s) failed" >&2

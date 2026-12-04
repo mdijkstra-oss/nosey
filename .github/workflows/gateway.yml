@@ -6,12 +6,14 @@ on:
     paths:
       - "gateway/**"
       - ".github/workflows/gateway.yml"
+      - "scripts/deploy-container.sh"
       - ".github/actions/**"
   push:
     branches: [main]
     paths:
       - "gateway/**"
       - ".github/workflows/gateway.yml"
+      - "scripts/deploy-container.sh"
       - ".github/actions/**"
 
 permissions:
@@ -66,4 +68,4 @@ jobs:
           sha256: ccae8d0b4701a8e32f0808b72372c5b8a27fd3a87e268b27bed1b3d02ab9cdf7
 
       - name: Build, push and deploy nosey-gateway
-        run: gateway/scripts/deploy.sh
+        run: scripts/deploy-container.sh gateway

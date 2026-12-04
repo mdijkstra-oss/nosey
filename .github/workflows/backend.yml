@@ -8,6 +8,7 @@ on:
       - "infra/local/**"
       - "packages/contract/**"
       - ".github/workflows/backend.yml"
+      - "scripts/deploy-container.sh"
   push:
     branches: [main]
     paths:
@@ -15,6 +16,7 @@ on:
       - "infra/local/**"
       - "packages/contract/**"
       - ".github/workflows/backend.yml"
+      - "scripts/deploy-container.sh"
 
 permissions:
   contents: read
@@ -127,4 +129,5 @@ jobs:
           sha256: ccae8d0b4701a8e32f0808b72372c5b8a27fd3a87e268b27bed1b3d02ab9cdf7
 
       - name: Build, push and deploy nosey-backend
-        run: scripts/deploy.sh
+        working-directory: .
+        run: scripts/deploy-container.sh backend

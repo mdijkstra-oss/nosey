@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"mime"
 	"net/http"
 	"time"
@@ -27,6 +26,11 @@ const (
 	// webhook can write events. A lost ended webhook otherwise leaves it open for good.
 	MaxSessionAge = 24 * time.Hour
 )
+
+// ClientIPHeader carries the client address that the gateway writes over any
+// incoming value. Scaleway documents no use of this name, so nothing between
+// the gateway and the backend sets it (GATEWAY.md, Client address).
+const ClientIPHeader = "X-Nosey-Client-IP"
 
 // Rate is a token bucket per key, in memory and per instance.
 type Rate struct {
@@ -88,12 +92,7 @@ func newHandler(store Store, cfg Config, log *slog.Logger) (*Handler, error) {
 			AllowedHeaders: []string{"Content-Type", "X-Session-Id"},
 			MaxAge:         600,
 		}),
-		// The gateway replaces X-Forwarded-For with the one client address it
-		// trusts. Scaleway does not document if the private endpoint appends to
-		// it, so the limit keys on the first entry: tollbooth clamps an index
-		// past the left end to it (BACKEND.md, Limits).
-		perIP: tollbooth.NewLimiter(cfg.PerIP.PerSecond, nil).SetBurst(cfg.PerIP.Burst).
-			SetIPLookup(limiter.IPLookup{Name: "X-Forwarded-For", IndexFromRight: math.MaxInt}),
+		perIP:      tollbooth.NewLimiter(cfg.PerIP.PerSecond, nil).SetBurst(cfg.PerIP.Burst),
 		perSession: tollbooth.NewLimiter(cfg.PerSession.PerSecond, nil).SetBurst(cfg.PerSession.Burst),
 		now:        cfg.Now,
 		log:        log,
@@ -141,11 +140,8 @@ func (h *Handler) applyCORS(ctx huma.Context, next func(huma.Context)) {
 
 func (h *Handler) limitPerIP(api huma.API) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
-		// LimitByRequest would echo X-Forwarded-For and the remote address in
-		// response headers, and skips requests without X-Forwarded-For. These
-		// share one key here instead, so the limit still holds.
-		r, _ := humachi.Unwrap(ctx)
-		if tollbooth.LimitByKeys(h.perIP, tollbooth.BuildKeys(h.perIP, r)[0]) != nil {
+		// Requests without the header share one key, so the limit still holds.
+		if tollbooth.LimitByKeys(h.perIP, []string{ctx.Header(ClientIPHeader)}) != nil {
 			_ = huma.WriteErr(api, ctx, http.StatusTooManyRequests, "too many requests from this address")
 			return
 		}

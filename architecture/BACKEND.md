@@ -24,7 +24,7 @@ backend/
     cmd/noseyvet/      vet tool that runs givenwhenthen and nooffset (make vet)
     givenwhenthen/     go/analysis analyzer
     nooffset/          go/analysis analyzer
-  scripts/             deploy.sh, fake-session.sh
+  scripts/             fake-session.sh
   Dockerfile
   .go-arch-lint.yml
 ```
@@ -173,9 +173,10 @@ sequenceDiagram
 
 The checks before the body is read are Huma operation middlewares, in this order: CORS, per-IP limit, content type, session lookup with the per-session limit. The rate limiters (`tollbooth`, a token bucket per key) are in memory, per instance.
 
-- The per-IP limit keys on the first `X-Forwarded-For` entry. The gateway replaces the header with the one client address it reads from `X-Real-IP`, which Scaleway sets (`GATEWAY.md`, Client address). The Scaleway docs do not say if the private endpoint appends to the header. A proxy that appends leaves the first entry unchanged. `IndexFromRight: math.MaxInt` selects it, because `tollbooth` clamps an index past the left end to the first entry. 🧪 `TestHandlerRateLimitsOnTheAddressTheGatewayWrote`
-- A client cannot reach the backend directly, so a client cannot write the first entry.
-- `tollbooth` has no `RemoteAddr` fallback. All requests without `X-Forwarded-For` share one key, so the limit still holds for them. The gateway always sets the header. With `go run` and no gateway (`scripts/fake-session.sh` against `:8080`), all requests share the one bucket of 20 per second, burst 40.
+- The per-IP limit keys on the `X-Nosey-Client-IP` header only (`ingest.ClientIPHeader`). The gateway writes it from `X-Real-IP`, which Scaleway sets, and overwrites any value the client sent (`GATEWAY.md`, Client address). `X-Forwarded-For` plays no part, so its undocumented handling by Scaleway does not matter. 🧪 `TestHandlerRateLimitsOnTheClientHeaderOnly`
+- A client cannot reach the backend directly, so a client cannot write the header.
+- The access log holds the key as `client_ip`, so a deploy can check that two clients get two keys.
+- All requests without the header share one key, so the limit still holds for them. The gateway always sets the header. With `go run` and no gateway (`scripts/fake-session.sh` against `:8080`), all requests share the one bucket of 20 per second, burst 40.
 - Ingest responses carry no rate limit headers. With `max_scale` 2, the real limit can be twice the value. This is acceptable for this scale.
 
 ### CORS

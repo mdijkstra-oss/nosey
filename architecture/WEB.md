@@ -6,9 +6,7 @@ Vue 3, TypeScript, Vite. Node is the current LTS, and pnpm is pinned with `packa
 
 ## Authentication
 
-- Every request except `/healthz` needs basic auth, the static files included. The gateway asks for it before a request reaches the web container or the backend (`GATEWAY.md`, Login).
-- The first request gets `401` with `WWW-Authenticate: Basic`, so the browser asks for the password before it shows the page. After that, it sends the `Authorization` header on every same-origin request, the SSE stream included.
-- The dashboard calls `/v1/*` on its own origin. The gateway forwards these calls to the backend, so the dashboard needs no CORS.
+The gateway asks for the login before a request reaches the web container or the backend (see `GATEWAY.md`, Login).
 
 ## Container
 
@@ -18,7 +16,7 @@ Vue 3, TypeScript, Vite. Node is the current LTS, and pnpm is pinned with `packa
 - Every response has `Content-Security-Policy` (`'self'` only, `data:` images, no framing), `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The built app has no inline script or inline style element. Vue sets `:style` bindings through the CSSOM, which `style-src 'self'` allows.
 - These headers stay in the web container, not in the gateway. The policy depends on how the built app loads code, so the app and its policy ship in one image (`GATEWAY.md`, Security headers).
 - Caddy runs as the user `caddy`, not root. Port 8080 needs no capability.
-- Local development: `pnpm --filter web dev`. The Vite dev server forwards `/v1` to `http://localhost:8080` with no login. The local stack with the gateway is in `GATEWAY.md` (Local stack).
+- Local development: `pnpm --filter web dev`. The Vite dev server forwards `/v1` to `WEB_DEV_BACKEND_URL` from `web/.env` (default `http://localhost:8080`) with no login. The local stack with the gateway is in `GATEWAY.md` (Local stack).
 
 ## Layout
 

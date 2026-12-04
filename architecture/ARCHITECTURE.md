@@ -35,6 +35,7 @@ One monorepo:
 /web                  Vue dashboard
 /extension            MV3 extension
 /gateway              Caddy gateway
+/scripts              deploy-container.sh (backend, web, gateway)
 /packages/contract    shared JSON fixtures for the wire format
 /packages/eslint-rules custom ESLint rule given-when-then
 /infra                OpenTofu
@@ -133,6 +134,7 @@ Values are split by kind and stored in one place each. OpenTofu creates the stor
 | `WEBFUSE_SPACE_KEY` | secret | CI (extension deploy), `make webhook` | Webfuse Space settings → API |
 | `WEBFUSE_WEBHOOK_SECRET` | secret | backend (webhook signature check) | Webfuse Space settings → API |
 | `BACKEND_PUBLIC_URL` | variable | extension build (`env` and `host_permissions`), `make webhook` | OpenTofu output (the gateway host `nosey-api`) |
+| `WEB_DEV_BACKEND_URL` | variable | web dev server (Vite `/v1` proxy), local only | `web/.env` |
 | `BACKEND_PRIVATE_URL`, `WEB_PRIVATE_URL` | variable | gateway (Caddy upstreams) | OpenTofu (container private endpoints) |
 | `BACKEND_CORS_ORIGIN` | variable | backend (ingest CORS) | `*` first, then the logged extension origin |
 | `BACKEND_SENSITIVE_PATHS` | variable | backend (sensitive flag) | OpenTofu variable |

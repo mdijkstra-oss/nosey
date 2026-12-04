@@ -36,9 +36,11 @@ locals {
 
   # Scaleway documents the private endpoint as http://<container id>.<private
   # network id>.internal. The provider docs do not say if the attribute holds
-  # the scheme, so it is set here.
-  backend_private_url = one([for e in scaleway_container.backend[*].private_endpoint : "http://${trimprefix(e, "http://")}"])
-  web_private_url     = one([for e in scaleway_container.web[*].private_endpoint : "http://${trimprefix(e, "http://")}"])
+  # a scheme, so any scheme is removed and http:// is set. HTTPS would need the
+  # private endpoint CA in the gateway image.
+  backend_private_url = one([for e in scaleway_container.backend[*].private_endpoint : "http://${replace(e, local.url_scheme, "")}"])
+  web_private_url     = one([for e in scaleway_container.web[*].private_endpoint : "http://${replace(e, local.url_scheme, "")}"])
+  url_scheme          = "/^[a-z]+:\\/\\//"
 
   # Container ids are "<region>/<uuid>". The scw CLI takes the bare uuid.
   backend_container_id = one([for id in scaleway_container.backend[*].id : element(split("/", id), 1)])

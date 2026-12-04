@@ -2,7 +2,7 @@
 
 Architecture and decisions live in `architecture/`:
 
-- `architecture/ARCHITECTURE.md` holds decisions that apply to more than one part of the monorepo (backend, web, extension, contract, infra).
+- `architecture/ARCHITECTURE.md` holds decisions that apply to more than one part of the monorepo (backend, web, gateway, extension, contract, infra).
 - A decision that applies to one part only goes in that part's file: `architecture/BACKEND.md`, `architecture/WEB.md`, `architecture/GATEWAY.md`, `architecture/EXTENSION.md`, `architecture/INFRA.md`.
 - When a decision in `ARCHITECTURE.md` turns out to concern one part only, move it to that part's file. Do not keep a copy in both.
 
@@ -98,7 +98,9 @@ Architecture and decisions live in `architecture/`:
 
 **✅ Enforced**
 - Every route returns `401` without valid basic auth, except `/healthz`, ingest (`OPTIONS` and `POST /v1/events`) and the webhook (`POST /webhooks/webfuse`). These do not ask for it. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
-- The backend gets one `X-Forwarded-For` entry, the client from `X-Real-IP`, and no `Authorization` header. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
+- The backend gets `X-Nosey-Client-IP` from `X-Real-IP`, with any sent value overwritten, and no `Authorization` header. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
+- The backend keys the per-IP rate limit on `X-Nosey-Client-IP` only. 🧪 `go test ./internal/ingest` (`TestHandlerRateLimitsOnTheClientHeaderOnly`)
+- SSE passes the gateway unbuffered. 🧪 `gateway/scripts/test.sh` (`gateway.yml`)
 
 **⚠️ Not enforced**
 - Backend and web have no public endpoint and no custom domain. Only the gateway is public. Target: 🧪 `tofu test` on `infra/container.tf` and `infra/domains.tf`

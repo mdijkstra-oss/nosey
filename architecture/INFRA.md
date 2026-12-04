@@ -165,7 +165,7 @@ One workflow per part. A path filter starts it. `packages/contract/**` starts th
 
 - Deploy: `scw registry login`, `docker buildx build --platform linux/amd64 --push`, then `scw container container update <id> image=<image>`. If the image did not change, the script runs `scw container container redeploy <id>` (flags checked with `scw container container update --help`).
 - If `SCW_*_CONTAINER_ID` is empty, the deploy script pushes the image and exits 0. The first CI run then does not fail.
-- The deploy scripts live in each part (`backend/scripts/deploy.sh`, `web/scripts/deploy.sh`, `gateway/scripts/deploy.sh`, `extension/scripts/deploy.sh`). The same script runs locally and in CI. Only the source of the values differs.
+- One script deploys the three containers: `scripts/deploy-container.sh <backend|web|gateway> [tag]`. Only the build context differs per part: web builds from the repository root, because it is part of the pnpm workspace. The extension has its own `extension/scripts/deploy.sh`. The same scripts run locally and in CI. Only the source of the values differs.
 
 ## Webfuse setup
 
@@ -199,9 +199,11 @@ Source: the REST API schema at https://webfuse.com/api/schema/ and https://dev.w
    - `scw object bucket create name=nosey-tfstate region=nl-ams` in the main project.
    - Write `state_passphrase` to `infra/.env`.
 2. `make init`, `make apply` with empty image tags: project, registry, VPC, private network, database, users, privileges, IAM, GitHub Environment.
-3. Build and push the first images locally: `backend/scripts/deploy.sh`, `web/scripts/deploy.sh` and `gateway/scripts/deploy.sh` (no container yet, so they push only). Tag = short git SHA.
+3. Build and push the first images locally: `scripts/deploy-container.sh backend`, `… web` and `… gateway` (no container yet, so they push only). Tag = short git SHA.
 4. Set `backend_image_tag`, `web_image_tag` and `gateway_image_tag` to that tag. `make apply`: containers, DNS records, domain bindings on the gateway. The backend runs the migration when it starts.
-5. Check: `https://nosey-api.mdijkstra.dev/healthz` answers `200` (the gateway). `https://nosey.mdijkstra.dev` and `/v1/sessions` ask for the login and answer with it (web and backend through the gateway).
+5. Check:
+   - `https://nosey-api.mdijkstra.dev/healthz` answers `200` (the gateway). `https://nosey.mdijkstra.dev` and `/v1/sessions` ask for the login and answer with it (web and backend through the gateway).
+   - The rate limit key: send one ingest request from each of two different networks, for example a home line and a phone hotspot: `curl -X POST -H 'Content-Type: application/json' -H 'X-Session-Id: check' --data '{}' https://nosey-api.mdijkstra.dev/v1/events` (answers `401`). The backend log must show two different `client_ip` values. One value for both means all clients share one rate limit bucket (`GATEWAY.md`, Client address).
 6. `make webhook`.
 7. `extension/scripts/deploy.sh`.
 8. Open one session in the Space. Then:
@@ -214,15 +216,17 @@ Source: the REST API schema at https://webfuse.com/api/schema/ and https://dev.w
 Before the gateway, the domains were on the backend and web containers, both public, and the backend checked the login. This order moves the domains with the least downtime. It never makes the backend public without the login.
 
 1. Pick a time with no live session. While Scaleway configures a new custom domain, callers get `404` ([add-a-custom-domain-to-a-container](https://github.com/scaleway/docs-content/blob/main/pages/serverless-containers/network-and-security/add-a-custom-domain-to-a-container.mdx), Technical details). The extension drops an event that gets `404` (`EXTENSION.md`, Forward). Webfuse retries a failed webhook.
-2. From the branch, before the merge: push the three images with one tag. Leave `SCW_*_CONTAINER_ID` unset, so the scripts push only: `IMAGE_TAG=<tag> backend/scripts/deploy.sh`, `web/scripts/deploy.sh <tag>`, `gateway/scripts/deploy.sh <tag>`.
+2. From the branch, before the merge: push the three images with one tag. Leave `SCW_*_CONTAINER_ID` unset, so the script pushes only: `scripts/deploy-container.sh backend <tag>`, the same for `web` and `gateway`.
 3. Set `gateway_image_tag = "<tag>"`. `make plan`. The plan must show:
    - the gateway container created
    - backend and web updated in place: private endpoint on, public endpoint off, environment changed
    - the records `api` and `dashboard` updated in place (moved from `backend` and `web`)
    - the domain bindings `api` and `dashboard` replaced (moved from `backend` and `web`, destroy first)
    - no change to the database
-4. `make apply`. Right after it, put the new images on backend and web: from the repository root, `SCW_BACKEND_CONTAINER_ID=$(make -s -C infra get KEY=backend_container_id) IMAGE_TAG=<tag> backend/scripts/deploy.sh` and `SCW_WEB_CONTAINER_ID=$(make -s -C infra get KEY=web_container_id) web/scripts/deploy.sh <tag>`. The old backend image needs `BACKEND_BASIC_AUTH_*` and the old web image needs `BACKEND_PUBLIC_URL`. The apply removes both, so the old images do not start. If the apply waits on a container, run the two commands in a second terminal.
-5. Check as in First deploy order, step 5. A domain binding that is still in `error` after 3 minutes failed its HTTP-01 check ([custom-domain-in-error-status](https://github.com/scaleway/docs-content/blob/main/pages/serverless-containers/troubleshooting/custom-domain-in-error-status.mdx)).
+4. `make apply`. Right after it, put the new images on backend and web, from the repository root: `SCW_BACKEND_CONTAINER_ID=$(make -s -C infra get KEY=backend_container_id) scripts/deploy-container.sh backend <tag>` and `SCW_WEB_CONTAINER_ID=$(make -s -C infra get KEY=web_container_id) scripts/deploy-container.sh web <tag>`.
+   - The old backend image needs `BACKEND_BASIC_AUTH_*` and the old web image needs `BACKEND_PUBLIC_URL`. The apply removes both, so the old images do not start. If the apply waits on a container, run the two commands in a second terminal.
+   - If the apply fails because an old image does not start, run the two commands, then `make plan` and `make apply` again. That plan must show only what the failed apply did not finish: the gateway, the records and the bindings. It must show no change to backend, web or the database.
+5. Check as in First deploy order, step 5, the rate limit key included. A domain binding that is still in `error` after 3 minutes failed its HTTP-01 check ([custom-domain-in-error-status](https://github.com/scaleway/docs-content/blob/main/pages/serverless-containers/troubleshooting/custom-domain-in-error-status.mdx)).
 6. Merge to `main`. CI deploys the three parts from `main`.
 
 - Why the images change last: the new backend has no login. It must not run while it has a public endpoint or a domain.

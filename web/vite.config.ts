@@ -3,8 +3,8 @@ import { loadEnv } from 'vite'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, import.meta.dirname, 'BACKEND_')
-  const backend = env.BACKEND_PUBLIC_URL ?? 'http://localhost:8080'
+  const env = loadEnv(mode, import.meta.dirname, 'WEB_DEV_')
+  const backend = env.WEB_DEV_BACKEND_URL ?? 'http://localhost:8080'
   return {
     plugins: [vue()],
     server: {

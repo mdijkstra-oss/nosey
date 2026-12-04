@@ -64,7 +64,7 @@ const formSubmitted = `{"id":"0c7b0a8e-5d3e-4c47-8f0a-6b0a3d9f1e22","kind":"form
 // postEvent sends an ingest request from one client address, as the gateway
 // reports it. headers are "Name: value" strings and override the defaults.
 func postEvent(api humatest.TestAPI, body, session string, headers ...string) *httptest.ResponseRecorder {
-	args := []any{"Content-Type: application/json", "X-Forwarded-For: 192.0.2.10"}
+	args := []any{"Content-Type: application/json", ingest.ClientIPHeader + ": 192.0.2.10"}
 	if session != "" {
 		args = append(args, "X-Session-Id: "+session)
 	}
@@ -179,31 +179,32 @@ func TestHandlerRateLimitsPerIPBeforeTheSessionLookup(t *testing.T) {
 	}
 }
 
-func TestHandlerRateLimitsOnTheAddressTheGatewayWrote(t *testing.T) {
+func TestHandlerRateLimitsOnTheClientHeaderOnly(t *testing.T) {
 	// 📦 Given a per-IP burst of 1
 	api := ingestAPI(t, &fakeStore{}, ingest.Rate{PerSecond: 0.001, Burst: 1}, generous)
+	client := func(ip string) string { return ingest.ClientIPHeader + ": " + ip }
 
-	// ⚡ When one client sends twice, once with a proxy address appended, and a second client sends through the same proxy
+	// ⚡ When one client sends twice with a new X-Forwarded-For each time, and a second client reuses the first X-Forwarded-For
 	codes := []int{
-		postEvent(api, navigation, "sNope", "X-Forwarded-For: 203.0.113.9").Code,
-		postEvent(api, navigation, "sNope", "X-Forwarded-For: 203.0.113.9, 100.64.0.7").Code,
-		postEvent(api, navigation, "sNope", "X-Forwarded-For: 198.51.100.2, 100.64.0.7").Code,
+		postEvent(api, navigation, "sNope", client("203.0.113.9"), "X-Forwarded-For: 198.51.100.1").Code,
+		postEvent(api, navigation, "sNope", client("203.0.113.9"), "X-Forwarded-For: 198.51.100.2").Code,
+		postEvent(api, navigation, "sNope", client("198.51.100.7"), "X-Forwarded-For: 198.51.100.1").Code,
 	}
 
-	// ✅ Then the first entry is the key: the first client is refused, the second client is not
+	// ✅ Then only the client header counts: the first client is refused, the second client is not
 	if codes[0] != http.StatusUnauthorized || codes[1] != http.StatusTooManyRequests || codes[2] != http.StatusUnauthorized {
 		t.Errorf("codes = %v", codes)
 	}
 }
 
-func TestHandlerRequestsWithoutForwardedForShareOneBucket(t *testing.T) {
-	// 📦 Given a per-IP burst of 1 and requests without X-Forwarded-For, as in local development
+func TestHandlerRequestsWithoutClientHeaderShareOneBucket(t *testing.T) {
+	// 📦 Given a per-IP burst of 1 and requests without the client header, as with go run and no gateway
 	api := ingestAPI(t, &fakeStore{}, ingest.Rate{PerSecond: 0.001, Burst: 1}, generous)
 
 	// ⚡ When two are sent
 	codes := []int{
-		postEvent(api, navigation, "sNope", "X-Forwarded-For: ").Code,
-		postEvent(api, navigation, "sNope", "X-Forwarded-For: ").Code,
+		postEvent(api, navigation, "sNope", ingest.ClientIPHeader+": ").Code,
+		postEvent(api, navigation, "sNope", ingest.ClientIPHeader+": ").Code,
 	}
 
 	// ✅ Then they count against one key, so the second is refused
@@ -236,8 +237,8 @@ func TestHandlerRateLimitsPerSession(t *testing.T) {
 
 	// ⚡ When two client addresses post to the session
 	codes := []int{
-		postEvent(api, navigation, "sLive", "X-Forwarded-For: 203.0.113.1").Code,
-		postEvent(api, formSubmitted, "sLive", "X-Forwarded-For: 198.51.100.2").Code,
+		postEvent(api, navigation, "sLive", ingest.ClientIPHeader+": 203.0.113.1").Code,
+		postEvent(api, formSubmitted, "sLive", ingest.ClientIPHeader+": 198.51.100.2").Code,
 	}
 
 	// ✅ Then the second is refused with 429

@@ -8,6 +8,7 @@ on:
       - "packages/**"
       - "pnpm-lock.yaml"
       - ".github/workflows/web.yml"
+      - "scripts/deploy-container.sh"
       - ".github/actions/**"
   push:
     branches: [main]
@@ -16,6 +17,7 @@ on:
       - "packages/**"
       - "pnpm-lock.yaml"
       - ".github/workflows/web.yml"
+      - "scripts/deploy-container.sh"
       - ".github/actions/**"
 
 permissions:
@@ -79,5 +81,4 @@ jobs:
           sha256: ccae8d0b4701a8e32f0808b72372c5b8a27fd3a87e268b27bed1b3d02ab9cdf7
 
       - name: Build, push and deploy nosey-web
-        working-directory: web
-        run: scripts/deploy.sh
+        run: scripts/deploy-container.sh web

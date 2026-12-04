@@ -2,20 +2,22 @@
 	auto_https off
 	admin off
 	servers {
-		# Scaleway overwrites X-Real-IP with the caller's address, and its proxy is
-		# the only way in. Its proxy addresses are not documented, so every peer
-		# is trusted (GATEWAY.md, Client address).
+		# Scaleway overwrites X-Real-IP with the caller's address. Its proxy
+		# addresses are not documented, so every peer is trusted. The risk is in
+		# GATEWAY.md (Client address).
 		trusted_proxies static 0.0.0.0/0 ::/0
 		client_ip_headers X-Real-IP
 	}
 }
 
-(backend) {
-	reverse_proxy {$BACKEND_PRIVATE_URL} {
+# import upstream <url>: forward to a private endpoint.
+(upstream) {
+	reverse_proxy {args[0]} {
 		# The private endpoint routes on the Host header.
 		header_up Host {http.reverse_proxy.upstream.host}
-		header_up X-Forwarded-For {client_ip}
 		header_up -Authorization
+		# Overwrites any incoming value. The backend keys its rate limit on it.
+		header_up X-Nosey-Client-IP {client_ip}
 	}
 }
 
@@ -30,14 +32,14 @@
 		method OPTIONS POST
 	}
 	handle @ingest {
-		import backend
+		import upstream {$BACKEND_PRIVATE_URL}
 	}
 	@webhook {
 		path /webhooks/webfuse
 		method POST
 	}
 	handle @webhook {
-		import backend
+		import upstream {$BACKEND_PRIVATE_URL}
 	}
 
 	handle {
@@ -50,17 +52,14 @@
 			method GET HEAD
 		}
 		handle @read_api {
-			import backend
+			import upstream {$BACKEND_PRIVATE_URL}
 		}
 		handle /v1/* {
 			header Allow "GET, HEAD"
 			respond 405
 		}
 		handle {
-			reverse_proxy {$WEB_PRIVATE_URL} {
-				header_up Host {http.reverse_proxy.upstream.host}
-				header_up -Authorization
-			}
+			import upstream {$WEB_PRIVATE_URL}
 		}
 	}
 }

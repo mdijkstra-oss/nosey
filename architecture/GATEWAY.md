@@ -21,7 +21,7 @@ Caddy container in `/gateway`. It is the only public entry. It holds both domain
 
 - Both hosts serve the same routes. A split per host adds a second route table and protects nothing more, because each route has its own check. So the dashboard also answers on `nosey-api.mdijkstra.dev`, behind the same login.
 - The dashboard only reads. Only ingest and the webhook write, and they skip the login.
-- The gateway answers `/healthz` itself. The Scaleway health check of each container calls that container directly.
+- The gateway answers `/healthz` itself. Each container has its own HTTP health check on `/healthz`. The Scaleway docs say that the HTTP probe calls a path on the container ([glossary](https://github.com/scaleway/docs-content/blob/main/pages/serverless-containers/concepts/glossary.mdx), Health check). They do not say through which endpoint it calls, or if it works with the public endpoint off. Check the container status after the first deploy.
 
 ## Login
 
@@ -42,10 +42,12 @@ Caddy container in `/gateway`. It is the only public entry. It holds both domain
 The backend rate limit per client IP must see the real client, also with the gateway in the path.
 
 - Scaleway docs ([request-headers](https://github.com/scaleway/docs-content/blob/main/pages/serverless-containers/network-and-security/request-headers.mdx)): Scaleway sets `X-Real-IP` to the IP of the caller and overwrites a value the client sent. A client can change `X-Forwarded-For`. The docs do not say if Scaleway appends to `X-Forwarded-For`, and they do not list the addresses of the Scaleway proxy.
-- The gateway reads the client from `X-Real-IP` (Caddy `client_ip_headers`). Caddy reads that header only from a trusted proxy. The proxy addresses are not documented, so the gateway trusts every peer (`trusted_proxies static 0.0.0.0/0 ::/0`). This is safe because the public side of the gateway is reachable only through the Scaleway proxy. On the private network, only nosey resources can reach it.
-- The gateway replaces `X-Forwarded-For` with that one address before it forwards to the backend.
-- The docs do not say if the private endpoint appends to `X-Forwarded-For`. The backend therefore keys the limit on the first entry, which the gateway wrote (`BACKEND.md`, Limits).
+- The gateway reads the client from `X-Real-IP` (Caddy `client_ip_headers`). Caddy reads that header only from a trusted proxy. The proxy addresses are not documented, so the gateway trusts every peer (`trusted_proxies static 0.0.0.0/0 ::/0`).
+- The gateway writes that address to `X-Nosey-Client-IP` and overwrites any value the client sent. The backend keys the limit on this header only (`BACKEND.md`, Limits). The request-headers page lists no use of this name, so the result does not depend on how Scaleway handles `X-Forwarded-For`.
 - The backend cannot use `X-Real-IP`: Scaleway sets it to the caller, and the caller of the backend is the gateway.
+- The backend access log holds `client_ip`, the key of each request. After a deploy, two calls from different networks must show two different values (`INFRA.md`).
+
+Risk of `trusted_proxies 0.0.0.0/0`: the Scaleway docs do not say that the Scaleway proxy is the only way to reach the gateway. If another way exists, a caller on it can send its own `X-Real-IP` and so choose its rate limit key. It can then avoid the per-IP limit or use up the bucket of another address. The session check, the per-session limit, the signature check and the login do not use this address, so they still hold. On the private network, only nosey resources can reach the gateway.
 
 ## Security headers
 
@@ -71,14 +73,7 @@ The web container sets `Content-Security-Policy`, `X-Content-Type-Options` and `
 
 ## Checks
 
-`gateway/scripts/test.sh` builds the image, starts it between two stub upstreams in Docker, and checks each route in the table above:
-
-- the login on the dashboard, the dashboard API and the webhook path with `GET`
-- no login on `/healthz`, ingest, the preflight and the webhook
-- `405` on writes to `/v1/*` other than ingest
-- the backend gets one `X-Forwarded-For` entry from `X-Real-IP`, no `Authorization` header, and its own host name
-
-CI runs it in `gateway.yml` on each pull request and before each deploy.
+`gateway/scripts/test.sh` checks each route of the table above, the headers the upstreams get, and that SSE is not buffered. CI runs it in `gateway.yml`.
 
 ## Local stack
 
