@@ -1,14 +1,16 @@
-// The dashboard text is English, so every format uses one fixed locale and does not follow the browser.
-const LOCALE = 'en-GB'
+// Times and numbers follow the user's locale and timezone. Durations are words, so they stay in the
+// language of the dashboard text (English).
+const USER_LOCALE = undefined
+const UI_LOCALE = 'en'
 
-const clock = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hourCycle: 'h23' })
-const dateTime = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'medium' })
-const longDuration = new Intl.DurationFormat(LOCALE, { style: 'narrow' })
-const shortDuration = new Intl.DurationFormat(LOCALE, { style: 'narrow', secondsDisplay: 'always' })
-const count = new Intl.NumberFormat(LOCALE)
-const elapsed = new Intl.DurationFormat(LOCALE, { style: 'digital', hoursDisplay: 'auto', fractionalDigits: 3 })
+const clock = new Intl.DateTimeFormat(USER_LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hourCycle: 'h23' })
+const dateTime = new Intl.DateTimeFormat(USER_LOCALE, { dateStyle: 'medium', timeStyle: 'medium' })
+const longDuration = new Intl.DurationFormat(UI_LOCALE, { style: 'narrow' })
+const shortDuration = new Intl.DurationFormat(UI_LOCALE, { style: 'narrow', secondsDisplay: 'always' })
+const count = new Intl.NumberFormat(USER_LOCALE)
+const elapsed = new Intl.DurationFormat(UI_LOCALE, { style: 'digital', hoursDisplay: 'auto', fractionalDigits: 3 })
 
-/** Local wall-clock time with milliseconds, as in a log viewer: 12:01:03.210. */
+/** Local wall-clock time with milliseconds and a 24-hour clock, as in a log viewer: 12:01:03.210 in en. */
 export function formatClock(iso: string): string {
   return clock.format(new Date(iso))
 }
@@ -37,7 +39,7 @@ export function formatElapsed(ms: number): string {
   })
 }
 
-/** A count with digit groups: 12,345. */
+/** A count with the user's digit groups: 12,345 in en, 12.345 in de. */
 export function formatCount(value: number): string {
   return count.format(value)
 }
