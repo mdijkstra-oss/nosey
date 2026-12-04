@@ -156,12 +156,12 @@ flowchart TD
     SIG -->|no| R401["401<br/>Webfuse retries, so a fixed<br/>secret still gets these"]:::bad
     SIG -->|yes| JS{"JSON envelope?"}
     JS -->|no| D1["200 + warning, dropped"]:::ok
-    JS -->|yes| CAT{"category"}
-    CAT -->|"other"| D2["200, ignored"]:::ok
-    CAT -->|"session started / ended"| SEQ{"sequence_id<br/>seen before?"}
+    JS -->|yes| CAT{"webhook type<br/>(envelope field category)"}
+    CAT -->|"any other type"| D2["200, ignored"]:::ok
+    CAT -->|"space.session.started<br/>space.session.ended"| SEQ{"sequence_id<br/>seen before?"}
     SEQ -->|yes| D3["200, no change"]:::ok
     SEQ -->|no| D4["200, session row written"]:::ok
-    CAT -->|"client_log_added"| REC{"events slice<br/>record result"}
+    CAT -->|"space.session.client_log_added<br/>(a key event)"| REC{"events slice<br/>record result"}
     REC -->|stored, or repeat id| D5["200"]:::ok
     REC -->|"breaks a rule"| D6["200 + warning, dropped<br/>(the warning names field + rule, never the value)"]:::ok
     REC -->|"unknown session"| AGE{"created_at<br/>under 1 h old?"}
