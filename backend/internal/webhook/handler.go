@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // MaxBodyBytes caps the raw body and, separately, the gunzipped body, so a
@@ -33,7 +34,12 @@ type Handler struct {
 	log    *slog.Logger
 }
 
-func New(secret []byte, store Store, log *slog.Logger) *Handler {
+// New serves the webhook on the app role pool.
+func New(pool *pgxpool.Pool, secret []byte, log *slog.Logger) *Handler {
+	return newHandler(&pgStore{pool: pool}, secret, log)
+}
+
+func newHandler(store Store, secret []byte, log *slog.Logger) *Handler {
 	return &Handler{secret: secret, store: store, log: log}
 }
 

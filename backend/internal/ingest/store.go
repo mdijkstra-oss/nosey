@@ -27,12 +27,10 @@ type Store interface {
 	Insert(ctx context.Context, rec Record) error
 }
 
-// PgStore is the Store on the app role pool. It only ever INSERTs into audit_events.
-type PgStore struct{ pool *pgxpool.Pool }
+// pgStore is the Store on the app role pool. It only ever INSERTs into audit_events.
+type pgStore struct{ pool *pgxpool.Pool }
 
-func NewPgStore(pool *pgxpool.Pool) *PgStore { return &PgStore{pool: pool} }
-
-func (s *PgStore) LiveSession(ctx context.Context, sessionID string) (time.Time, bool, error) {
+func (s *pgStore) LiveSession(ctx context.Context, sessionID string) (time.Time, bool, error) {
 	var started time.Time
 	err := s.pool.QueryRow(ctx,
 		"SELECT started_at FROM sessions WHERE session_id = $1 AND ended_at IS NULL", sessionID,
@@ -55,7 +53,7 @@ WITH inserted AS (
 )
 SELECT pg_notify('nosey_events', id::text) FROM inserted`
 
-func (s *PgStore) Insert(ctx context.Context, rec Record) error {
+func (s *pgStore) Insert(ctx context.Context, rec Record) error {
 	payload, err := json.Marshal(rec.Payload)
 	if err != nil {
 		return err

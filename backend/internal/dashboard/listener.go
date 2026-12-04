@@ -19,10 +19,10 @@ const (
 // ReconnectDelay is the wait before the LISTEN connection tries again.
 const ReconnectDelay = 2 * time.Second
 
-// NewListener returns the one LISTEN connection of an instance (BACKEND.md, Live updates).
-func NewListener(databaseURL string, hub *Hub, log *slog.Logger) *pgxlisten.Listener {
+// newListener returns the one LISTEN connection of an instance (BACKEND.md, Live updates).
+func newListener(connect func(context.Context) (*pgx.Conn, error), hub *Hub, log *slog.Logger) *pgxlisten.Listener {
 	l := &pgxlisten.Listener{
-		Connect: func(ctx context.Context) (*pgx.Conn, error) { return pgx.Connect(ctx, databaseURL) },
+		Connect: connect,
 		LogError: func(ctx context.Context, err error) {
 			log.WarnContext(ctx, "listen", slog.String("error", err.Error()))
 		},

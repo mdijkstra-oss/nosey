@@ -6,10 +6,14 @@ import (
 	"database/sql"
 	"embed"
 	"fmt"
+	"log/slog"
+	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib" // database/sql driver "pgx", for goose
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
+
+	"github.com/mdijkstra-oss/nosey/backend/internal/postgres"
 )
 
 //go:embed 0*.sql
@@ -31,19 +35,33 @@ const (
 	lockTries       = 600
 )
 
-// Open connects with the owner role. database/sql connects lazily, so the
-// caller pings before Apply.
-func Open(ownerURL string) (*sql.DB, error) {
-	db, err := sql.Open("pgx", ownerURL)
+// runTimeout bounds the whole start-up migration, the wait for the migration
+// lock included, so a stuck peer fails the start instead of hanging it.
+const runTimeout = 2 * time.Minute
+
+// Run is the start-up migration (BACKEND.md, Migration at start): it waits for
+// the database as the owner role, applies the migrations that are not applied
+// yet, then the grants, and closes the owner connection.
+func Run(ctx context.Context, ownerURL string, log *slog.Logger) error {
+	ctx, cancel := context.WithTimeout(ctx, runTimeout)
+	defer cancel()
+	pool, err := postgres.Connect(ctx, ownerURL, log)
 	if err != nil {
-		return nil, fmt.Errorf("parse DATABASE_OWNER_URL: %w", err)
+		return fmt.Errorf("owner database: %w", err)
 	}
-	return db, nil
+	defer pool.Close()
+	// goose needs database/sql. Closing this handle leaves the pool open.
+	owner := stdlib.OpenDBFromPool(pool)
+	defer owner.Close()
+	applied, err := apply(ctx, owner)
+	if err != nil {
+		return err
+	}
+	log.Info("migration done", slog.Int("applied", applied))
+	return nil
 }
 
-// Apply runs the migrations that are not applied yet, then the grants, and
-// returns how many migrations it applied.
-func Apply(ctx context.Context, owner *sql.DB) (int, error) {
+func apply(ctx context.Context, owner *sql.DB) (int, error) {
 	locker, err := lock.NewPostgresSessionLocker(lock.WithLockID(lockKey), lock.WithLockTimeout(lockPollSeconds, lockTries))
 	if err != nil {
 		return 0, err

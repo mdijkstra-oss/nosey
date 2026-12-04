@@ -2,6 +2,7 @@
 # - A slice imports only the shared packages wiretime and, in tests, pgtest.
 # - Slices do not import each other.
 # - Shared packages import no slice.
+# - Only cmd and migrations import postgres (start-up connections).
 # - Only cmd imports slices.
 # pgtest is the test helper (a migrated database or a skip); only tests import it.
 version: 3
@@ -21,6 +22,7 @@ components:
   dashboard:     { in: internal/dashboard/** }
   wiretime:      { in: internal/wiretime }
   migrations:    { in: internal/migrations }
+  postgres:      { in: internal/postgres }
   pgtest:        { in: internal/pgtest }
   analyzers:     { in: [analyzers/givenwhenthen, analyzers/nooffset] }
   vettool:       { in: analyzers/cmd/** }
@@ -28,7 +30,7 @@ components:
 # A component lists itself so its external test package (package x_test) may import it.
 deps:
   cmd:
-    mayDependOn: [webhook, ingest, dashboard, migrations]
+    mayDependOn: [webhook, ingest, dashboard, migrations, postgres]
   webhook:
     mayDependOn: [webhook, pgtest]
   ingest:
@@ -38,7 +40,9 @@ deps:
   wiretime:
     mayDependOn: [wiretime]
   migrations:
-    mayDependOn: [migrations, pgtest]
+    mayDependOn: [migrations, pgtest, postgres]
+  postgres:
+    mayDependOn: [postgres]
   pgtest:
     mayDependOn: [migrations]
   analyzers:

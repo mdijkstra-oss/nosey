@@ -48,7 +48,7 @@ func post(h http.Handler, body []byte, signature string) *httptest.ResponseRecor
 func newHandler(store webhook.Store) http.Handler {
 	router := chi.NewMux()
 	api := humachi.New(router, huma.DefaultConfig("test", "1.0.0"))
-	webhook.New([]byte(secret), store, slog.New(slog.DiscardHandler)).Register(api)
+	webhook.NewWithStore(store, []byte(secret), slog.New(slog.DiscardHandler)).Register(api)
 	return router
 }
 

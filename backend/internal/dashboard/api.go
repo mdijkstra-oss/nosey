@@ -11,6 +11,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/danielgtaylor/huma/v2/sse"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgxlisten"
 )
 
 // PingInterval keeps proxies from closing an idle stream (BACKEND.md, Live updates).
@@ -35,14 +38,36 @@ type Config struct {
 	BacklogPage int
 }
 
+// API is the dashboard slice: its routes, the hub that feeds the streams, and
+// the LISTEN connection that feeds the hub.
 type API struct {
-	store Store
-	hub   *Hub
-	cfg   Config
-	log   *slog.Logger
+	store    Store
+	hub      *Hub
+	listener *pgxlisten.Listener
+	cfg      Config
+	log      *slog.Logger
 }
 
-func NewAPI(store Store, hub *Hub, cfg Config, log *slog.Logger) *API {
+// New serves the dashboard on the app role pool. Call Listen to start the
+// live updates.
+func New(pool *pgxpool.Pool, cfg Config, log *slog.Logger) *API {
+	store := &pgStore{pool: pool}
+	hub := newHub(store, log)
+	a := newAPI(store, hub, cfg, log)
+	conn := pool.Config().ConnConfig
+	a.listener = newListener(func(ctx context.Context) (*pgx.Conn, error) {
+		return pgx.ConnectConfig(ctx, conn.Copy())
+	}, hub, log)
+	return a
+}
+
+// Listen holds the LISTEN connection of this instance until ctx ends
+// (BACKEND.md, Live updates). It blocks, so run it in its own goroutine.
+func (a *API) Listen(ctx context.Context) error {
+	return a.listener.Listen(ctx)
+}
+
+func newAPI(store Store, hub *Hub, cfg Config, log *slog.Logger) *API {
 	if cfg.Ping == 0 {
 		cfg.Ping = PingInterval
 	}

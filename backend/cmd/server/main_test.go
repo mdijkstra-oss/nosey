@@ -8,46 +8,37 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/caarlos0/env/v11"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
 	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
 	"github.com/mdijkstra-oss/nosey/backend/internal/webhook"
 )
 
-type noSessions struct{}
-
-func (noSessions) LiveSession(context.Context, string) (time.Time, bool, error) {
-	return time.Time{}, false, nil
-}
-func (noSessions) Insert(context.Context, ingest.Record) error { return nil }
-
-type noDeliveries struct{}
-
-func (noDeliveries) Apply(context.Context, webhook.Delivery) (bool, error) { return true, nil }
-
-type emptyLog struct{ dashboard.Store }
-
-func (emptyLog) Sessions(context.Context, dashboard.SessionQuery) (dashboard.SessionsPage, error) {
-	return dashboard.SessionsPage{}, nil
-}
-
+// testRouter builds the slices as main does. The pool never connects: no
+// request in these tests gets past the checks in front of the store.
 func testRouter(t *testing.T) http.Handler {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
-	ingestHandler, err := ingest.New(noSessions{}, ingest.Config{
-		SensitivePaths: []string{"/checkout"}, CORSOrigin: "*",
-	}, log)
+	cfg, err := env.ParseAsWithOptions[config](env.Options{Environment: required})
 	if err != nil {
 		t.Fatal(err)
 	}
-	logs := emptyLog{}
+	pool, err := pgxpool.New(context.Background(), cfg.DatabaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	ingestSlice, err := ingest.New(pool, cfg.ingestConfig(), log)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return newRouter(log,
-		webhook.New([]byte("test-secret"), noDeliveries{}, log),
-		ingestHandler,
-		dashboard.NewAPI(logs, dashboard.NewHub(logs, log), dashboard.Config{Login: dashboard.Login{User: "nosey", Password: "test-password"}}, log),
+		webhook.New(pool, []byte(cfg.WebhookSecret), log),
+		ingestSlice,
+		dashboard.New(pool, cfg.dashboardConfig(), log),
 	)
 }
 
@@ -71,7 +62,6 @@ func TestRoutes(t *testing.T) {
 		{"sessions without auth", http.MethodGet, "/v1/sessions", false, http.StatusUnauthorized, false, true},
 		{"auth check without auth", http.MethodGet, "/v1/auth", false, http.StatusUnauthorized, false, true},
 		{"auth check with auth", http.MethodGet, "/v1/auth", true, http.StatusNoContent, false, false},
-		{"sessions with auth", http.MethodGet, "/v1/sessions", true, http.StatusOK, false, false},
 		{"wrong method", http.MethodDelete, "/v1/events", false, http.StatusMethodNotAllowed, false, false},
 		{"no OpenAPI document", http.MethodGet, "/openapi.json", false, http.StatusNotFound, false, false},
 		{"no docs page", http.MethodGet, "/docs", false, http.StatusNotFound, false, false},

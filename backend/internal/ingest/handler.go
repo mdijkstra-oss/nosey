@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/didip/tollbooth/v8"
 	"github.com/didip/tollbooth/v8/limiter"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/cors"
 )
 
@@ -57,7 +58,12 @@ type Handler struct {
 	log        *slog.Logger
 }
 
-func New(store Store, cfg Config, log *slog.Logger) (*Handler, error) {
+// New serves ingest on the app role pool.
+func New(pool *pgxpool.Pool, cfg Config, log *slog.Logger) (*Handler, error) {
+	return newHandler(&pgStore{pool: pool}, cfg, log)
+}
+
+func newHandler(store Store, cfg Config, log *slog.Logger) (*Handler, error) {
 	sensitive := SensitivePrefixes(cfg.SensitivePaths)
 	if len(sensitive) == 0 {
 		return nil, errors.New("BACKEND_SENSITIVE_PATHS holds no path")

@@ -41,7 +41,7 @@ type Hub struct {
 	subs map[*Subscription]struct{}
 }
 
-func NewHub(store Store, log *slog.Logger) *Hub {
+func newHub(store Store, log *slog.Logger) *Hub {
 	return &Hub{store: store, log: log, subs: make(map[*Subscription]struct{})}
 }
 

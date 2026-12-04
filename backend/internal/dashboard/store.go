@@ -33,16 +33,15 @@ type Store interface {
 
 var ErrNotFound = errors.New("not found")
 
-type PgStore struct{ pool *pgxpool.Pool }
-
-func NewPgStore(pool *pgxpool.Pool) *PgStore { return &PgStore{pool: pool} }
+// pgStore is the Store on the app role pool.
+type pgStore struct{ pool *pgxpool.Pool }
 
 // Pagination is keyset only (BACKEND.md, Query rules): each page starts at an
 // index position, so it costs the same at any depth.
 
 const sessionColumns = "session_id, space_id, started_at, ended_at"
 
-func (s *PgStore) Sessions(ctx context.Context, q SessionQuery) (SessionsPage, error) {
+func (s *pgStore) Sessions(ctx context.Context, q SessionQuery) (SessionsPage, error) {
 	sel := psql.Select(sessionColumns).From("sessions").Where(q.where()).
 		OrderBy("started_at DESC", "session_id DESC").Limit(uint64(q.Limit + 1))
 	if c := q.Cursor; !c.IsZero() {
@@ -65,7 +64,7 @@ func (s *PgStore) Sessions(ctx context.Context, q SessionQuery) (SessionsPage, e
 	return page, nil
 }
 
-func (s *PgStore) Session(ctx context.Context, id string) (Session, error) {
+func (s *pgStore) Session(ctx context.Context, id string) (Session, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+sessionColumns+" FROM sessions WHERE session_id = $1", id)
 	if err != nil {
 		return Session{}, err
@@ -101,7 +100,7 @@ host, path, path_pattern, is_sensitive, payload->'form', seq`
 
 // Events reads the head before the page: a row that commits in between then
 // has a seq above the head, so the stream sends it. The client drops the copy.
-func (s *PgStore) Events(ctx context.Context, q EventQuery) (EventsPage, error) {
+func (s *pgStore) Events(ctx context.Context, q EventQuery) (EventsPage, error) {
 	var head int64
 	if err := s.pool.QueryRow(ctx, "SELECT coalesce(max(seq), 0) FROM audit_events").Scan(&head); err != nil {
 		return EventsPage{}, err
@@ -136,13 +135,13 @@ func trimPage[T any](items []T, limit int, cursorOf func(T) string) ([]T, *strin
 	return items, &next
 }
 
-func (s *PgStore) EventsAfter(ctx context.Context, f EventFilter, after int64, limit int) ([]Event, error) {
+func (s *pgStore) EventsAfter(ctx context.Context, f EventFilter, after int64, limit int) ([]Event, error) {
 	return s.queryEvents(ctx, psql.Select(eventColumns).From("audit_events").
 		Where(f.where(FacetNone)).Where(sq.Gt{"seq": after}).
 		OrderBy("seq ASC").Limit(uint64(limit)))
 }
 
-func (s *PgStore) Event(ctx context.Context, id string) (Event, error) {
+func (s *pgStore) Event(ctx context.Context, id string) (Event, error) {
 	key, err := uuid.Parse(id)
 	if err != nil {
 		return Event{}, ErrNotFound
@@ -157,7 +156,7 @@ func (s *PgStore) Event(ctx context.Context, id string) (Event, error) {
 	return items[0], nil
 }
 
-func (s *PgStore) queryEvents(ctx context.Context, sel sq.SelectBuilder) ([]Event, error) {
+func (s *pgStore) queryEvents(ctx context.Context, sel sq.SelectBuilder) ([]Event, error) {
 	sql, args, err := sel.ToSql()
 	if err != nil {
 		return nil, err
@@ -215,7 +214,7 @@ var facetQueries = []struct {
 
 // Facets runs one GROUP BY per facet in one round trip. Each facet leaves out
 // its own filter, so a checked value does not hide the other values of its group.
-func (s *PgStore) Facets(ctx context.Context, f EventFilter) (Facets, error) {
+func (s *pgStore) Facets(ctx context.Context, f EventFilter) (Facets, error) {
 	batch := &pgx.Batch{}
 	for _, fq := range facetQueries {
 		col := string(fq.facet)

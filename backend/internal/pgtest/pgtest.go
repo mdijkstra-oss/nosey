@@ -4,6 +4,7 @@ package pgtest
 import (
 	"context"
 	"crypto/rand"
+	"log/slog"
 	"os"
 	"sync"
 	"testing"
@@ -40,7 +41,7 @@ func Open(t testing.TB) *DB {
 		t.Skipf("integration test: set %s and %s (see backend/.env.example, docker compose up -d)", ownerEnv, appEnv)
 	}
 	ctx := context.Background()
-	migrateOnce.Do(func() { errMigrate = Migrate(ctx, ownerURL) })
+	migrateOnce.Do(func() { errMigrate = migrations.Run(ctx, ownerURL, slog.New(slog.DiscardHandler)) })
 	if errMigrate != nil {
 		t.Fatalf("migrate test database: %v", errMigrate)
 	}
@@ -55,17 +56,6 @@ func Open(t testing.TB) *DB {
 	}
 	t.Cleanup(app.Close)
 	return &DB{OwnerURL: ownerURL, AppURL: appURL, Owner: owner, App: app}
-}
-
-// Migrate applies the migrations as the owner role, as the server does at start.
-func Migrate(ctx context.Context, ownerURL string) error {
-	db, err := migrations.Open(ownerURL)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	_, err = migrations.Apply(ctx, db)
-	return err
 }
 
 // UniqueID returns prefix plus random text, so parallel test runs do not share rows.

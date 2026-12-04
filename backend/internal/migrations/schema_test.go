@@ -3,11 +3,13 @@ package migrations_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/mdijkstra-oss/nosey/backend/internal/migrations"
 	"github.com/mdijkstra-oss/nosey/backend/internal/pgtest"
 )
 
@@ -21,8 +23,8 @@ func TestMigrationRunsTwiceCleanly(t *testing.T) {
 	ctx := context.Background()
 
 	// ⚡ When the migration runs two more times
-	first := pgtest.Migrate(ctx, db.OwnerURL)
-	second := pgtest.Migrate(ctx, db.OwnerURL)
+	first := migrations.Run(ctx, db.OwnerURL, slog.New(slog.DiscardHandler))
+	second := migrations.Run(ctx, db.OwnerURL, slog.New(slog.DiscardHandler))
 
 	// ✅ Then both runs succeed
 	if first != nil || second != nil {

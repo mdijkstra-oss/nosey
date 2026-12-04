@@ -66,7 +66,7 @@ var fiveEvents = []seedEvent{
 }
 
 // allPages follows next_cursor and returns the ids in the order they came.
-func allPages(ctx context.Context, store *dashboard.PgStore, q dashboard.EventQuery) ([]string, int, error) {
+func allPages(ctx context.Context, store dashboard.Store, q dashboard.EventQuery) ([]string, int, error) {
 	var ids []string
 	pages := 0
 	for {
@@ -434,7 +434,7 @@ func seqOf(t *testing.T, db *pgtest.DB, id string) int64 {
 	return seq
 }
 
-func headCursor(t *testing.T, store *dashboard.PgStore, f dashboard.EventFilter) string {
+func headCursor(t *testing.T, store dashboard.Store, f dashboard.EventFilter) string {
 	t.Helper()
 	page, err := store.Events(context.Background(), dashboard.EventQuery{EventFilter: f, Order: dashboard.OrderDesc, Limit: 1})
 	if err != nil || page.HeadCursor == nil {

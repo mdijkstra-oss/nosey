@@ -41,7 +41,7 @@ var generous = ingest.Rate{PerSecond: 100, Burst: 100}
 
 func ingestAPI(t *testing.T, store ingest.Store, perIP, perSession ingest.Rate) humatest.TestAPI {
 	t.Helper()
-	h, err := ingest.New(store, ingest.Config{
+	h, err := ingest.NewWithStore(store, ingest.Config{
 		SensitivePaths: sensitive,
 		CORSOrigin:     "https://extensions.example",
 		PerIP:          perIP,

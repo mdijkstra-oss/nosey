@@ -7,12 +7,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// PgStore applies deliveries with the app role. The dedupe row and the
+// pgStore applies deliveries with the app role. The dedupe row and the
 // session write share one transaction, so a failed write is retried by
 // Webfuse instead of being taken for a repeat.
-type PgStore struct{ pool *pgxpool.Pool }
-
-func NewPgStore(pool *pgxpool.Pool) *PgStore { return &PgStore{pool: pool} }
+type pgStore struct{ pool *pgxpool.Pool }
 
 const (
 	insertDelivery = `INSERT INTO webhook_deliveries (sequence_id) VALUES ($1) ON CONFLICT DO NOTHING`
@@ -32,7 +30,7 @@ WHERE sessions.ended_at IS NULL`
 	notifySession = `SELECT pg_notify('nosey_sessions', $1)`
 )
 
-func (s *PgStore) Apply(ctx context.Context, d Delivery) (bool, error) {
+func (s *pgStore) Apply(ctx context.Context, d Delivery) (bool, error) {
 	applied := false
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, insertDelivery, d.SequenceID)
