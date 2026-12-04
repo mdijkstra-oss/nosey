@@ -3,7 +3,6 @@ package ingest
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -17,15 +16,8 @@ import (
 	"github.com/rs/cors"
 )
 
-// Limits from BACKEND.md (Session authentication, Limits).
-const (
-	MaxBodyBytes       = 16 << 10
-	MaxClockSkew       = 5 * time.Minute
-	maxSessionIDLength = 256
-	// MaxSessionAge bounds how long a session id that never got an ended
-	// webhook can write events. A lost ended webhook otherwise leaves it open for good.
-	MaxSessionAge = 24 * time.Hour
-)
+// MaxBodyBytes is the body limit from BACKEND.md (Limits).
+const MaxBodyBytes = 16 << 10
 
 // ClientIPHeader carries the client address that the gateway writes over any
 // incoming value. Scaleway documents no use of this name, so nothing between
@@ -161,23 +153,18 @@ func requireJSON(api huma.API) func(huma.Context, func(huma.Context)) {
 	}
 }
 
-// requireLiveSession accepts a session from a signed started webhook that has
-// not ended and is younger than MaxSessionAge, then applies the per-session limit.
+// requireLiveSession runs the session check and the per-session limit before
+// Huma reads the body. checkSession logs a store error.
 func (h *Handler) requireLiveSession(api huma.API) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		sessionID := ctx.Header("X-Session-Id")
-		if sessionID == "" || len(sessionID) > maxSessionIDLength {
+		err := h.checkSession(ctx.Context(), sessionID)
+		if errors.Is(err, errUnknownSession) {
 			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "unknown session")
 			return
 		}
-		started, live, err := h.store.LiveSession(ctx.Context(), sessionID)
 		if err != nil {
-			h.log.ErrorContext(ctx.Context(), "session lookup", slog.String("error", err.Error()))
 			_ = huma.WriteErr(api, ctx, http.StatusInternalServerError, "internal error")
-			return
-		}
-		if !live || h.now().Sub(started) > MaxSessionAge {
-			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "unknown session")
 			return
 		}
 		if tollbooth.LimitByKeys(h.perSession, []string{sessionID}) != nil {
@@ -188,47 +175,16 @@ func (h *Handler) requireLiveSession(api huma.API) func(huma.Context, func(huma.
 	}
 }
 
-var skewMessage = fmt.Sprintf("more than %.0f minutes from server time", MaxClockSkew.Minutes())
-
-// post redacts before the insert: the audit log is append-only.
+// post maps the errors of save. save logs a store error.
 func (h *Handler) post(ctx context.Context, in *postInput) (*struct{}, error) {
-	e := in.Body
-	if h.now().Sub(e.At.Time).Abs() > MaxClockSkew {
-		return nil, invalid("body.at", skewMessage)
+	err := h.save(ctx, in.SessionID, in.Body)
+	var field *invalidField
+	if errors.As(err, &field) {
+		return nil, huma.Error422UnprocessableEntity("validation failed",
+			&huma.ErrorDetail{Location: "body." + field.field, Message: field.message})
 	}
-	loc, err := Locate(e.URL, h.sensitive)
 	if err != nil {
-		return nil, invalid("body.url", err.Error())
-	}
-	if e.URL, err = Redact(e.URL); err != nil {
-		return nil, invalid("body.url", err.Error())
-	}
-	if e.Form, err = redactForm(e.Form); err != nil {
-		return nil, invalid("body.form.action", err.Error())
-	}
-	rec := Record{SessionID: in.SessionID, OccurredAt: e.At.Time, Location: loc, Payload: e}
-	if err := h.store.Insert(ctx, rec); err != nil {
-		h.log.ErrorContext(ctx, "insert event", slog.String("error", err.Error()))
 		return nil, huma.Error500InternalServerError("internal error")
 	}
 	return nil, nil
-}
-
-// redactForm returns a copy, so the caller's form keeps the raw action.
-func redactForm(f *Form) (*Form, error) {
-	if f == nil || f.Action == nil {
-		return f, nil
-	}
-	action, err := Redact(*f.Action)
-	if err != nil {
-		return nil, err
-	}
-	c := *f
-	c.Action = &action
-	return &c, nil
-}
-
-// invalid leaves out the value: a URL that fails can still hold a secret.
-func invalid(location, message string) error {
-	return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: location, Message: message})
 }

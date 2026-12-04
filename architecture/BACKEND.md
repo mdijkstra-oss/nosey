@@ -28,10 +28,12 @@ backend/
   .go-arch-lint.yml
 ```
 
-- One package per feature under `internal/`. Each slice holds its own Huma operations, storage and types. A slice has a `Register(huma.API)` method. `cmd/server` calls it.
+- One package per feature under `internal/`. A slice has a `Register(huma.API)` method. `cmd/server` calls it.
+- Every slice uses the same file roles. `handler.go` holds the HTTP side only: `Register`, the Huma operations, input and output structs, middleware, and the map from slice errors to status codes.
+- `store.go` holds the SQL only: the `Store` interface and `pgStore`. The other files hold the slice rules. Each file has the name of its concept, for example `ingest.go`, `url.go`, `signature.go`, `cursor.go`.
 - Each slice builds its Postgres store from the app pool: `ingest.New(pool, cfg, log)`, `webhook.New(pool, secret, log)`, `dashboard.New(pool, cfg, log)`.
 - On `SIGTERM` the server stops new connections and waits up to 10 seconds for open requests. Request contexts do not end at shutdown, so an ingest or webhook write that is in flight commits. The open SSE streams end when the shutdown starts (`dashboard.Config.Shutdown`). 🧪 `TestShutdownLetsAnInFlightWriteFinish`, `TestStreamEndsAtShutdown`
-- Tests replace a store through the `export_test.go` file of the slice (`NewWithStore`, or `NewAPI` in `dashboard`). These seams are not in the production build.
+- Tests replace a store through the `export_test.go` file of the slice (`NewWithStore`). These seams are not in the production build.
 - The import rules are in `backend/.go-arch-lint.yml` only. Summary: a slice imports the shared package `wiretime` only (and `pgtest` in tests). A shared package imports no slice. Only `cmd/` and `migrations` import `postgres`. Only `cmd/` imports slices.
 - Libraries do the plumbing: Huma v2 on chi (routing, input parsing, validation, errors, SSE), `Masterminds/squirrel` (SQL builder), `caarlos0/env` (config), `rs/cors`, `tollbooth` (rate limits), `cenkalti/backoff` (start retries), `pressly/goose` (migrations).
 - A slice that needs a capability from another slice declares a small interface. `cmd/server` injects the implementation.
@@ -227,7 +229,7 @@ The response is `201` with no body, also for a repeat (same `id` in the same ses
 
 ## URL handling at ingest
 
-The ingest handler turns `url` into columns, and it redacts `url` and `form.action` before it stores anything.
+Ingest turns `url` into columns, and it redacts `url` and `form.action` before it stores anything.
 
 1. `host`: the host name, lower case.
 2. `path`: the path, without the query string and the fragment.

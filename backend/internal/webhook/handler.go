@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -53,38 +52,26 @@ func (h *Handler) Register(api huma.API) {
 	}, h.receive)
 }
 
+// receive maps the errors of accept.
 func (h *Handler) receive(ctx context.Context, in *deliveryInput) (*struct{}, error) {
 	plain, err := gunzipIfNeeded(in.RawBody)
 	if err != nil {
 		return nil, huma.Error400BadRequest("body is not valid gzip or is too large")
 	}
-	if !Verify(h.secret, in.Signature, plain) {
-		h.log.WarnContext(ctx, "webhook signature mismatch", slog.Int("header_length", len(in.Signature)))
-		return nil, huma.Error401Unauthorized("bad signature")
-	}
-
-	var env Envelope
-	if err := json.Unmarshal(plain, &env); err != nil {
-		return nil, huma.Error400BadRequest("body is not JSON")
-	}
-	log := h.log.With(slog.String("category", env.Category), slog.String("sequence_id", string(env.SequenceID)))
-	if env.Category != CategorySessionStarted && env.Category != CategorySessionEnded {
-		log.InfoContext(ctx, "webhook ignored")
+	err = h.accept(ctx, in.Signature, plain)
+	var incomplete incompleteError
+	switch {
+	case err == nil:
 		return nil, nil
-	}
-
-	d, err := env.delivery()
-	if err != nil {
-		log.WarnContext(ctx, "webhook incomplete", slog.String("error", err.Error()))
+	case errors.Is(err, errBadSignature):
+		return nil, huma.Error401Unauthorized(err.Error())
+	case errors.Is(err, errNotJSON):
+		return nil, huma.Error400BadRequest(err.Error())
+	case errors.As(err, &incomplete):
 		return nil, huma.Error422UnprocessableEntity(err.Error())
-	}
-	applied, err := h.store.Apply(ctx, d)
-	if err != nil {
-		log.ErrorContext(ctx, "webhook store", slog.String("error", err.Error()))
+	default:
 		return nil, huma.Error500InternalServerError("internal error")
 	}
-	log.InfoContext(ctx, "webhook accepted", slog.Bool("repeat", !applied))
-	return nil, nil
 }
 
 func gunzipIfNeeded(raw []byte) ([]byte, error) {

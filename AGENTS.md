@@ -36,6 +36,7 @@ Architecture and decisions live in `architecture/`:
 - Only `cmd/` imports slices. 🧹 `go-arch-lint check`
 
 **⚠️ Not enforced**
+- Every slice uses the same file roles: `handler.go` for HTTP, `store.go` for SQL, a file per concept for the rules (`architecture/BACKEND.md`, Layout). 📝
 - A slice that needs another slice declares an interface. `cmd/server` injects the implementation. 📝
 - `GET /v1/events`, `/v1/events/stream` and `/v1/events/facets` parse their filters into one shared Go struct. Target: 🔒 `go build`
 - The webhook handler rejects a bad HMAC signature and ignores a repeated `sequence_id`. Target: 🧪 unit tests with a fake store
