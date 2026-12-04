@@ -16,7 +16,7 @@ test:
 	go test ./...
 
 up:
-	docker compose up -d --wait
+	docker compose -f ../infra/local/compose.yaml up -d --wait
 
 down:
-	docker compose down
+	docker compose -f ../infra/local/compose.yaml down

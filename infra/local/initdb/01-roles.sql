@@ -1,6 +1,7 @@
 -- Runs once, on an empty data volume. Mirrors production: nosey_owner owns the
 -- schema (migration at start), nosey_app serves requests with table grants only.
--- Passwords match .env.example and are for local use only.
+-- infra/database.tf creates the same users and database in production.
+-- Passwords match backend/.env.example and are for local use only.
 CREATE ROLE nosey_owner LOGIN CREATEDB PASSWORD 'owner-local-pw';
 CREATE ROLE nosey_app LOGIN PASSWORD 'app-local-pw';
 

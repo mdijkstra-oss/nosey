@@ -5,12 +5,14 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - "infra/local/**"
       - "packages/contract/**"
       - ".github/workflows/backend.yml"
   push:
     branches: [main]
     paths:
       - "backend/**"
+      - "infra/local/**"
       - "packages/contract/**"
       - ".github/workflows/backend.yml"
 
@@ -31,7 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
 
-    # Started before checkout, so it cannot mount compose/initdb. The roles
+    # Started before checkout, so it cannot mount infra/local/initdb. The roles
     # come from a psql step instead.
     services:
       postgres:
@@ -46,7 +48,7 @@ jobs:
           --health-timeout 3s
           --health-retries 30
 
-    # Local-only role passwords, the same as compose/initdb and .env.example.
+    # Local-only role passwords, the same as infra/local/initdb and .env.example.
     env:
       NOSEY_TEST_DATABASE_URL: postgres://nosey_owner:owner-local-pw@localhost:5432/nosey_test?sslmode=disable
       NOSEY_TEST_APP_DATABASE_URL: postgres://nosey_app:app-local-pw@localhost:5432/nosey_test?sslmode=disable
@@ -68,9 +70,9 @@ jobs:
           PGPASSWORD: postgres-ci-pw
         run: |
           shopt -s nullglob
-          scripts=(compose/initdb/*.sql)
+          scripts=(../infra/local/initdb/*.sql)
           if (( ${#scripts[@]} == 0 )); then
-            echo "::error::no SQL in backend/compose/initdb"
+            echo "::error::no SQL in infra/local/initdb"
             exit 1
           fi
           for script in "${scripts[@]}"; do

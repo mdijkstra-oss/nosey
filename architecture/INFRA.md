@@ -80,6 +80,10 @@ The container holds the owner role's password in its environment, so it can run 
 
 This trade-off is listed in `README.md` under "Decisions to discuss".
 
+## Local database
+
+`infra/local/` is the local stand-in for the Scaleway database. `compose.yaml` starts `postgres:17`. `initdb/01-roles.sql` creates the users `nosey_owner` and `nosey_app` and the databases `nosey` and `nosey_test`, as `database.tf` does in production. The backend migration then creates the tables and grants, the same as in production. Backend CI runs the same SQL files with `psql`.
+
 ## Domains
 
 The DNS zone `mdijkstra.dev` is served by Scaleway Domains and DNS (nameservers `ns0.dom.scw.cloud`, `ns1.dom.scw.cloud`). It lives in the main project and is not declared in OpenTofu. nosey adds its own records to that zone. It does not change the zone or the homepage records.

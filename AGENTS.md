@@ -79,7 +79,7 @@ Architecture and decisions live in `architecture/`:
 ## Audit log
 
 **✅ Enforced**
-- The app role cannot `UPDATE`, `DELETE` or `TRUNCATE` the audit table. 🧪 integration test against the local Postgres (`docker compose`) that runs the migration, then runs each statement as the app role and expects a permission error
+- The app role cannot `UPDATE`, `DELETE` or `TRUNCATE` the audit table. 🧪 integration test against the local Postgres (`infra/local/compose.yaml`) that runs the migration, then runs each statement as the app role and expects a permission error
 
 **⚠️ Not enforced**
 - The app role does not own the audit table. Target: 🧪 same integration test, checks `pg_tables.tableowner`

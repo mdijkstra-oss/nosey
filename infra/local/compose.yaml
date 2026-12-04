@@ -1,4 +1,5 @@
 # Local development database. Host port 55432 avoids a clash with a local Postgres on 5432.
+# The project name stays nosey-backend, so the existing local data volume is kept.
 name: nosey-backend
 
 services:
@@ -10,7 +11,7 @@ services:
     ports:
       - "55432:5432"
     volumes:
-      - ./compose/initdb:/docker-entrypoint-initdb.d:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]

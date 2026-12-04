@@ -38,7 +38,7 @@ func Open(t testing.TB) *DB {
 	t.Helper()
 	ownerURL, appURL := os.Getenv(ownerEnv), os.Getenv(appEnv)
 	if ownerURL == "" || appURL == "" {
-		t.Skipf("integration test: set %s and %s (see backend/.env.example, docker compose up -d)", ownerEnv, appEnv)
+		t.Skipf("integration test: set %s and %s (see backend/.env.example, make up)", ownerEnv, appEnv)
 	}
 	ctx := context.Background()
 	migrateOnce.Do(func() { errMigrate = migrations.Run(ctx, ownerURL, slog.New(slog.DiscardHandler)) })

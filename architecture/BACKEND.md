@@ -443,6 +443,6 @@ The hub closes streams instead of losing rows. A closed stream makes the browser
 
 ## Local development
 
-- `docker compose up` in `/backend` starts `postgres:17` and creates the two roles.
+- `make up` in `backend/` starts `postgres:17` from `infra/local/compose.yaml` and creates the two roles (`INFRA.md`, Local database).
 - `go run ./cmd/server` with `backend/.env` (copy of `.env.example`). `github.com/joho/godotenv` loads it and does not replace a variable that the environment already holds. A missing file is not an error.
 - `scripts/fake-session.sh` sends a signed `space.session.started` webhook and a few ingest events, so the dashboard has data without Webfuse.
