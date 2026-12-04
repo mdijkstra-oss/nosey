@@ -55,6 +55,24 @@ describe('classify', () => {
     expect(keyEvent.form).toEqual({ id: 'x'.repeat(256), method: 'post', field_count: 500 })
   })
 
+  it.each([
+    ['', 'get'],
+    ['put', 'get'],
+    ['get', 'get'],
+    ['post', 'post'],
+    ['dialog', 'dialog'],
+  ])('sends method %j as %s', (method, expected) => {
+    // 📦 Given a submit whose form has this method
+    const activity: ActivityEvent = { ...submit, form: { method, fieldCount: 1 } }
+
+    // ⚡ When it is classified
+    const keyEvent = classify(activity)
+
+    // ✅ Then the event has the method that the browser uses
+    assert(keyEvent?.kind === 'form_submitted')
+    expect(keyEvent.form.method).toBe(expected)
+  })
+
   it('drops a submit the backend would reject', () => {
     // 📦 Given a submit on a page that is not http or https
     const activity: ActivityEvent = { ...submit, url: 'file:///tmp/form.html' }
