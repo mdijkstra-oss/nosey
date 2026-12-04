@@ -28,7 +28,7 @@ type Event struct {
 }
 
 // Form describes a submitted form. It never holds field values.
-// Pointers keep "absent" apart from "empty", so a fixture round-trips unchanged.
+// Pointers keep "absent" apart from "empty", so a body round-trips unchanged.
 type Form struct {
 	ID         *string `json:"id,omitempty" maxLength:"256"`
 	Name       *string `json:"name,omitempty" maxLength:"256"`

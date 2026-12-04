@@ -22,6 +22,11 @@ import (
 // request in these tests gets past the checks in front of the store.
 func testRouter(t *testing.T) http.Handler {
 	t.Helper()
+	return newRouter(slog.New(slog.DiscardHandler), false, testFeatures(t)...)
+}
+
+func testFeatures(t *testing.T) []feature {
+	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	cfg, err := env.ParseAsWithOptions[config](env.Options{Environment: required})
 	if err != nil {
@@ -36,12 +41,12 @@ func testRouter(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return newRouter(log, false,
+	return []feature{
 		health.New(),
 		webhook.New(pool, []byte(cfg.WebhookSecret), log),
 		ingestSlice,
 		dashboard.New(pool, dashboard.Config{}, log),
-	)
+	}
 }
 
 func TestRoutes(t *testing.T) {

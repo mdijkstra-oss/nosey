@@ -1,4 +1,4 @@
-.PHONY: vet lint test test-unit up down dev
+.PHONY: vet lint test test-unit up down dev openapi
 
 NOSEYVET := $(CURDIR)/bin/noseyvet
 
@@ -14,6 +14,10 @@ lint:
 # Integration tests skip unless NOSEY_TEST_DATABASE_URL and NOSEY_TEST_APP_DATABASE_URL are set (see .env.example).
 test:
 	go test ./...
+
+# Writes openapi.json from the Huma routes. No database needed.
+openapi:
+	go test ./cmd/server -run TestOpenAPIDocumentIsCommitted -update
 
 # The backend with live reload (air). Restarts on every .go or .sql change.
 dev:

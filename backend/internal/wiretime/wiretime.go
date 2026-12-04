@@ -11,7 +11,7 @@ import (
 
 const Layout = "2006-01-02T15:04:05.000Z"
 
-// Timestamp accepts and writes Layout only, so a valid fixture round-trips unchanged.
+// Timestamp accepts and writes Layout only, so a stored body round-trips unchanged.
 type Timestamp struct{ time.Time }
 
 func New(t time.Time) Timestamp { return Timestamp{t.UTC()} }

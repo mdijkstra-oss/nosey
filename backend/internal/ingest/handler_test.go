@@ -2,8 +2,10 @@ package ingest_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -154,6 +156,93 @@ func TestHandlerRefusals(t *testing.T) {
 			}
 			if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
 				t.Errorf("content type %q", ct)
+			}
+			if len(store.inserted) != 0 {
+				t.Errorf("stored %d rows", len(store.inserted))
+			}
+		})
+	}
+}
+
+// The bodies the extension sends (ARCHITECTURE.md, Events). No query and no
+// fragment, so redaction leaves them as they are.
+const (
+	validNavigation = `{"id":"7f8c1c1e-1f0b-4a51-9d8e-2b6a8f2e9c11","kind":"navigation","at":"2026-12-03T12:00:00.000Z","url":"https://shop.example.com/checkout"}`
+	validForm       = `{"id":"0c7b0a8e-5d3e-4c47-8f0a-6b0a3d9f1e22","kind":"form_submitted","at":"2026-12-03T12:00:00.120Z","url":"https://shop.example.com/checkout","form":{"id":"checkout","name":"checkout","action":"https://shop.example.com/pay","method":"post","field_count":7}}`
+)
+
+func TestHandlerStoresTheBodyAsSent(t *testing.T) {
+	for _, body := range []string{validNavigation, validForm} {
+		t.Run(body[:60], func(t *testing.T) {
+			// 📦 Given a live session
+			store := &fakeStore{live: map[string]bool{"sLive": true}}
+			api := ingestAPI(t, store, generous, generous)
+
+			// ⚡ When the extension posts a valid body
+			rec := postEvent(api, body, "sLive")
+			var stored []byte
+			if len(store.inserted) == 1 {
+				stored, _ = json.Marshal(store.inserted[0].Payload)
+			}
+
+			// ✅ Then it is stored, and the stored payload is the same JSON
+			if rec.Code != http.StatusCreated || len(store.inserted) != 1 {
+				t.Fatalf("status %d, inserted %d: %s", rec.Code, len(store.inserted), rec.Body.String())
+			}
+			if !jsonEqual(stored, []byte(body)) {
+				t.Errorf("stored %s, want %s", stored, body)
+			}
+		})
+	}
+}
+
+func jsonEqual(a, b []byte) bool {
+	var x, y any
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
+}
+
+// TestHandlerRefusesBadBodies holds the ingest rules of BACKEND.md (Ingest
+// body). Go is the only runtime check of the wire format.
+func TestHandlerRefusesBadBodies(t *testing.T) {
+	nav := func(old, next string) string { return strings.Replace(validNavigation, old, next, 1) }
+	form := func(old, next string) string { return strings.Replace(validForm, old, next, 1) }
+	cases := map[string]struct {
+		body string
+		want int
+	}{
+		"unknown field":               {nav(`"url"`, `"extra":1,"url"`), http.StatusUnprocessableEntity},
+		"unknown form field":          {form(`"field_count"`, `"value":"secret","field_count"`), http.StatusUnprocessableEntity},
+		"unknown kind":                {nav(`"navigation"`, `"click"`), http.StatusUnprocessableEntity},
+		"id not a uuid":               {nav(`"7f8c1c1e-1f0b-4a51-9d8e-2b6a8f2e9c11"`, `"not-a-uuid"`), http.StatusUnprocessableEntity},
+		"missing id":                  {nav(`"id":"7f8c1c1e-1f0b-4a51-9d8e-2b6a8f2e9c11",`, ``), http.StatusUnprocessableEntity},
+		"missing url":                 {nav(`,"url":"https://shop.example.com/checkout"`, ``), http.StatusUnprocessableEntity},
+		"time without millis":         {nav(`.000Z`, `Z`), http.StatusUnprocessableEntity},
+		"time with micros":            {nav(`.000Z`, `.000000Z`), http.StatusUnprocessableEntity},
+		"time with an offset":         {nav(`.000Z`, `.000+01:00`), http.StatusUnprocessableEntity},
+		"relative url":                {nav(`https://shop.example.com/checkout`, `/checkout`), http.StatusUnprocessableEntity},
+		"javascript url":              {nav(`https://shop.example.com/checkout`, `javascript:alert(1)`), http.StatusUnprocessableEntity},
+		"url over 2048 characters":    {nav(`/checkout`, `/`+strings.Repeat("a", 2048)), http.StatusUnprocessableEntity},
+		"navigation with form":        {nav(`"}`, `","form":{"method":"post","field_count":1}}`), http.StatusUnprocessableEntity},
+		"form_submitted without form": {form(`,"form":{"id":"checkout","name":"checkout","action":"https://shop.example.com/pay","method":"post","field_count":7}`, ``), http.StatusUnprocessableEntity},
+		"form method put":             {form(`"post"`, `"put"`), http.StatusUnprocessableEntity},
+		"form without field_count":    {form(`,"field_count":7`, ``), http.StatusUnprocessableEntity},
+		"field_count over 500":        {form(`"field_count":7`, `"field_count":501`), http.StatusUnprocessableEntity},
+		"form id over 256":            {form(`"id":"checkout"`, `"id":"`+strings.Repeat("a", 257)+`"`), http.StatusUnprocessableEntity},
+		"javascript form action":      {form(`https://shop.example.com/pay`, `javascript:alert(document.cookie)`), http.StatusUnprocessableEntity},
+		"two JSON values":             {validNavigation + validNavigation, http.StatusBadRequest},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			// 📦 Given a live session
+			store := &fakeStore{live: map[string]bool{"sLive": true}}
+			api := ingestAPI(t, store, generous, generous)
+
+			// ⚡ When the extension posts a body that breaks one rule
+			rec := postEvent(api, tc.body, "sLive")
+
+			// ✅ Then it is refused and nothing is stored
+			if rec.Code != tc.want {
+				t.Errorf("status %d, want %d: %s", rec.Code, tc.want, rec.Body.String())
 			}
 			if len(store.inserted) != 0 {
 				t.Errorf("stored %d rows", len(store.inserted))
