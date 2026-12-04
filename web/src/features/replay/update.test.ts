@@ -34,7 +34,8 @@ describe('replay loading', () => {
 
     // ✅ Then it loads from the start of the session
     expect(next.phase).toBe('loading')
-    expect(effects).toEqual([{ type: 'StopClock' }, { type: 'FetchPage', generation: 1, sessionId: 's1', cursor: null }])  })
+    expect(effects).toEqual([{ type: 'StopClock' }, { type: 'FetchPage', generation: 1, sessionId: 's1', cursor: null }])
+  })
 
   it('follows next_cursor until it is null', () => {
     // 📦 Given a loading replay
@@ -63,6 +64,18 @@ describe('replay loading', () => {
     // ✅ Then the player waits at the start
     expect(model.player).toEqual(expected)
     expect(model.times).toEqual([T0 + 1000, T0 + 4000, T0 + 9000])
+  })
+
+  it('orders the events by occurred_at when one arrived late', () => {
+    // 📦 Given a loading replay whose page holds a late event after a newer one
+    const [loading] = update(init()[0], { type: 'Started', session })
+    const page = makePage([makeEvent(at(1000)), makeEvent(at(6000)), makeEvent(at(4000))])
+
+    // ⚡ When the page arrives
+    const [model] = update(loading, { type: 'PageLoaded', generation: 1, page })
+
+    // ✅ Then the player gets ascending times
+    expect(model.phase === 'ready' ? model.times : []).toEqual([T0 + 1000, T0 + 4000, T0 + 6000])
   })
 
   it('ignores a page that arrives after the user left the replay', () => {
