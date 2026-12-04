@@ -156,7 +156,7 @@ Brief, checked:
 
 For you (the owner):
 1. Copy `TF_VAR_state_passphrase` from `infra/.env` to a password manager. A lost passphrase is a lost state.
-2. The CI key expires on 2026-12-18.
+2. The CI key expires on 2026-12-18, as agreed. After that date the deploy jobs fail and the live site keeps running. To deploy again, set a new `api_key_expires_at` in `infra/terraform.tfvars` and run `make apply`.
 3. Production holds my test sessions (`fakeprod…` and three real `s20…` sessions). The audit log is append-only, so they stay. A new database is the only way to remove them.
 
 Costs: one db-dev-s (about €10/month), two containers with min_scale 1, a registry, a private network.
