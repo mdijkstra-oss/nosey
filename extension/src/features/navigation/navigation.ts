@@ -22,8 +22,8 @@ export function startNavigation(onNavigation: (event: KeyEvent) => void): () => 
     const url = redactUrl(current)
     if (url !== null) onNavigation({ id: crypto.randomUUID(), kind: 'navigation', at: new Date().toISOString(), url })
   }
-  // history.pushState and replaceState fire no event, so only the poll finds them. A hidden page
-  // gets no user input, so the poll stops there.
+  // Without the Navigation API, history.pushState and replaceState fire no event, so only the poll finds them.
+  // A hidden page gets no user input, so the poll stops there.
   const pollWhileVisible = (): void => {
     if (document.visibilityState === 'visible') {
       poll ??= setInterval(check, POLL_INTERVAL_MS)
