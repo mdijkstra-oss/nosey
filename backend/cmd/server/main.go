@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
+	"github.com/mdijkstra-oss/nosey/backend/internal/health"
 	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
 	"github.com/mdijkstra-oss/nosey/backend/internal/migrations"
 	"github.com/mdijkstra-oss/nosey/backend/internal/postgres"
@@ -59,5 +60,5 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	return serve(ctx, log, ln, newRouter(log, webhookSlice, ingestSlice, dashboardSlice), dashboardSlice.CloseStreams)
+	return serve(ctx, log, ln, newRouter(log, health.New(), webhookSlice, ingestSlice, dashboardSlice), dashboardSlice.CloseStreams)
 }

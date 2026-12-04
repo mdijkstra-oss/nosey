@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/dashboard"
+	"github.com/mdijkstra-oss/nosey/backend/internal/health"
 	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
 	"github.com/mdijkstra-oss/nosey/backend/internal/webhook"
 )
@@ -36,6 +37,7 @@ func testRouter(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	return newRouter(log,
+		health.New(),
 		webhook.New(pool, []byte(cfg.WebhookSecret), log),
 		ingestSlice,
 		dashboard.New(pool, cfg.dashboardConfig(), log),

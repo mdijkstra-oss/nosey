@@ -9,9 +9,10 @@ backend/
   cmd/server/
     main.go            start-up: config, migrate, connect, build slices, serve
     config.go          environment variables
-    router.go          Huma API on chi, /healthz, access log
+    router.go          Huma API on chi, access log
     server.go          HTTP server with graceful shutdown
   internal/
+    health/            GET /healthz
     webhook/           POST /webhooks/webfuse
     ingest/            POST /v1/events, URL handling
     dashboard/         basic auth, sessions, events, facets, SSE stream, LISTEN connection

@@ -20,6 +20,7 @@ components:
   webhook:       { in: internal/webhook/** }
   ingest:        { in: internal/ingest/** }
   dashboard:     { in: internal/dashboard/** }
+  health:        { in: internal/health }
   wiretime:      { in: internal/wiretime }
   migrations:    { in: internal/migrations }
   postgres:      { in: internal/postgres }
@@ -30,13 +31,15 @@ components:
 # A component lists itself so its external test package (package x_test) may import it.
 deps:
   cmd:
-    mayDependOn: [webhook, ingest, dashboard, migrations, postgres]
+    mayDependOn: [webhook, ingest, dashboard, health, migrations, postgres]
   webhook:
     mayDependOn: [webhook, pgtest]
   ingest:
     mayDependOn: [ingest, wiretime, pgtest]
   dashboard:
     mayDependOn: [dashboard, wiretime, pgtest]
+  health:
+    mayDependOn: [health]
   wiretime:
     mayDependOn: [wiretime]
   migrations:

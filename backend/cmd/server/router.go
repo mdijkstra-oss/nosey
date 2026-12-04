@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 	"path"
@@ -19,19 +18,13 @@ type feature interface {
 	Register(api huma.API)
 }
 
-// newRouter is the route table of BACKEND.md (Endpoints): /healthz here, the
-// other routes in their slices.
+// newRouter is the route table of BACKEND.md (Endpoints). Each slice adds its
+// own routes.
 func newRouter(log *slog.Logger, features ...feature) http.Handler {
 	router := chi.NewMux()
 	router.Use(accessLog(log))
 
 	api := humachi.New(router, apiConfig())
-	huma.Register(api, huma.Operation{
-		OperationID:   "health",
-		Method:        http.MethodGet,
-		Path:          "/healthz",
-		DefaultStatus: http.StatusOK,
-	}, func(context.Context, *struct{}) (*struct{}, error) { return nil, nil })
 	for _, f := range features {
 		f.Register(api)
 	}
