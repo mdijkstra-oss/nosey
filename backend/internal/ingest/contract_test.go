@@ -1,13 +1,17 @@
 package ingest_test
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/humatest"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
 )
@@ -39,21 +43,40 @@ func asAny(b []byte) (any, error) {
 	return v, err
 }
 
+// contractAPI decodes a body as ingest.Event with Huma's validation, the way
+// POST /v1/events does, and keeps the decoded value.
+func contractAPI(t *testing.T) (humatest.TestAPI, *ingest.Event) {
+	t.Helper()
+	api := newTestAPI(t)
+	got := &ingest.Event{}
+	huma.Register(api, huma.Operation{Method: http.MethodPost, Path: "/contract"},
+		func(_ context.Context, in *struct{ Body ingest.Event }) (*struct{}, error) {
+			*got = in.Body
+			return nil, nil
+		})
+	return api, got
+}
+
+func postJSON(api humatest.TestAPI, body []byte) int {
+	return api.Post("/contract", "Content-Type: application/json", strings.NewReader(string(body))).Code
+}
+
 func TestContractValidIngestFixturesRoundTrip(t *testing.T) {
 	for _, path := range fixtureFiles(t, "valid") {
 		t.Run(filepath.Base(path), func(t *testing.T) {
 			// 📦 Given a valid fixture
 			raw := readFile(t, path)
+			api, decoded := contractAPI(t)
 
 			// ⚡ When it is decoded, validated and encoded again
-			event, decodeErr := ingest.Decode(bytes.NewReader(raw))
-			out, encodeErr := json.Marshal(event)
+			status := postJSON(api, raw)
+			out, encodeErr := json.Marshal(decoded)
 			want, _ := asAny(raw)
 			got, _ := asAny(out)
 
 			// ✅ Then it is accepted and the JSON is unchanged
-			if decodeErr != nil || encodeErr != nil {
-				t.Fatalf("decode: %v, encode: %v", decodeErr, encodeErr)
+			if status >= 300 || encodeErr != nil {
+				t.Fatalf("status %d, encode: %v", status, encodeErr)
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("round trip changed the fixture:\n got %s\nwant %s", out, raw)
@@ -67,13 +90,14 @@ func TestContractInvalidIngestFixturesFail(t *testing.T) {
 		t.Run(filepath.Base(path), func(t *testing.T) {
 			// 📦 Given an invalid fixture
 			raw := readFile(t, path)
+			api, _ := contractAPI(t)
 
 			// ⚡ When it is decoded and validated
-			_, err := ingest.Decode(bytes.NewReader(raw))
+			status := postJSON(api, raw)
 
 			// ✅ Then it is refused
-			if err == nil {
-				t.Error("accepted an invalid fixture")
+			if status < 400 {
+				t.Errorf("accepted an invalid fixture with %d", status)
 			}
 		})
 	}
@@ -84,6 +108,7 @@ func TestDecodeRefusesMoreThanTheContractSays(t *testing.T) {
 	cases := map[string]string{
 		"two objects":         valid + valid,
 		"time without millis": strings.Replace(valid, ".000Z", "Z", 1),
+		"time with an offset": strings.Replace(valid, ".000Z", ".000+01:00", 1),
 		"relative url":        strings.Replace(valid, "https://a.example/", "/checkout", 1),
 		"javascript url":      strings.Replace(valid, "https://a.example/", "javascript:alert(1)", 1),
 		"form without field_count": `{"id":"0c7b0a8e-5d3e-4c47-8f0a-6b0a3d9f1e22","kind":"form_submitted","at":"2026-12-03T12:00:05.120Z",
@@ -94,14 +119,14 @@ func TestDecodeRefusesMoreThanTheContractSays(t *testing.T) {
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
 			// 📦 Given a body that breaks one rule
-			r := strings.NewReader(body)
+			api, _ := contractAPI(t)
 
 			// ⚡ When it is decoded
-			_, err := ingest.Decode(r)
+			status := postJSON(api, []byte(body))
 
 			// ✅ Then it is refused
-			if err == nil {
-				t.Error("accepted")
+			if status < 400 {
+				t.Errorf("accepted with %d", status)
 			}
 		})
 	}

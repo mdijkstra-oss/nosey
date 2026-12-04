@@ -3,12 +3,17 @@ package ingest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"mime"
 	"net/http"
 	"time"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/didip/tollbooth/v8"
+	"github.com/didip/tollbooth/v8/limiter"
+	"github.com/rs/cors"
 )
 
 // Limits from BACKEND.md (Session authentication, Limits).
@@ -21,126 +26,204 @@ const (
 	MaxSessionAge = 24 * time.Hour
 )
 
+// Rate is a token bucket per key, in memory and per instance.
+type Rate struct {
+	PerSecond float64
+	Burst     int
+}
+
+var (
+	PerIPRate      = Rate{PerSecond: 20, Burst: 40}
+	PerSessionRate = Rate{PerSecond: 10, Burst: 30}
+)
+
+// Config sets the ingest handler. A zero PerIP, PerSession or Now means the default.
+type Config struct {
+	SensitivePaths []string
+	CORSOrigin     string
+	PerIP          Rate
+	PerSession     Rate
+	Now            func() time.Time
+}
+
 // Handler serves POST /v1/events.
 type Handler struct {
 	store      Store
 	sensitive  []string
-	perIP      *platform.KeyedLimiter
-	perSession *platform.KeyedLimiter
+	cors       *cors.Cors
+	perIP      *limiter.Limiter
+	perSession *limiter.Limiter
 	now        func() time.Time
 	log        *slog.Logger
 }
 
-// Option changes a Handler default; tests use it.
-type Option func(*Handler)
-
-func WithClock(now func() time.Time) Option { return func(h *Handler) { h.now = now } }
-
-func WithLimits(perIP, perSession *platform.KeyedLimiter) Option {
-	return func(h *Handler) { h.perIP, h.perSession = perIP, perSession }
-}
-
-func NewHandler(store Store, sensitivePaths []string, log *slog.Logger, opts ...Option) *Handler {
-	h := &Handler{
-		store:      store,
-		sensitive:  sensitivePaths,
-		perIP:      platform.NewKeyedLimiter(20, 40),
-		perSession: platform.NewKeyedLimiter(10, 30),
-		now:        time.Now,
+func New(store Store, cfg Config, log *slog.Logger) (*Handler, error) {
+	sensitive := SensitivePrefixes(cfg.SensitivePaths)
+	if len(sensitive) == 0 {
+		return nil, errors.New("BACKEND_SENSITIVE_PATHS holds no path")
+	}
+	if cfg.PerIP == (Rate{}) {
+		cfg.PerIP = PerIPRate
+	}
+	if cfg.PerSession == (Rate{}) {
+		cfg.PerSession = PerSessionRate
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	return &Handler{
+		store:     store,
+		sensitive: sensitive,
+		// No credentials: ingest authenticates with X-Session-Id, not cookies.
+		cors: cors.New(cors.Options{
+			AllowedOrigins: []string{cfg.CORSOrigin},
+			AllowedMethods: []string{http.MethodPost},
+			AllowedHeaders: []string{"Content-Type", "X-Session-Id"},
+			MaxAge:         600,
+		}),
+		// The Scaleway gateway appends the caller to X-Forwarded-For, so the
+		// last entry is the one a client cannot forge.
+		perIP: tollbooth.NewLimiter(cfg.PerIP.PerSecond, nil).SetBurst(cfg.PerIP.Burst).
+			SetIPLookup(limiter.IPLookup{Name: "X-Forwarded-For", IndexFromRight: 0}),
+		perSession: tollbooth.NewLimiter(cfg.PerSession.PerSecond, nil).SetBurst(cfg.PerSession.Burst),
+		now:        cfg.Now,
 		log:        log,
-	}
-	for _, o := range opts {
-		o(h)
-	}
-	return h
+	}, nil
 }
 
-// ServeHTTP runs the checks in the order of the BACKEND.md sequence diagram:
-// the cheap per-IP limit before any database work, the per-session limit
-// only for a known session, and redaction before the insert.
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !h.perIP.Allow(platform.ClientIP(r)) {
-		platform.WriteError(w, http.StatusTooManyRequests, "rate_limited")
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+type postInput struct {
+	SessionID string `header:"X-Session-Id"`
+	Body      Event
+}
 
-	// Requiring application/json makes a browser send a preflight; a "simple" text/plain POST cannot slip past CORS.
-	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-		platform.WriteError(w, http.StatusUnsupportedMediaType, "unsupported_media_type")
-		return
-	}
+// Register adds POST and OPTIONS /v1/events. The middlewares run in the check
+// order of BACKEND.md (Session authentication): the cheap checks first, the
+// session lookup last, all before Huma reads and validates the body.
+func (h *Handler) Register(api huma.API) {
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-event",
+		Method:        http.MethodPost,
+		Path:          "/v1/events",
+		DefaultStatus: http.StatusCreated,
+		MaxBodyBytes:  MaxBodyBytes,
+		Middlewares: huma.Middlewares{
+			h.applyCORS,
+			h.limitPerIP(api),
+			requireJSON(api),
+			h.requireLiveSession(api),
+		},
+	}, h.post)
 
-	sessionID := r.Header.Get("X-Session-Id")
-	if sessionID == "" || len(sessionID) > maxSessionIDLength {
-		platform.WriteError(w, http.StatusUnauthorized, "unknown_session")
-		return
-	}
-	started, live, err := h.store.LiveSession(r.Context(), sessionID)
-	if err != nil {
-		h.fail(r.Context(), w, "session lookup", err)
-		return
-	}
-	if !live || h.now().Sub(started) > MaxSessionAge {
-		platform.WriteError(w, http.StatusUnauthorized, "unknown_session")
-		return
-	}
-	if !h.perSession.Allow(sessionID) {
-		platform.WriteError(w, http.StatusTooManyRequests, "rate_limited")
-		return
-	}
+	huma.Register(api, huma.Operation{
+		OperationID:   "preflight-event",
+		Method:        http.MethodOptions,
+		Path:          "/v1/events",
+		DefaultStatus: http.StatusNoContent,
+		Middlewares:   huma.Middlewares{h.applyCORS},
+	}, func(context.Context, *struct{}) (*struct{}, error) { return nil, nil })
+}
 
-	event, err := Decode(r.Body)
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			platform.WriteError(w, http.StatusRequestEntityTooLarge, "body_too_large")
+// applyCORS answers a real preflight with 204 itself and adds the CORS
+// headers to every other request.
+func (h *Handler) applyCORS(ctx huma.Context, next func(huma.Context)) {
+	r, w := humachi.Unwrap(ctx)
+	h.cors.ServeHTTP(w, r, func(http.ResponseWriter, *http.Request) { next(ctx) })
+}
+
+func (h *Handler) limitPerIP(api huma.API) func(huma.Context, func(huma.Context)) {
+	return func(ctx huma.Context, next func(huma.Context)) {
+		// LimitByRequest would echo X-Forwarded-For and the remote address in
+		// response headers, and skips requests without X-Forwarded-For. These
+		// share one key here instead, so the limit still holds.
+		r, _ := humachi.Unwrap(ctx)
+		if tollbooth.LimitByKeys(h.perIP, tollbooth.BuildKeys(h.perIP, r)[0]) != nil {
+			_ = huma.WriteErr(api, ctx, http.StatusTooManyRequests, "too many requests from this address")
 			return
 		}
-		platform.WriteError(w, http.StatusBadRequest, "invalid_body")
-		return
+		next(ctx)
 	}
-	if skew := h.now().Sub(event.At.Time).Abs(); skew > MaxClockSkew {
-		platform.WriteError(w, http.StatusBadRequest, "clock_skew")
-		return
-	}
-
-	rec, err := h.record(sessionID, event)
-	if err != nil {
-		platform.WriteError(w, http.StatusBadRequest, "invalid_body")
-		return
-	}
-	if err := h.store.Insert(r.Context(), rec); err != nil {
-		h.fail(r.Context(), w, "insert event", err)
-		return
-	}
-	w.WriteHeader(http.StatusCreated)
 }
 
-func (h *Handler) record(sessionID string, e Event) (Record, error) {
+// requireJSON makes a browser send a preflight: a "simple" text/plain POST
+// cannot skip CORS.
+func requireJSON(api huma.API) func(huma.Context, func(huma.Context)) {
+	return func(ctx huma.Context, next func(huma.Context)) {
+		if mt, _, err := mime.ParseMediaType(ctx.Header("Content-Type")); err != nil || mt != "application/json" {
+			_ = huma.WriteErr(api, ctx, http.StatusUnsupportedMediaType, "content type must be application/json")
+			return
+		}
+		next(ctx)
+	}
+}
+
+// requireLiveSession accepts a session from a signed started webhook that has
+// not ended and is younger than MaxSessionAge, then applies the per-session limit.
+func (h *Handler) requireLiveSession(api huma.API) func(huma.Context, func(huma.Context)) {
+	return func(ctx huma.Context, next func(huma.Context)) {
+		sessionID := ctx.Header("X-Session-Id")
+		if sessionID == "" || len(sessionID) > maxSessionIDLength {
+			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "unknown session")
+			return
+		}
+		started, live, err := h.store.LiveSession(ctx.Context(), sessionID)
+		if err != nil {
+			h.log.ErrorContext(ctx.Context(), "session lookup", slog.String("error", err.Error()))
+			_ = huma.WriteErr(api, ctx, http.StatusInternalServerError, "internal error")
+			return
+		}
+		if !live || h.now().Sub(started) > MaxSessionAge {
+			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "unknown session")
+			return
+		}
+		if tollbooth.LimitByKeys(h.perSession, []string{sessionID}) != nil {
+			_ = huma.WriteErr(api, ctx, http.StatusTooManyRequests, "too many requests for this session")
+			return
+		}
+		next(ctx)
+	}
+}
+
+var skewMessage = fmt.Sprintf("more than %.0f minutes from server time", MaxClockSkew.Minutes())
+
+// post redacts before the insert: the audit log is append-only.
+func (h *Handler) post(ctx context.Context, in *postInput) (*struct{}, error) {
+	e := in.Body
+	if h.now().Sub(e.At.Time).Abs() > MaxClockSkew {
+		return nil, invalid("body.at", skewMessage)
+	}
 	loc, err := Locate(e.URL, h.sensitive)
 	if err != nil {
-		return Record{}, err
+		return nil, invalid("body.url", err.Error())
 	}
-	redacted := e
-	if redacted.URL, err = Redact(e.URL); err != nil {
-		return Record{}, err
+	if e.URL, err = Redact(e.URL); err != nil {
+		return nil, invalid("body.url", err.Error())
 	}
-	if e.Form != nil {
-		form := *e.Form
-		if form.Action != nil {
-			action, err := Redact(*form.Action)
-			if err != nil {
-				return Record{}, err
-			}
-			form.Action = &action
-		}
-		redacted.Form = &form
+	if e.Form, err = redactForm(e.Form); err != nil {
+		return nil, invalid("body.form.action", err.Error())
 	}
-	return Record{SessionID: sessionID, OccurredAt: e.At.Time, Location: loc, Payload: redacted}, nil
+	rec := Record{SessionID: in.SessionID, OccurredAt: e.At.Time, Location: loc, Payload: e}
+	if err := h.store.Insert(ctx, rec); err != nil {
+		h.log.ErrorContext(ctx, "insert event", slog.String("error", err.Error()))
+		return nil, huma.Error500InternalServerError("internal error")
+	}
+	return nil, nil
 }
 
-func (h *Handler) fail(ctx context.Context, w http.ResponseWriter, what string, err error) {
-	h.log.ErrorContext(ctx, what, slog.String("error", err.Error()))
-	platform.WriteError(w, http.StatusInternalServerError, "internal")
+// redactForm returns a copy, so the caller's form keeps the raw action.
+func redactForm(f *Form) (*Form, error) {
+	if f == nil || f.Action == nil {
+		return f, nil
+	}
+	action, err := Redact(*f.Action)
+	if err != nil {
+		return nil, err
+	}
+	c := *f
+	c.Action = &action
+	return &c, nil
+}
+
+// invalid leaves out the value: a URL that fails can still hold a secret.
+func invalid(location, message string) error {
+	return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: location, Message: message})
 }

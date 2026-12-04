@@ -2,15 +2,15 @@ package ingest_test
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2/humatest"
+
 	"github.com/mdijkstra-oss/nosey/backend/internal/ingest"
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
 )
 
 type fakeStore struct {
@@ -37,9 +37,23 @@ func (f *fakeStore) Insert(_ context.Context, rec ingest.Record) error {
 
 var now = time.Date(2026, 12, 3, 12, 0, 1, 0, time.UTC)
 
-func newHandler(store ingest.Store, opts ...ingest.Option) http.Handler {
-	opts = append([]ingest.Option{ingest.WithClock(func() time.Time { return now })}, opts...)
-	return ingest.NewHandler(store, sensitive, platform.NewLogger(io.Discard), opts...)
+var generous = ingest.Rate{PerSecond: 100, Burst: 100}
+
+func ingestAPI(t *testing.T, store ingest.Store, perIP, perSession ingest.Rate) humatest.TestAPI {
+	t.Helper()
+	h, err := ingest.New(store, ingest.Config{
+		SensitivePaths: sensitive,
+		CORSOrigin:     "https://extensions.example",
+		PerIP:          perIP,
+		PerSession:     perSession,
+		Now:            func() time.Time { return now },
+	}, quietLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := newTestAPI(t)
+	h.Register(api)
+	return api
 }
 
 const navigation = `{"id":"7f8c1c1e-1f0b-4a51-9d8e-2b6a8f2e9c11","kind":"navigation","at":"2026-12-03T12:00:00.000Z","url":"https://Shop.example.com/checkout/42?step=2#pay"}`
@@ -47,30 +61,28 @@ const navigation = `{"id":"7f8c1c1e-1f0b-4a51-9d8e-2b6a8f2e9c11","kind":"navigat
 const formSubmitted = `{"id":"0c7b0a8e-5d3e-4c47-8f0a-6b0a3d9f1e22","kind":"form_submitted","at":"2026-12-03T12:00:00.500Z",
 "url":"https://shop.example.com/checkout","form":{"id":"checkout","action":"https://shop.example.com/pay?card=4111#x","method":"post","field_count":7}}`
 
-func ingestRequest(body, session string) *http.Request {
-	req := httptest.NewRequest(http.MethodPost, "/v1/events", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+// postEvent sends an ingest request from one client address, as the gateway
+// reports it. headers are "Name: value" strings and override the defaults.
+func postEvent(api humatest.TestAPI, body, session string, headers ...string) *httptest.ResponseRecorder {
+	args := []any{"Content-Type: application/json", "X-Forwarded-For: 192.0.2.10"}
 	if session != "" {
-		req.Header.Set("X-Session-Id", session)
+		args = append(args, "X-Session-Id: "+session)
 	}
-	req.RemoteAddr = "203.0.113.1:1234"
-	return req
-}
-
-func serve(h http.Handler, req *http.Request) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	return rec
+	for _, h := range headers {
+		args = append(args, h)
+	}
+	args = append(args, strings.NewReader(body))
+	return api.Post("/v1/events", args...)
 }
 
 func TestHandlerStoresRedactedNavigation(t *testing.T) {
 	// 📦 Given a live session
 	store := &fakeStore{live: map[string]bool{"sLive": true}}
-	h := newHandler(store)
+	api := ingestAPI(t, store, generous, generous)
 	want := ingest.Location{Host: "shop.example.com", Path: "/checkout/42", PathPattern: "/checkout/:id", Sensitive: true}
 
 	// ⚡ When the extension posts a navigation with a query and a fragment
-	rec := serve(h, ingestRequest(navigation, "sLive"))
+	rec := postEvent(api, navigation, "sLive")
 
 	// ✅ Then it gets 201 and the stored row is located and redacted
 	if rec.Code != http.StatusCreated || rec.Body.Len() != 0 {
@@ -90,10 +102,10 @@ func TestHandlerStoresRedactedNavigation(t *testing.T) {
 func TestHandlerRedactsFormAction(t *testing.T) {
 	// 📦 Given a live session
 	store := &fakeStore{live: map[string]bool{"sLive": true}}
-	h := newHandler(store)
+	api := ingestAPI(t, store, generous, generous)
 
 	// ⚡ When the extension posts a form submit whose action holds a value
-	rec := serve(h, ingestRequest(formSubmitted, "sLive"))
+	rec := postEvent(api, formSubmitted, "sLive")
 
 	// ✅ Then the stored action keeps the query key only
 	if rec.Code != http.StatusCreated || len(store.inserted) != 1 {
@@ -111,18 +123,18 @@ func TestHandlerRefusals(t *testing.T) {
 		session     string
 		contentType string
 		want        int
-		code        string
 	}{
-		{"no session header", navigation, "", "application/json", http.StatusUnauthorized, "unknown_session"},
-		{"unknown session", navigation, "sNope", "application/json", http.StatusUnauthorized, "unknown_session"},
-		{"ended session", navigation, "sEnded", "application/json", http.StatusUnauthorized, "unknown_session"},
-		{"session older than MaxSessionAge", navigation, "sOld", "application/json", http.StatusUnauthorized, "unknown_session"},
-		{"javascript form action", strings.Replace(formSubmitted, "https://shop.example.com/pay?card=4111#x", "javascript:alert(1)", 1), "sLive", "application/json", http.StatusBadRequest, "invalid_body"},
-		{"data form action", strings.Replace(formSubmitted, "https://shop.example.com/pay?card=4111#x", "data:text/html,x", 1), "sLive", "application/json", http.StatusBadRequest, "invalid_body"},
-		{"text/plain body", navigation, "sLive", "text/plain", http.StatusUnsupportedMediaType, "unsupported_media_type"},
-		{"invalid body", `{"kind":"click"}`, "sLive", "application/json", http.StatusBadRequest, "invalid_body"},
-		{"too large", `{"pad":"` + strings.Repeat("a", ingest.MaxBodyBytes) + `"}`, "sLive", "application/json", http.StatusRequestEntityTooLarge, "body_too_large"},
-		{"clock skew", strings.Replace(navigation, "2026-12-03T12:00:00.000Z", "2026-12-03T11:54:00.000Z", 1), "sLive", "application/json", http.StatusBadRequest, "clock_skew"},
+		{"no session header", navigation, "", "application/json", http.StatusUnauthorized},
+		{"unknown session", navigation, "sNope", "application/json", http.StatusUnauthorized},
+		{"ended session", navigation, "sEnded", "application/json", http.StatusUnauthorized},
+		{"session older than MaxSessionAge", navigation, "sOld", "application/json", http.StatusUnauthorized},
+		{"javascript form action", strings.Replace(formSubmitted, "https://shop.example.com/pay?card=4111#x", "javascript:alert(1)", 1), "sLive", "application/json", http.StatusUnprocessableEntity},
+		{"data form action", strings.Replace(formSubmitted, "https://shop.example.com/pay?card=4111#x", "data:text/html,x", 1), "sLive", "application/json", http.StatusUnprocessableEntity},
+		{"text/plain body", navigation, "sLive", "text/plain", http.StatusUnsupportedMediaType},
+		{"invalid body", `{"kind":"click"}`, "sLive", "application/json", http.StatusUnprocessableEntity},
+		{"not JSON", `{"kind":`, "sLive", "application/json", http.StatusBadRequest},
+		{"too large", `{"pad":"` + strings.Repeat("a", ingest.MaxBodyBytes) + `"}`, "sLive", "application/json", http.StatusRequestEntityTooLarge},
+		{"clock skew", strings.Replace(navigation, "2026-12-03T12:00:00.000Z", "2026-12-03T11:54:00.000Z", 1), "sLive", "application/json", http.StatusUnprocessableEntity},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -131,16 +143,17 @@ func TestHandlerRefusals(t *testing.T) {
 				live:    map[string]bool{"sLive": true, "sEnded": false, "sOld": true},
 				started: map[string]time.Time{"sOld": now.Add(-ingest.MaxSessionAge - time.Second)},
 			}
-			h := newHandler(store)
-			req := ingestRequest(tc.body, tc.session)
-			req.Header.Set("Content-Type", tc.contentType)
+			api := ingestAPI(t, store, generous, generous)
 
 			// ⚡ When the request is served
-			rec := serve(h, req)
+			rec := postEvent(api, tc.body, tc.session, "Content-Type: "+tc.contentType)
 
-			// ✅ Then it gets the documented status and error code, and nothing is stored
-			if rec.Code != tc.want || rec.Body.String() != `{"error":"`+tc.code+`"}` {
-				t.Errorf("got %d %s, want %d %s", rec.Code, rec.Body.String(), tc.want, tc.code)
+			// ✅ Then it gets the documented status as problem details, and nothing is stored
+			if rec.Code != tc.want {
+				t.Errorf("status %d, want %d: %s", rec.Code, tc.want, rec.Body.String())
+			}
+			if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
+				t.Errorf("content type %q", ct)
 			}
 			if len(store.inserted) != 0 {
 				t.Errorf("stored %d rows", len(store.inserted))
@@ -152,12 +165,12 @@ func TestHandlerRefusals(t *testing.T) {
 func TestHandlerRateLimitsPerIPBeforeTheSessionLookup(t *testing.T) {
 	// 📦 Given a per-IP burst of 2 and an unknown session
 	store := &fakeStore{}
-	h := newHandler(store, ingest.WithLimits(platform.NewKeyedLimiter(0.001, 2), platform.NewKeyedLimiter(100, 100)))
+	api := ingestAPI(t, store, ingest.Rate{PerSecond: 0.001, Burst: 2}, generous)
 
 	// ⚡ When one address sends three requests
 	var codes []int
 	for range 3 {
-		codes = append(codes, serve(h, ingestRequest(navigation, "sNope")).Code)
+		codes = append(codes, postEvent(api, navigation, "sNope").Code)
 	}
 
 	// ✅ Then the third is refused with 429
@@ -166,16 +179,65 @@ func TestHandlerRateLimitsPerIPBeforeTheSessionLookup(t *testing.T) {
 	}
 }
 
-func TestHandlerRateLimitsPerSession(t *testing.T) {
-	// 📦 Given a per-session burst of 1 and two client addresses on one live session
-	store := &fakeStore{live: map[string]bool{"sLive": true}}
-	h := newHandler(store, ingest.WithLimits(platform.NewKeyedLimiter(100, 100), platform.NewKeyedLimiter(0.001, 1)))
-	first := ingestRequest(navigation, "sLive")
-	second := ingestRequest(formSubmitted, "sLive")
-	second.RemoteAddr = "198.51.100.2:1"
+func TestHandlerRateLimitsOnTheLastForwardedAddress(t *testing.T) {
+	// 📦 Given a per-IP burst of 1
+	api := ingestAPI(t, &fakeStore{}, ingest.Rate{PerSecond: 0.001, Burst: 1}, generous)
 
-	// ⚡ When both post to the session
-	codes := []int{serve(h, first).Code, serve(h, second).Code}
+	// ⚡ When a client sends twice and forges a new first X-Forwarded-For entry the second time
+	codes := []int{
+		postEvent(api, navigation, "sNope", "X-Forwarded-For: 198.51.100.1, 203.0.113.9").Code,
+		postEvent(api, navigation, "sNope", "X-Forwarded-For: 198.51.100.2, 203.0.113.9").Code,
+	}
+
+	// ✅ Then the gateway entry counts, so the second request is refused
+	if codes[0] != http.StatusUnauthorized || codes[1] != http.StatusTooManyRequests {
+		t.Errorf("codes = %v", codes)
+	}
+}
+
+func TestHandlerRequestsWithoutForwardedForShareOneBucket(t *testing.T) {
+	// 📦 Given a per-IP burst of 1 and requests without X-Forwarded-For, as in local development
+	api := ingestAPI(t, &fakeStore{}, ingest.Rate{PerSecond: 0.001, Burst: 1}, generous)
+
+	// ⚡ When two are sent
+	codes := []int{
+		postEvent(api, navigation, "sNope", "X-Forwarded-For: ").Code,
+		postEvent(api, navigation, "sNope", "X-Forwarded-For: ").Code,
+	}
+
+	// ✅ Then they count against one key, so the second is refused
+	if codes[0] != http.StatusUnauthorized || codes[1] != http.StatusTooManyRequests {
+		t.Errorf("codes = %v", codes)
+	}
+}
+
+func TestHandlerSendsNoRateLimitHeaders(t *testing.T) {
+	// 📦 Given a per-IP burst of 1
+	api := ingestAPI(t, &fakeStore{}, ingest.Rate{PerSecond: 0.001, Burst: 1}, generous)
+
+	// ⚡ When one request passes the limit and the next is refused
+	recs := []*httptest.ResponseRecorder{postEvent(api, navigation, "sNope"), postEvent(api, navigation, "sNope")}
+
+	// ✅ Then neither response holds a rate limit header, so no address is echoed
+	for i, rec := range recs {
+		for name := range rec.Header() {
+			if strings.HasPrefix(name, "X-Rate-Limit-") || strings.HasPrefix(name, "Ratelimit-") {
+				t.Errorf("response %d has %s", i, name)
+			}
+		}
+	}
+}
+
+func TestHandlerRateLimitsPerSession(t *testing.T) {
+	// 📦 Given a per-session burst of 1 and one live session
+	store := &fakeStore{live: map[string]bool{"sLive": true}}
+	api := ingestAPI(t, store, generous, ingest.Rate{PerSecond: 0.001, Burst: 1})
+
+	// ⚡ When two client addresses post to the session
+	codes := []int{
+		postEvent(api, navigation, "sLive", "X-Forwarded-For: 203.0.113.1").Code,
+		postEvent(api, formSubmitted, "sLive", "X-Forwarded-For: 198.51.100.2").Code,
+	}
 
 	// ✅ Then the second is refused with 429
 	if codes[0] != http.StatusCreated || codes[1] != http.StatusTooManyRequests {
@@ -188,11 +250,11 @@ func TestHandlerAcceptsHTTPAndRelativeFormActions(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			// 📦 Given a live session and a form submit with this action
 			store := &fakeStore{live: map[string]bool{"sLive": true}}
-			h := newHandler(store)
+			api := ingestAPI(t, store, generous, generous)
 			body := strings.Replace(formSubmitted, "https://shop.example.com/pay?card=4111#x", action, 1)
 
 			// ⚡ When it is posted
-			rec := serve(h, ingestRequest(body, "sLive"))
+			rec := postEvent(api, body, "sLive")
 
 			// ✅ Then it is stored
 			if rec.Code != http.StatusCreated || len(store.inserted) != 1 {
@@ -208,13 +270,66 @@ func TestHandlerAcceptsASessionJustUnderMaxSessionAge(t *testing.T) {
 		live:    map[string]bool{"sLive": true},
 		started: map[string]time.Time{"sLive": now.Add(-ingest.MaxSessionAge + time.Second)},
 	}
-	h := newHandler(store)
+	api := ingestAPI(t, store, generous, generous)
 
 	// ⚡ When an event is posted
-	rec := serve(h, ingestRequest(navigation, "sLive"))
+	rec := postEvent(api, navigation, "sLive")
 
 	// ✅ Then it is stored
 	if rec.Code != http.StatusCreated {
 		t.Errorf("status %d", rec.Code)
+	}
+}
+
+func TestCORS(t *testing.T) {
+	cases := []struct {
+		name    string
+		method  string
+		origin  string
+		headers []string
+		want    map[string]string
+		status  int
+	}{
+		{"preflight from the allowed origin", http.MethodOptions, "https://extensions.example",
+			[]string{"Access-Control-Request-Method: POST", "Access-Control-Request-Headers: content-type,x-session-id"},
+			map[string]string{
+				"Access-Control-Allow-Origin":  "https://extensions.example",
+				"Access-Control-Allow-Methods": "POST",
+				"Access-Control-Allow-Headers": "content-type,x-session-id",
+				"Access-Control-Max-Age":       "600",
+			}, http.StatusNoContent},
+		{"preflight from another origin", http.MethodOptions, "https://evil.example",
+			[]string{"Access-Control-Request-Method: POST"},
+			map[string]string{"Access-Control-Allow-Origin": "", "Access-Control-Allow-Methods": ""}, http.StatusNoContent},
+		{"options without a preflight header", http.MethodOptions, "https://extensions.example", nil,
+			map[string]string{}, http.StatusNoContent},
+		{"post from the allowed origin", http.MethodPost, "https://extensions.example", []string{"Content-Type: application/json"},
+			map[string]string{"Access-Control-Allow-Origin": "https://extensions.example"}, http.StatusUnauthorized},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// 📦 Given the ingest routes and a cross-origin request without a session
+			api := ingestAPI(t, &fakeStore{}, generous, generous)
+			args := []any{"Origin: " + tc.origin}
+			for _, h := range tc.headers {
+				args = append(args, h)
+			}
+
+			// ⚡ When the request is served
+			rec := api.Do(tc.method, "/v1/events", args...)
+
+			// ✅ Then it gets the documented status and CORS headers, and never a credentials header
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
+			}
+			for k, v := range tc.want {
+				if got := rec.Header().Get(k); got != v {
+					t.Errorf("%s = %q, want %q", k, got, v)
+				}
+			}
+			if rec.Header().Get("Access-Control-Allow-Credentials") != "" {
+				t.Error("credentials header set")
+			}
+		})
 	}
 }

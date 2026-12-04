@@ -5,6 +5,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // Location is what the queries filter on (BACKEND.md, URL handling at ingest).
@@ -35,7 +37,6 @@ func Locate(raw string, sensitivePrefixes []string) (Location, error) {
 
 var (
 	digitsOnly = regexp.MustCompile(`^[0-9]+$`)
-	uuidLike   = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	hexLike    = regexp.MustCompile(`^[0-9a-fA-F]{8,}$`)
 	tokenLike  = regexp.MustCompile(`^[A-Za-z0-9_-]{16,}$`)
 	hasLetter  = regexp.MustCompile(`[A-Za-z]`)
@@ -61,11 +62,28 @@ func isIDLike(s string) bool {
 	switch {
 	case s == "":
 		return false
-	case digitsOnly.MatchString(s), uuidLike.MatchString(s), hexLike.MatchString(s):
+	case digitsOnly.MatchString(s), uuid.Validate(s) == nil, hexLike.MatchString(s):
 		return true
 	default:
 		return tokenLike.MatchString(s) && hasLetter.MatchString(s) && hasDigit.MatchString(s)
 	}
+}
+
+// SensitivePrefixes turns the configured list into lower-case path prefixes
+// with a leading slash and no trailing slash. Empty entries are dropped.
+func SensitivePrefixes(paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		p = strings.TrimRight(strings.ToLower(strings.TrimSpace(p)), "/")
+		if p == "" {
+			continue
+		}
+		if !strings.HasPrefix(p, "/") {
+			p = "/" + p
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // IsSensitive reports if p is a configured prefix or below one, case-insensitive.

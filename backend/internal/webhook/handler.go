@@ -10,7 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
+	"github.com/danielgtaylor/huma/v2"
 )
 
 // MaxBodyBytes caps the raw body and, separately, the gunzipped body, so a
@@ -33,58 +33,58 @@ type Handler struct {
 	log    *slog.Logger
 }
 
-func NewHandler(secret []byte, store Store, log *slog.Logger) *Handler {
+func New(secret []byte, store Store, log *slog.Logger) *Handler {
 	return &Handler{secret: secret, store: store, log: log}
 }
 
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBodyBytes))
-	if err != nil {
-		platform.WriteError(w, http.StatusRequestEntityTooLarge, "body_too_large")
-		return
-	}
-	plain, err := gunzipIfNeeded(raw)
-	if err != nil {
-		platform.WriteError(w, http.StatusBadRequest, "invalid_body")
-		return
-	}
+// deliveryInput keeps the body raw: the signature covers the exact bytes.
+type deliveryInput struct {
+	Signature string `header:"webhook-signature"`
+	RawBody   []byte
+}
 
-	header := r.Header.Get("webhook-signature")
-	if !Verify(h.secret, header, plain) {
-		h.log.Warn("webhook signature mismatch", slog.Int("header_length", len(header)))
-		platform.WriteError(w, http.StatusUnauthorized, "bad_signature")
-		return
+func (h *Handler) Register(api huma.API) {
+	huma.Register(api, huma.Operation{
+		OperationID:   "receive-webfuse-webhook",
+		Method:        http.MethodPost,
+		Path:          "/webhooks/webfuse",
+		DefaultStatus: http.StatusOK,
+		MaxBodyBytes:  MaxBodyBytes,
+	}, h.receive)
+}
+
+func (h *Handler) receive(ctx context.Context, in *deliveryInput) (*struct{}, error) {
+	plain, err := gunzipIfNeeded(in.RawBody)
+	if err != nil {
+		return nil, huma.Error400BadRequest("body is not valid gzip or is too large")
+	}
+	if !Verify(h.secret, in.Signature, plain) {
+		h.log.WarnContext(ctx, "webhook signature mismatch", slog.Int("header_length", len(in.Signature)))
+		return nil, huma.Error401Unauthorized("bad signature")
 	}
 
 	var env Envelope
 	if err := json.Unmarshal(plain, &env); err != nil {
-		platform.WriteError(w, http.StatusBadRequest, "invalid_body")
-		return
+		return nil, huma.Error400BadRequest("body is not JSON")
 	}
-	log := h.log.With(
-		slog.String("category", env.Category),
-		slog.String("sequence_id", string(env.SequenceID)),
-	)
+	log := h.log.With(slog.String("category", env.Category), slog.String("sequence_id", string(env.SequenceID)))
 	if env.Category != CategorySessionStarted && env.Category != CategorySessionEnded {
-		log.Info("webhook ignored")
-		w.WriteHeader(http.StatusOK)
-		return
+		log.InfoContext(ctx, "webhook ignored")
+		return nil, nil
 	}
 
 	d, err := env.delivery()
 	if err != nil {
-		log.Warn("webhook incomplete", slog.String("error", err.Error()))
-		platform.WriteError(w, http.StatusBadRequest, "invalid_body")
-		return
+		log.WarnContext(ctx, "webhook incomplete", slog.String("error", err.Error()))
+		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
-	applied, err := h.store.Apply(r.Context(), d)
+	applied, err := h.store.Apply(ctx, d)
 	if err != nil {
-		log.Error("webhook store", slog.String("error", err.Error()))
-		platform.WriteError(w, http.StatusInternalServerError, "internal")
-		return
+		log.ErrorContext(ctx, "webhook store", slog.String("error", err.Error()))
+		return nil, huma.Error500InternalServerError("internal error")
 	}
-	log.Info("webhook accepted", slog.Bool("repeat", !applied))
-	w.WriteHeader(http.StatusOK)
+	log.InfoContext(ctx, "webhook accepted", slog.Bool("repeat", !applied))
+	return nil, nil
 }
 
 func gunzipIfNeeded(raw []byte) ([]byte, error) {

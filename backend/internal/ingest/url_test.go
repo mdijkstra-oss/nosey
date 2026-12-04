@@ -112,3 +112,16 @@ func TestLocate(t *testing.T) {
 		t.Errorf("got %+v, want %+v", loc, want)
 	}
 }
+
+func TestSensitivePrefixesNormalises(t *testing.T) {
+	// 📦 Given a list with spaces, case, trailing slashes and an empty entry
+	raw := []string{" /Checkout/ ", "billing", "", " /settings"}
+
+	// ⚡ When it is normalised
+	got := ingest.SensitivePrefixes(raw)
+
+	// ✅ Then each entry is a lower-case prefix with one leading slash
+	if strings.Join(got, ",") != "/checkout,/billing,/settings" {
+		t.Errorf("got %v", got)
+	}
+}

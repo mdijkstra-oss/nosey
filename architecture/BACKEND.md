@@ -6,15 +6,15 @@ Go module in `/backend`, module path `github.com/mdijkstra-oss/nosey/backend`. C
 
 ```
 backend/
-  cmd/server/          composition root: config, wiring, migration at start, HTTP server
+  cmd/server/          composition root: config, Huma API on chi, wiring, migration at start, HTTP server
   internal/
-    platform/          database pool, HTTP helpers, config, logging, basic auth, CORS, LISTEN connection
-      pgtest/          test helper: a migrated test database per role, or a skip
     webhook/           POST /webhooks/webfuse
     ingest/            POST /v1/events, URL handling
-    logs/              dashboard API: sessions, events, facets, SSE stream
-  migrations/          embedded goose migrations (00001_init.sql, 00002_audit_event_seq.sql) and grants.sql
-  tools/
+    dashboard/         basic auth, sessions, events, facets, SSE stream, LISTEN connection
+    wiretime/          the wire time format, shared by ingest and dashboard
+    migrations/        embedded goose migrations (00001_init.sql, 00002_audit_event_seq.sql), grants.sql, Apply
+    pgtest/            test helper: a migrated test database per role, or a skip
+  analyzers/
     cmd/noseyvet/      vet tool that runs givenwhenthen and nooffset (make vet)
     givenwhenthen/     go/analysis analyzer
     nooffset/          go/analysis analyzer
@@ -23,8 +23,9 @@ backend/
   .go-arch-lint.yml
 ```
 
-- One package per feature under `internal/`. Each slice holds its own handlers, storage and types.
-- The import rules are in `backend/.go-arch-lint.yml` only. Summary: a slice imports `platform` only, `platform` imports no slice, and only `cmd/` imports slices.
+- One package per feature under `internal/`. Each slice holds its own Huma operations, storage and types. A slice has a `Register(huma.API)` method. `cmd/server` calls it.
+- The import rules are in `backend/.go-arch-lint.yml` only. Summary: a slice imports the shared package `wiretime` only (and `pgtest` in tests). A shared package imports no slice. Only `cmd/` imports slices.
+- Libraries do the plumbing: Huma v2 on chi (routing, input parsing, validation, errors, SSE), `Masterminds/squirrel` (SQL builder), `caarlos0/env` (config), `rs/cors`, `tollbooth` (rate limits), `pgxlisten` (LISTEN), `cenkalti/backoff` (start retries), `pressly/goose` (migrations).
 - A slice that needs a capability from another slice declares a small interface. `cmd/server` injects the implementation.
 - The Go version is the latest stable release at build time, pinned with the `toolchain` line in `go.mod`.
 
@@ -56,13 +57,16 @@ The backend does not hold `WEBFUSE_SPACE_KEY`. No backend flow calls the Webfuse
 | `GET /v1/events/facets` | dashboard | basic auth | counts per facet value |
 | `GET /v1/events/stream` | dashboard | basic auth | SSE stream |
 
-Errors use one shape: `{"error": "<code>"}`, for example `invalid_body`, `unknown_session`, `rate_limited`.
+- Errors are RFC 9457 problem details (`application/problem+json`), the Huma default: `status`, `title`, `detail` and, for validation, `errors` with `location` (for example `body.url`, `query.cursor`) and `message`.
+- A body or query that breaks a rule gets `422`. A body that is not JSON gets `400`.
+- A wrong method gets `405`. An unknown path gets `404`.
+- The API serves no OpenAPI document, docs page or schema routes, and responses hold no `$schema` field and no `Link` header.
 
 ## Dashboard authentication
 
 - The dashboard routes (`GET /v1/...`) need basic auth. `/healthz`, the ingest routes and the webhook route do not.
 - The backend checks the credentials against `BACKEND_BASIC_AUTH_USER` and `BACKEND_BASIC_AUTH_PASSWORD` with a constant-time compare.
-- A failed check returns `401` with `WWW-Authenticate: Basic realm="nosey"`, so the browser asks for the password.
+- A failed check returns `401` with `WWW-Authenticate: Basic realm="nosey", charset="UTF-8"`, so the browser asks for the password. The check is a Huma operation middleware of the dashboard slice, so it runs before the input is parsed.
 - The backend is public, because the extension and Webfuse call it. So the check must be in the backend, not in a proxy in front of the dashboard.
 - Basic auth sends the password on every request. HTTPS on every route makes this safe.
 
@@ -125,9 +129,9 @@ sequenceDiagram
     C->>C: capture, classify
     C->>X: runtime.sendMessage(key event)
     X->>B: POST /v1/events (X-Session-Id)
-    B->>B: rate limit per IP, body size limit, content type
+    B->>B: rate limit per IP, content type
     B->>D: session live?
-    B->>B: rate limit per session, validate body, redact URL
+    B->>B: rate limit per session, body size limit, validate body, redact URL
     B->>D: insert audit event
     B-->>X: 201
 
@@ -142,7 +146,7 @@ sequenceDiagram
 ### Rules
 
 - The extension reads `sessionId` from `browser.webfuseSession.getSessionInfo()` and sends it in the `X-Session-Id` header.
-- The backend accepts the request only when the session exists (from a signed webhook), has not ended, and started at most 24 hours ago (`ingest.MaxSessionAge`). Otherwise it returns `401` with `unknown_session`. The age limit closes a session whose `ended` webhook never arrived.
+- The backend accepts the request only when the session exists (from a signed webhook), has not ended, and started at most 24 hours ago (`ingest.MaxSessionAge`). Otherwise it returns `401` with the detail `unknown session`. The age limit closes a session whose `ended` webhook never arrived.
 - The webhook can arrive after the first event. The background keeps unsent events and retries a `401` (see `EXTENSION.md`, Forward).
 - The Space is a Solo Space: one participant per session. So the session id also identifies the person.
 - Trust boundary: anyone who knows a live session id can write events to that session. The participant has the id, so a participant can forge events for their own session. The id is also part of the session URL (`data.link` in the webhook), so it can be in the browser history and in shared links.
@@ -151,14 +155,18 @@ sequenceDiagram
 
 | Limit | Value | Where |
 |---|---|---|
-| Body size | 16 KiB | `http.MaxBytesReader`, before decoding. `413` |
-| Content type | `application/json` only | before the session lookup. `415` with `unsupported_media_type`. A browser then must send a preflight, so a `text/plain` "simple" POST cannot skip CORS |
-| Session age | at most 24 hours after `started_at` | at the session lookup. `401` with `unknown_session` |
+| Body size | 16 KiB | Huma `MaxBodyBytes`, when the body is read, after the session checks. `413` |
+| Content type | `application/json` only | before the session lookup. `415`. A browser then must send a preflight, so a `text/plain` "simple" POST cannot skip CORS |
+| Session age | at most 24 hours after `started_at` | at the session lookup. `401` |
 | Requests per client IP | 20 per second, burst 40 | before the session lookup. `429` |
 | Requests per session | 10 per second, burst 30 | after the session lookup. `429` |
-| `occurred_at` skew | at most 5 minutes from server time | after decoding. `400` with `clock_skew` |
+| `occurred_at` skew | at most 5 minutes from server time | after decoding. `422` at `body.at` |
 
-The rate limiters are in memory, per instance. With `max_scale` 2, the real limit can be twice the value. This is acceptable for this scale.
+The checks before the body is read are Huma operation middlewares, in this order: CORS, per-IP limit, content type, session lookup with the per-session limit. The rate limiters (`tollbooth`, a token bucket per key) are in memory, per instance.
+
+- The per-IP limit keys on the last `X-Forwarded-For` entry, because the Scaleway gateway appends the caller there. A client can forge only the earlier entries.
+- `tollbooth` has no `RemoteAddr` fallback. All requests without `X-Forwarded-For` share one key, so the limit still holds for them. In production the gateway always adds the header. In local development (`go run`, `scripts/fake-session.sh`) all requests share the one bucket of 20 per second, burst 40.
+- Ingest responses carry no rate limit headers. With `max_scale` 2, the real limit can be twice the value. This is acceptable for this scale.
 
 ### CORS
 
@@ -166,7 +174,7 @@ CORS is a browser rule, not a security control here. A client outside a browser 
 
 - `github.com/rs/cors` applies the policy: origin `BACKEND_CORS_ORIGIN` (`*` allowed), method `POST`, headers `Content-Type` and `X-Session-Id`, max age 600, no credentials. A preflight (`OPTIONS /v1/events` with `Access-Control-Request-Method`) gets `204` without auth and echoes the allowed method and headers it asked for. `POST /v1/events` gets `Access-Control-Allow-Origin`. A request from an origin that is not allowed gets no CORS headers.
 - The Webfuse docs say only that the background runs on "a dedicated extensions origin (`extensions.<your-domain>`)". They do not give the exact value. So `BACKEND_CORS_ORIGIN` starts as `*`.
-- The backend logs each new `Origin` value it sees on ingest (once per value per instance). After the first real session, set `BACKEND_CORS_ORIGIN` to that exact value.
+- The access log holds the `Origin` of each request. After the first real session, set `BACKEND_CORS_ORIGIN` to the value that ingest requests carry.
 - The dashboard routes send no CORS headers. The dashboard calls them from its own origin through Caddy (see `WEB.md`).
 
 ## Ingest body
@@ -270,7 +278,7 @@ GRANT SELECT, INSERT              ON audit_events       TO nosey_app;
 REVOKE ALL ON SEQUENCE audit_events_seq_seq FROM PUBLIC, nosey_app;
 ```
 
-- The grants are in `migrations/grants.sql`, not in a goose migration. They run on every start, after the migrations. A grant that drifted (for example from a Scaleway privilege change) is reset at the next start.
+- The grants are in `internal/migrations/grants.sql`, not in a goose migration. They run on every start, after the migrations. A grant that drifted (for example from a Scaleway privilege change) is reset at the next start.
 - `nosey_app` can change only `sessions.ended_at`. It cannot change or delete an audit row or a delivery row.
 - `session_id`, `space_id` and `sequence_id` are `text`, because the Webfuse docs do not state the id formats.
 - `seq` is the stream position (Live updates). It is an identity column, so an `INSERT` by `nosey_app` draws from its sequence without a grant on the sequence.
@@ -298,6 +306,7 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 - A filter can take several values: repeat the parameter (`kind=navigation&kind=form_submitted`). Values of one parameter are OR. Different parameters are AND.
 - `limit`: default 100, at most 500.
 - `cursor`: opaque (base64url of the sort key of the last row). The client sends it back unchanged.
+- A bad value (unknown `kind`, `limit=0`, a broken cursor) gets `422`.
 
 ### `GET /v1/sessions`
 
@@ -374,7 +383,7 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 
 ### Query rules
 
-- Pagination is keyset, never `OFFSET`. An offset query reads and discards every skipped row, so it gets slower with depth. A keyset query starts at the index position, so each page costs the same. New rows do not shift the pages.
+- Pagination is keyset, never `OFFSET`. The `nooffset` analyzer reports `OFFSET` in SQL strings and squirrel `Offset` calls. An offset query reads and discards every skipped row, so it gets slower with depth. A keyset query starts at the index position, so each page costs the same. New rows do not shift the pages.
 - Facet filters use no index of their own. A query reads through `audit_events_by_time` and skips rows that do not match. A new index is added only when `EXPLAIN` shows a slow query.
 - `id` is a UUID v4. It only breaks ties, so it needs no order.
 - A late event (older `occurred_at`, inserted later) appears in its time slot on the next query.
@@ -384,9 +393,9 @@ The dashboard reads sessions and events like a log viewer. The backend serves fi
 `GET /v1/events/stream` sends new events and session changes. Older pages stay on REST.
 
 - Takes the same filters as `GET /v1/events`, plus `after=<cursor>`.
-- The stream cursor is opaque (base64url of `seq:<n>`), where `n` is `audit_events.seq`. `seq` is assigned by the server at insert, so a late event (older `occurred_at`) still gets a position after the rows the client already has. A page cursor (`next_cursor`) is not a stream cursor: the stream answers it with `400`.
+- The stream cursor is opaque (base64url of `seq:<n>`), where `n` is `audit_events.seq`. `seq` is assigned by the server at insert, so a late event (older `occurred_at`) still gets a position after the rows the client already has. A page cursor (`next_cursor`) is not a stream cursor: the stream answers it with `422`.
 - Start position: the `Last-Event-ID` header if present, else `after`, else "now". The client passes `head_cursor` from its first REST page as `after`, so no row is lost between the REST page and the stream. `EventSource` cannot set `Last-Event-ID` on its first connection, which is why `after` exists.
-- From a start position `n`, the backend sends the matching rows with `seq > n - 200` (`logs.ResumeOverlap`), in `seq` order, in pages of 500 until a page comes back short. Then it continues live. Live messages that arrive meanwhile wait in the stream buffer.
+- From a start position `n`, the backend sends the matching rows with `seq > n - 200` (`dashboard.ResumeOverlap`), in `seq` order, in pages of 500 until a page comes back short. Then it continues live. Live messages that arrive meanwhile wait in the stream buffer.
 - Why the overlap: concurrent inserts draw `seq` in one order and can commit in another. A row with a lower `seq` can commit after the client saw a higher one. The overlap sends such a row on the next start. The cost is that the client gets up to 200 `seq` values again. It drops rows it already holds by `id` (`WEB.md`). A row that commits more than 200 `seq` values out of order is still missed.
 
 Messages:
@@ -412,11 +421,11 @@ Fan-out:
 
 - After an insert, `ingest` runs `NOTIFY nosey_events, '<id>'`. `webhook` runs `NOTIFY nosey_sessions, '<session_id>'`. The payload is the key only (Postgres caps a payload at 8000 bytes).
 - Each backend instance holds one `LISTEN` connection, reads the row and pushes it to the matching open streams. This works with more than one instance.
-- Each stream is one goroutine. It flushes with `http.ResponseController` and clears the write deadline for its own response, so the server `WriteTimeout` still applies to normal requests.
+- Each stream is one goroutine on `huma/v2/sse`. It clears the read deadline for its own request. The sse package sets a 5 s write deadline per message, so a stuck client does not hold the stream. The server `WriteTimeout` still applies to normal requests.
 
 The hub closes streams instead of losing rows. A closed stream makes the browser reconnect with `Last-Event-ID`, and the backlog sends what the stream missed:
 
-- The `LISTEN` connection reconnects with backoff when it drops. `NOTIFY` messages sent while it was down are lost, so after each reconnect the hub closes every open stream.
+- `pgxlisten` holds the `LISTEN` connection and reconnects 2 seconds after it drops. `NOTIFY` messages sent while it was down are lost, so each time `LISTEN` is in place again the hub closes every open stream.
 - When the hub cannot read a notified row for a reason other than "not found", it closes every open stream.
 - A stream that falls 256 messages behind is closed.
 - The Scaleway container timeout cuts each stream after 300 seconds. The browser reconnects by itself with `Last-Event-ID`.

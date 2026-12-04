@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
-	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,7 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mdijkstra-oss/nosey/backend/internal/platform"
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/chi/v5"
+
 	"github.com/mdijkstra-oss/nosey/backend/internal/webhook"
 )
 
@@ -41,8 +44,12 @@ func post(h http.Handler, body []byte, signature string) *httptest.ResponseRecor
 	return rec
 }
 
+// newHandler serves the webhook route through Huma on chi, as the server does.
 func newHandler(store webhook.Store) http.Handler {
-	return webhook.NewHandler([]byte(secret), store, platform.NewLogger(io.Discard))
+	router := chi.NewMux()
+	api := humachi.New(router, huma.DefaultConfig("test", "1.0.0"))
+	webhook.New([]byte(secret), store, slog.New(slog.DiscardHandler)).Register(api)
+	return router
 }
 
 const startedBody = `{"category":"space.session.started","created_at":"2026-12-03T12:00:00.5+00:00","sequence_id":40,
@@ -193,8 +200,8 @@ func TestHandlerRefusesIncompleteSessionData(t *testing.T) {
 	// ⚡ When it is delivered
 	rec := post(h, body, hex.EncodeToString(sign(body)))
 
-	// ✅ Then it gets 400 and nothing is stored
-	if rec.Code != http.StatusBadRequest || len(store.got) != 0 {
+	// ✅ Then it gets 422 and nothing is stored
+	if rec.Code != http.StatusUnprocessableEntity || len(store.got) != 0 {
 		t.Errorf("status %d, stored %d", rec.Code, len(store.got))
 	}
 }

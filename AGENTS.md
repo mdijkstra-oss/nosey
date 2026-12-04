@@ -30,11 +30,11 @@ Architecture and decisions live in `architecture/`:
 
 **✅ Enforced**
 - No import cycles between packages. 🔒 `go build`
-- A slice imports `platform` only. 🧹 `go-arch-lint check`
+- A slice imports only the shared packages `wiretime` and, in tests, `pgtest`. 🧹 `go-arch-lint check`
 - Slices do not import each other. 🧹 `go-arch-lint check`
-- `platform` imports no slice. 🧹 `go-arch-lint check`
+- A shared package (`wiretime`, `migrations`, `pgtest`) imports no slice. 🧹 `go-arch-lint check`
 - Only `cmd/` imports slices. 🧹 `go-arch-lint check`
-- Queries page with a keyset cursor, never `OFFSET`. 🧹 `go vet -vettool=noseyvet` (`nooffset`)
+- Queries page with a keyset cursor, never `OFFSET` in SQL and never squirrel `Offset`. 🧹 `go vet -vettool=noseyvet` (`nooffset`)
 
 **⚠️ Not enforced**
 - A slice that needs another slice declares an interface. `cmd/server` injects the implementation. 📝
@@ -60,7 +60,7 @@ Architecture and decisions live in `architecture/`:
 - Every Vitest test follows the same rule, with `expect(…)` as the assertion. 🧹 ESLint `@nosey/given-when-then`
 
 **⚠️ Not enforced**
-- Each custom check (`givenwhenthen`, `nooffset`, `given-when-then`) has its own tests. Target: 🧪 `go test ./tools/...`, 🧪 Vitest for the ESLint rule
+- Each custom check (`givenwhenthen`, `nooffset`, `given-when-then`) has its own tests. Target: 🧪 `go test ./analyzers/...`, 🧪 Vitest for the ESLint rule
 
 ## Wire contract
 
