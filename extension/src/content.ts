@@ -1,5 +1,4 @@
 import { createOverlay } from './features/activity/overlay.ts'
-import { createActivity } from './features/activity/store.ts'
 import { startCapture } from './features/capture/capture.ts'
 import { classify } from './features/classify/classify.ts'
 import { startNavigation } from './features/navigation/navigation.ts'
@@ -15,17 +14,14 @@ const send = (message: ContentMessage): void => {
 }
 
 const overlay = createOverlay()
-const dispatch = createActivity((model) => {
-  overlay.render(model)
-})
 
 startCapture(overlay.host, (event) => {
-  dispatch({ type: 'activity_captured', event })
+  overlay.show(event)
   const keyEvent = classify(event)
   if (keyEvent !== null) send({ type: 'key_event', event: keyEvent })
 })
 
 startNavigation((event) => {
-  dispatch({ type: 'url_observed', id: event.id, url: event.url, at: event.at })
+  overlay.show({ id: event.id, kind: 'navigation', at: event.at, url: event.url })
   send({ type: 'key_event', event })
 })

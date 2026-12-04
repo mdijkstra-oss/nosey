@@ -1,9 +1,13 @@
-import { activityKinds, type ActivityEvent } from '../../shared/activity.ts'
-import type { Model } from './model.ts'
+import { activityKinds, type ActivityEvent, type ActivityKind } from '../../shared/activity.ts'
+
+type State = {
+  last: ActivityEvent | null
+  counts: Record<ActivityKind, number>
+}
 
 export type Overlay = {
   readonly host: HTMLElement
-  render(model: Model): void
+  show(event: ActivityEvent): void
 }
 
 const MAX_Z_INDEX = '2147483647'
@@ -31,8 +35,14 @@ function describe(event: ActivityEvent): string {
   return `${event.kind} ${target.tag}${id}${name}`
 }
 
-// The view. It writes text only (never HTML), because target ids and labels come from the page.
+// Shows the last event and the counts per kind in the page. It writes text only (never HTML), because target ids
+// and labels come from the page.
 export function createOverlay(): Overlay {
+  const state: State = {
+    last: null,
+    counts: Object.fromEntries(activityKinds.map((kind) => [kind, 0])) as Record<ActivityKind, number>,
+  }
+
   const host = document.createElement('nosey-overlay')
   Object.assign(host.style, {
     position: 'fixed',
@@ -56,11 +66,23 @@ export function createOverlay(): Overlay {
   root.append(style, box)
   document.documentElement.append(host)
 
-  return {
-    host,
-    render(model) {
-      if (model.last !== null) last.textContent = describe(model.last)
-      counts.textContent = activityKinds.map((kind) => `${kind} ${String(model.counts[kind])}`).join(' · ')
-    },
+  function render(): void {
+    if (state.last !== null) last.textContent = describe(state.last)
+    counts.textContent = activityKinds.map((kind) => `${kind} ${String(state.counts[kind])}`).join(' · ')
   }
+
+  // A burst of events in one animation frame costs one render.
+  let frameRequested = false
+  function show(event: ActivityEvent): void {
+    state.last = event
+    state.counts[event.kind] += 1
+    if (frameRequested) return
+    frameRequested = true
+    requestAnimationFrame(() => {
+      frameRequested = false
+      render()
+    })
+  }
+
+  return { host, show }
 }
