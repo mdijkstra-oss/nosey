@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -95,7 +96,7 @@ func prepareStream(ctx huma.Context, next func(huma.Context)) {
 func (h *Handler) sessions(ctx context.Context, q *SessionQuery) (*sessionsOutput, error) {
 	page, err := h.store.Sessions(ctx, *q)
 	if err != nil {
-		return nil, h.fail(ctx, "list sessions", err)
+		return nil, fmt.Errorf("list sessions: %w", err)
 	}
 	return &sessionsOutput{Body: page}, nil
 }
@@ -103,7 +104,7 @@ func (h *Handler) sessions(ctx context.Context, q *SessionQuery) (*sessionsOutpu
 func (h *Handler) events(ctx context.Context, q *EventQuery) (*eventsOutput, error) {
 	page, err := h.store.Events(ctx, *q)
 	if err != nil {
-		return nil, h.fail(ctx, "list events", err)
+		return nil, fmt.Errorf("list events: %w", err)
 	}
 	return &eventsOutput{Body: page}, nil
 }
@@ -111,12 +112,7 @@ func (h *Handler) events(ctx context.Context, q *EventQuery) (*eventsOutput, err
 func (h *Handler) facets(ctx context.Context, f *EventFilter) (*facetsOutput, error) {
 	facets, err := h.store.Facets(ctx, *f)
 	if err != nil {
-		return nil, h.fail(ctx, "facets", err)
+		return nil, fmt.Errorf("count facets: %w", err)
 	}
 	return &facetsOutput{Body: facets}, nil
-}
-
-func (h *Handler) fail(ctx context.Context, what string, err error) error {
-	h.log.ErrorContext(ctx, what, slog.String("error", err.Error()))
-	return huma.Error500InternalServerError("internal error")
 }

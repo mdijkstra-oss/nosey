@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 )
 
@@ -36,8 +35,7 @@ func (h *Handler) checkSession(ctx context.Context, sessionID string) error {
 	}
 	started, live, err := h.store.LiveSession(ctx, sessionID)
 	if err != nil {
-		h.log.ErrorContext(ctx, "session lookup", slog.String("error", err.Error()))
-		return err
+		return fmt.Errorf("session lookup: %w", err)
 	}
 	if !live || h.now().Sub(started) > MaxSessionAge {
 		return errUnknownSession
@@ -62,8 +60,7 @@ func (h *Handler) save(ctx context.Context, sessionID string, e Event) error {
 	}
 	rec := Record{SessionID: sessionID, OccurredAt: e.At.Time, Location: loc, Payload: e}
 	if err := h.store.Insert(ctx, rec); err != nil {
-		h.log.ErrorContext(ctx, "insert event", slog.String("error", err.Error()))
-		return err
+		return fmt.Errorf("insert event: %w", err)
 	}
 	return nil
 }

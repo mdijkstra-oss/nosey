@@ -44,7 +44,7 @@ type deliveryInput struct {
 
 func (h *Handler) Register(api huma.API) {
 	huma.Register(api, huma.Operation{
-		OperationID:   "receive-webfuse-webhook",
+		OperationID:   "post-webhook",
 		Method:        http.MethodPost,
 		Path:          "/webhooks/webfuse",
 		DefaultStatus: http.StatusOK,
@@ -70,7 +70,7 @@ func (h *Handler) receive(ctx context.Context, in *deliveryInput) (*struct{}, er
 	case errors.As(err, &incomplete):
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	default:
-		return nil, huma.Error500InternalServerError("internal error")
+		return nil, err
 	}
 }
 

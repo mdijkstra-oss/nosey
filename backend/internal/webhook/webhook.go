@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 )
 
@@ -40,8 +41,7 @@ func (h *Handler) accept(ctx context.Context, signature string, plain []byte) er
 	}
 	applied, err := h.store.Apply(ctx, d)
 	if err != nil {
-		log.ErrorContext(ctx, "webhook store", slog.String("error", err.Error()))
-		return err
+		return fmt.Errorf("store webhook %s %s: %w", env.Category, env.SequenceID, err)
 	}
 	log.InfoContext(ctx, "webhook accepted", slog.Bool("repeat", !applied))
 	return nil

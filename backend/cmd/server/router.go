@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"path"
@@ -26,11 +27,25 @@ func newRouter(log *slog.Logger, apiDocs bool, features ...feature) http.Handler
 	router := chi.NewMux()
 	router.Use(accessLog(log))
 
+	huma.NewErrorWithContext = hideServerErrors(log)
 	api := humachi.New(router, apiConfig(apiDocs))
 	for _, f := range features {
 		f.Register(api)
 	}
 	return router
+}
+
+// hideServerErrors logs the cause of a 5xx and sends the client only the
+// status: a database error must not reach the client. Huma builds every error
+// response with NewErrorWithContext, so handlers just return their error.
+func hideServerErrors(log *slog.Logger) func(huma.Context, int, string, ...error) huma.StatusError {
+	return func(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
+		if status < http.StatusInternalServerError {
+			return huma.NewError(status, msg, errs...)
+		}
+		log.ErrorContext(ctx.Context(), msg, slog.Any("error", errors.Join(errs...)))
+		return huma.NewError(status, http.StatusText(status))
+	}
 }
 
 // apiConfig keeps the Huma defaults (422 for validation, RFC 9457 problem

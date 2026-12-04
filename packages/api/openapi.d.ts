@@ -93,7 +93,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["receive-webfuse-webhook"];
+        post: operations["post-webhook"];
         delete?: never;
         options?: never;
         head?: never;
@@ -509,7 +509,7 @@ export interface operations {
             };
         };
     };
-    "receive-webfuse-webhook": {
+    "post-webhook": {
         parameters: {
             query?: never;
             header?: {

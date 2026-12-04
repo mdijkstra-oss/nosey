@@ -154,7 +154,7 @@ func requireJSON(api huma.API) func(huma.Context, func(huma.Context)) {
 }
 
 // requireLiveSession runs the session check and the per-session limit before
-// Huma reads the body. checkSession logs a store error.
+// Huma reads the body.
 func (h *Handler) requireLiveSession(api huma.API) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		sessionID := ctx.Header("X-Session-Id")
@@ -164,7 +164,7 @@ func (h *Handler) requireLiveSession(api huma.API) func(huma.Context, func(huma.
 			return
 		}
 		if err != nil {
-			_ = huma.WriteErr(api, ctx, http.StatusInternalServerError, "internal error")
+			_ = huma.WriteErr(api, ctx, http.StatusInternalServerError, "check session", err)
 			return
 		}
 		if tollbooth.LimitByKeys(h.perSession, []string{sessionID}) != nil {
@@ -175,7 +175,7 @@ func (h *Handler) requireLiveSession(api huma.API) func(huma.Context, func(huma.
 	}
 }
 
-// post maps the errors of save. save logs a store error.
+// post maps a rule error of save to 422. Any other error is a 500 (router.go, hideServerErrors).
 func (h *Handler) post(ctx context.Context, in *postInput) (*struct{}, error) {
 	err := h.save(ctx, in.SessionID, in.Body)
 	var field *invalidField
@@ -183,8 +183,5 @@ func (h *Handler) post(ctx context.Context, in *postInput) (*struct{}, error) {
 		return nil, huma.Error422UnprocessableEntity("validation failed",
 			&huma.ErrorDetail{Location: "body." + field.field, Message: field.message})
 	}
-	if err != nil {
-		return nil, huma.Error500InternalServerError("internal error")
-	}
-	return nil, nil
+	return nil, err
 }

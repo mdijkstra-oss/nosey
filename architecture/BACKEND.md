@@ -30,6 +30,7 @@ backend/
 
 - One package per feature under `internal/`. A slice has a `Register(huma.API)` method. `cmd/server` calls it.
 - Every slice uses the same file roles. `handler.go` holds the HTTP side only: `Register`, the Huma operations, input and output structs, middleware, and the map from slice errors to status codes.
+- A handler returns an unexpected error as it is. `hideServerErrors` (`cmd/server/router.go`) logs it and sends the client a bare `500`, so no database message reaches the client.
 - `store.go` holds the SQL only: the `Store` interface and `pgStore`. The other files hold the slice rules. Each file has the name of its concept, for example `ingest.go`, `url.go`, `signature.go`, `cursor.go`.
 - Each slice builds its Postgres store from the app pool: `ingest.New(pool, cfg, log)`, `webhook.New(pool, secret, log)`, `dashboard.New(pool, cfg, log)`.
 - On `SIGTERM` the server stops new connections and waits up to 10 seconds for open requests. Request contexts do not end at shutdown, so an ingest or webhook write that is in flight commits. The open SSE streams end when the shutdown starts (`dashboard.Config.Shutdown`). 🧪 `TestShutdownLetsAnInFlightWriteFinish`, `TestStreamEndsAtShutdown`
