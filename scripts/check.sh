@@ -26,6 +26,7 @@ gitleaks git --redact --no-banner .
 need lychee "brew install lychee"
 # Tracked files only: a local checkout also has node_modules, which CI does not.
 git ls-files -z '*.md' | xargs -0 lychee --offline --no-progress --include-fragments
+scripts/check-env.sh
 
 if touches '^\.github/|\.sh$'; then
   section "repo: workflows, shell scripts"

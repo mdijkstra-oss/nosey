@@ -44,11 +44,11 @@ Where a decision goes:
 - No import cycles between packages. 🔒 `go build`
 - Imports between slices, shared packages and `cmd/` follow `backend/.go-arch-lint.yml`. That file is the only list of these rules. 🧹 `go-arch-lint check`
 - Methods follow their type: constructors first, then exported methods, then unexported ones. So `Register` follows `New` in every handler. 🧹 `golangci-lint run` (`funcorder`)
+- `GET /v1/events`, `/v1/events/stream` and `/v1/events/facets` take the same filters, from one shared Go struct (`EventFilter`). The test compares the filters of the three routes in `backend/openapi.json`. 🧪 `go test ./cmd/server` (`TestEveryEventRouteTakesTheSameFilters`)
 
 **⚠️ Not enforced**
 - A slice splits its files by role: `handler.go` for what it gives to Huma, `store.go` for all its SQL, one file per concept for the rest. A slice with no SQL and no rules is one file (`architecture/BACKEND.md`, Layout). 📝
 - A slice that needs another slice declares an interface. `cmd/server` injects the implementation. 📝
-- `GET /v1/events`, `/v1/events/stream` and `/v1/events/facets` parse their filters into one shared Go struct (`EventFilter`). No check fails when a route gets its own struct. 📝
 
 ## Frontend structure (web, extension)
 
@@ -83,9 +83,6 @@ Where a decision goes:
 - In web, only `src/shared/api/` calls the backend: no `fetch`, `XMLHttpRequest`, `EventSource`, `WebSocket`, `ky` or `openapi-fetch` elsewhere. 🧹 ESLint (`web/eslint.config.ts`)
 - The extension calls no backend. Its manifest has no `host_permissions` and no `env`, and the background writes each key event with `log()`, without `fetch`. 🧪 Vitest (`record.test.ts`, `manifest.test.ts`)
 
-**⚠️ Not enforced**
-- The extension takes `KeyEvent` from `@nosey/api`, never from its own declarations. 📝
-
 ## Audit log
 
 **✅ Enforced**
@@ -105,13 +102,10 @@ Where a decision goes:
 - The login is in the gateway only. Every route needs basic auth, except `/healthz` and the webhook path. The backend has no login code. 🧪 `gateway/scripts/test.sh`
 - The backend gets no `Authorization` header. 🧪 `gateway/scripts/test.sh`
 
-**⚠️ Not enforced**
-- The backend has no public endpoint and no custom domain. Only the gateway has a domain. 📝
-
 ## Configuration
 
-**⚠️ Not enforced**
-- Every config name the code reads is in that app's `.env.example`. 📝
+**✅ Enforced**
+- Every config name that the code of `backend`, `web`, `gateway` or `extension` reads is in that app's `.env.example`. `infra` is not in this check: its names are OpenTofu variables, and `tofu validate` holds those. 🚪 `scripts/check-env.sh`, in `scripts/check.sh` and in `deploy.yml` (`check-workflows`)
 
 ## Local development
 

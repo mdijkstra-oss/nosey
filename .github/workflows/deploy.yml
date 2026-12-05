@@ -71,6 +71,9 @@ jobs:
       - name: shellcheck on every shell script
         run: git ls-files -z '*.sh' | xargs -0 --no-run-if-empty shellcheck
 
+      - name: every config name is in its .env.example
+        run: scripts/check-env.sh
+
   check-backend:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
