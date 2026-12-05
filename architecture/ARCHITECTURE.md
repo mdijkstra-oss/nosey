@@ -15,7 +15,7 @@ The slice rules are in `../AGENTS.md` and in the linter configs (`backend/.go-ar
 
 The brief asks for key events. The extension sends two kinds: `form_submitted` and `navigation`. A navigation includes the URL changes a single-page app makes with `history.pushState` (`EXTENSION.md`, Navigation).
 
-- The brief asks for a "sensitive URL visited" event. Here the extension sends every page visit. The backend marks an event as sensitive when a word in `BACKEND_SENSITIVE_PATHS` is one full segment of its path, at any place. So the mark is a filter in the backend, not an event of its own.
+- The brief asks for a "sensitive URL visited" event. Here the extension sends every page visit. The backend marks an event as sensitive when a word of the list in `backend/internal/events/url.go` is one full segment of its path, at any place. So the mark is a filter in the backend, not an event of its own.
 - Why: the dashboard lists and replays every navigation, and a change of the list needs no extension deploy.
 - The privacy cost: the Webfuse audit log and the backend get the origin and the path pattern of every page that a participant opens. This includes pages that are not sensitive.
 - Session start and end come from Webfuse webhooks, not from the extension.

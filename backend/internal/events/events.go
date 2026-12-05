@@ -30,21 +30,16 @@ func (e *InvalidError) Error() string { return e.Field + ": " + e.Message }
 
 // Recorder stores client log entries as audit events.
 type Recorder struct {
-	store     Store
-	sensitive []string
+	store Store
 }
 
-// New stores events on the app role pool. sensitivePaths is BACKEND_SENSITIVE_PATHS.
-func New(pool *pgxpool.Pool, sensitivePaths []string) (*Recorder, error) {
-	return newRecorder(&pgStore{pool: pool}, sensitivePaths)
+// New stores events on the app role pool.
+func New(pool *pgxpool.Pool) *Recorder {
+	return newRecorder(&pgStore{pool: pool})
 }
 
-func newRecorder(store Store, sensitivePaths []string) (*Recorder, error) {
-	sensitive := SensitiveSegments(sensitivePaths)
-	if len(sensitive) == 0 {
-		return nil, errors.New("BACKEND_SENSITIVE_PATHS holds no path")
-	}
-	return &Recorder{store: store, sensitive: sensitive}, nil
+func newRecorder(store Store) *Recorder {
+	return &Recorder{store: store}
 }
 
 // Record stores one client log entry of the Webfuse audit log. occurredAt is
@@ -131,5 +126,5 @@ func (r *Recorder) redact(sessionID string, occurred time.Time, e event.Event) (
 		f.Form.Action = &action
 		e.Detail = f
 	}
-	return Record{SessionID: sessionID, OccurredAt: occurred, Location: Locate(u, r.sensitive), Payload: e}, nil
+	return Record{SessionID: sessionID, OccurredAt: occurred, Location: Locate(u), Payload: e}, nil
 }

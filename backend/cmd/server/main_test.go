@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,10 +37,7 @@ func testFeatures(t *testing.T) []feature {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	recorder, err := events.New(pool, cfg.SensitivePaths)
-	if err != nil {
-		t.Fatal(err)
-	}
+	recorder := events.New(pool)
 	return []feature{
 		health.New(),
 		webhook.New(pool, recordEvents(recorder), []byte(cfg.WebhookSecret), log),
@@ -123,9 +119,6 @@ func TestConfigAppliesDefaults(t *testing.T) {
 	}
 	if cfg.Port != "8080" {
 		t.Errorf("port %q", cfg.Port)
-	}
-	if !slices.Equal(cfg.SensitivePaths, []string{"/checkout", "/billing", "/settings", "/cart", "/buy", "/signin", "/login", "/register", "/your-account", "/order-history", "/addresses", "/yourpayments", "/wallet"}) {
-		t.Errorf("sensitive paths = %v", cfg.SensitivePaths)
 	}
 	if cfg.DatabasePoolSize != 10 || cfg.DatabaseStatementTimeout != 5*time.Second {
 		t.Errorf("pool size %d, statement timeout %v", cfg.DatabasePoolSize, cfg.DatabaseStatementTimeout)

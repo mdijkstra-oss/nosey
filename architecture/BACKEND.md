@@ -66,7 +66,7 @@ On a mismatch the handler logs the header length only, never the secret or the e
 - The entry names its own session, and the backend cannot check who wrote it. So a participant can forge events for each session that the backend knows, not only for their own, until 24 hours after its start. The Space is a Solo Space: one participant per session.
 - `url` must be an absolute `http` or `https` URL. `form.action` can also be a relative reference. Any other scheme, such as `javascript:`, fails.
 - The backend stores a repeated `id` in the same session once.
-- The list of sensitive words is the default of `BACKEND_SENSITIVE_PATHS` in `cmd/server/config.go`. Production sets no value, so the code holds the one list. A change needs a backend deploy and no extension deploy.
+- The list of sensitive words is a constant in `backend/internal/events/url.go`. No setting can change it. A change needs a backend deploy and no extension deploy.
 - A path is sensitive when a listed word is one full segment of it, at any place. `/checkout` marks `/en/checkout` and `/checkout/step2`, not `/checkouts`. Why not a prefix: a site can put a language or an account segment before the word.
 - Redaction happens before the insert. The stored URL is the origin and the path pattern, so `path` equals `path_pattern`: a path with an id is never stored. The rule, its reason and its known limit are in `ARCHITECTURE.md` (Security).
 

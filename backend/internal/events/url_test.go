@@ -4,13 +4,10 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/mdijkstra-oss/nosey/backend/internal/events"
 )
-
-var sensitive = []string{"/checkout", "/billing", "/settings"}
 
 func TestPathPattern(t *testing.T) {
 	cases := map[string]string{
@@ -48,7 +45,17 @@ func TestIsSensitive(t *testing.T) {
 		"/a/../checkout":    true,
 		"/checkouts":        false,
 		"/checkout-help":    false,
-		"/cart":             false,
+		"/cart":             true,
+		"/gp/cart/view":     true,
+		"/Your-Account":     true,
+		"/ap/signin":        true,
+		"/wallet/cards":     true,
+		"/carts":            false,
+		"/shopping-cart":    false,
+		"/buyer":            false,
+		"/account":          false,
+		"/products/shoes":   false,
+		"/":                 false,
 		"/user/settings":    true,
 		"/settings/2fa":     true,
 		"/en/checkout":      true,
@@ -58,10 +65,10 @@ func TestIsSensitive(t *testing.T) {
 	}
 	for in, want := range cases {
 		t.Run(in, func(t *testing.T) {
-			// 📦 Given a path and the default list
+			// 📦 Given a path
 
 			// ⚡ When it is checked
-			got := events.IsSensitive(in, sensitive)
+			got := events.IsSensitive(in)
 
 			// ✅ Then it is sensitive only when a listed word is one full segment of it
 			if got != want {
@@ -137,23 +144,10 @@ func TestLocate(t *testing.T) {
 	want := events.Location{Host: "shop.example.com", Path: "/User/:id", PathPattern: "/User/:id", Sensitive: false}
 
 	// ⚡ When it is located
-	loc := events.Locate(u, sensitive)
+	loc := events.Locate(u)
 
 	// ✅ Then the host is lower case without the port, and the path keeps its case and loses its id
 	if loc != want {
 		t.Errorf("got %+v, want %+v", loc, want)
-	}
-}
-
-func TestSensitiveSegmentsNormalises(t *testing.T) {
-	// 📦 Given a list with spaces, case, trailing slashes and an empty entry
-	raw := []string{" /Checkout/ ", "billing", "", " /settings"}
-
-	// ⚡ When it is normalised
-	got := events.SensitiveSegments(raw)
-
-	// ✅ Then each entry is lower case with one leading slash
-	if strings.Join(got, ",") != "/checkout,/billing,/settings" {
-		t.Errorf("got %v", got)
 	}
 }

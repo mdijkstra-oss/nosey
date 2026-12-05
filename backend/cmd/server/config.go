@@ -21,7 +21,6 @@ type config struct {
 	DatabasePoolSize         int32         `env:"DATABASE_POOL_SIZE" envDefault:"10"`
 	DatabaseStatementTimeout time.Duration `env:"DATABASE_STATEMENT_TIMEOUT" envDefault:"5s"`
 	WebhookSecret            string        `env:"WEBFUSE_WEBHOOK_SECRET,required,notEmpty"`
-	SensitivePaths           []string      `env:"BACKEND_SENSITIVE_PATHS" envDefault:"/checkout,/billing,/settings,/cart,/buy,/signin,/login,/register,/your-account,/order-history,/addresses,/yourpayments,/wallet"`
 	APIDocs                  bool          `env:"BACKEND_API_DOCS" envDefault:"false"`
 }
 

@@ -20,13 +20,13 @@ type Location struct {
 }
 
 // Locate gives the filter columns of a URL.
-func Locate(u *url.URL, sensitiveSegments []string) Location {
+func Locate(u *url.URL) Location {
 	pattern := PathPattern(escapedPath(u))
 	return Location{
 		Host:        strings.ToLower(u.Hostname()),
 		Path:        pattern,
 		PathPattern: pattern,
-		Sensitive:   IsSensitive(u.Path, sensitiveSegments),
+		Sensitive:   IsSensitive(u.Path),
 	}
 }
 
@@ -73,27 +73,32 @@ func isIDLike(s string) bool {
 	}
 }
 
-// SensitiveSegments turns the configured list into lower-case entries with a
-// leading slash and no trailing slash. Empty entries are dropped.
-func SensitiveSegments(paths []string) []string {
-	var out []string
-	for _, p := range paths {
-		p = strings.Trim(strings.ToLower(strings.TrimSpace(p)), "/")
-		if p == "" {
-			continue
-		}
-		out = append(out, "/"+p)
-	}
-	return out
+// sensitiveSegments marks a path as sensitive (BACKEND.md, Event rules). Each
+// entry is lower case with a leading slash, as IsSensitive needs it. A change
+// needs a backend deploy only.
+var sensitiveSegments = []string{
+	"/checkout",
+	"/billing",
+	"/settings",
+	"/cart",
+	"/buy",
+	"/signin",
+	"/login",
+	"/register",
+	"/your-account",
+	"/order-history",
+	"/addresses",
+	"/yourpayments",
+	"/wallet",
 }
 
 // IsSensitive reports if a listed entry is one full segment of p, at any
 // place, case-insensitive. So /checkout matches /en/checkout and
 // /checkout/step2, not /checkouts. The path is cleaned first, so "//checkout"
 // or "/a/../checkout" cannot step around the list.
-func IsSensitive(p string, segments []string) bool {
+func IsSensitive(p string) bool {
 	clean := strings.ToLower(path.Clean("/"+p)) + "/"
-	for _, segment := range segments {
+	for _, segment := range sensitiveSegments {
 		if strings.Contains(clean, segment+"/") {
 			return true
 		}

@@ -46,10 +46,7 @@ func run(log *slog.Logger) error {
 	}
 	defer pool.Close()
 
-	recorder, err := events.New(pool, cfg.SensitivePaths)
-	if err != nil {
-		return err
-	}
+	recorder := events.New(pool)
 	webhookSlice := webhook.New(pool, recordEvents(recorder), []byte(cfg.WebhookSecret), log)
 	dashboardSlice := dashboard.New(pool, dashboard.Config{Shutdown: ctx.Done()}, log)
 

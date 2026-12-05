@@ -11,11 +11,7 @@ import (
 
 func pgRecorder(t *testing.T, db *pgtest.DB) *events.Recorder {
 	t.Helper()
-	h, err := events.New(db.App, sensitive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return h
+	return events.New(db.App)
 }
 
 func TestRecordReportsASessionWithoutARow(t *testing.T) {

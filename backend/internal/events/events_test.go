@@ -23,11 +23,7 @@ func entry(event, session string) []byte {
 
 func recorder(t *testing.T, store *fakeStore) *events.Recorder {
 	t.Helper()
-	h, err := events.NewWithStore(store, sensitive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return h
+	return events.NewWithStore(store)
 }
 
 func TestRecordRedactsTheFormAction(t *testing.T) {

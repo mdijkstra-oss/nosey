@@ -594,7 +594,7 @@ Next: [`AGENTS.md`](AGENTS.md) (Enforcement tiers), [`architecture/ARCHITECTURE.
 |---|---|---|
 | Add a field to an event | the Go type in `backend/internal/event` | `make api`, then use the new type in `extension/` and `web/` |
 | Add a new event kind | `backend/internal/event` and a new migration for the `kind` CHECK | `TestEveryKindEnumMatchesTheDatabaseCheck` fails until both match |
-| Change which paths are sensitive | `backend_sensitive_paths` in `infra/variables.tf` (default) or `infra/terraform.tfvars` | `make apply`. No extension deploy |
+| Change which paths are sensitive | the list in `backend/internal/events/url.go` | Backend deploy. No extension deploy |
 | Add a dashboard endpoint | the `dashboard` slice (`handler.go`, `store.go`) | `make api`, then `web/src/shared/api/client.ts` |
 | Add a dashboard panel | a new folder in `web/src/features/` | connect it in `web/src/app/App.vue` |
 | Change a route or a header at the edge | `gateway/Caddyfile` | add the case to `gateway/scripts/test.sh` |
