@@ -124,7 +124,7 @@ func TestConfigAppliesDefaults(t *testing.T) {
 	if cfg.Port != "8080" {
 		t.Errorf("port %q", cfg.Port)
 	}
-	if !slices.Equal(cfg.SensitivePaths, []string{"/checkout", "/billing", "/settings"}) {
+	if !slices.Equal(cfg.SensitivePaths, []string{"/checkout", "/billing", "/settings", "/cart", "/buy", "/signin", "/login", "/register", "/your-account", "/order-history", "/addresses", "/yourpayments", "/wallet"}) {
 		t.Errorf("sensitive paths = %v", cfg.SensitivePaths)
 	}
 	if cfg.DatabasePoolSize != 10 || cfg.DatabaseStatementTimeout != 5*time.Second {

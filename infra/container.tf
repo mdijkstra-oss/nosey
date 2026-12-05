@@ -39,7 +39,6 @@ resource "scaleway_container" "backend" {
   private_network_id             = scaleway_vpc_private_network.main.id
 
   environment_variables = {
-    BACKEND_SENSITIVE_PATHS = var.backend_sensitive_paths
     # With max_scale = 2, the backend holds at most 20 database connections.
     DATABASE_POOL_SIZE         = "10"
     DATABASE_STATEMENT_TIMEOUT = "5s"

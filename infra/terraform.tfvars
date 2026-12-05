@@ -8,6 +8,3 @@ webfuse_extension_id = "2753"
 
 backend_image_tag = "b556081"
 gateway_image_tag = "c1df269"
-
-# The words of the default list, plus the cart, login and account paths of amazon.com.
-backend_sensitive_paths = "/checkout,/billing,/settings,/cart,/buy,/signin,/login,/register,/your-account,/order-history,/addresses,/yourpayments,/wallet"

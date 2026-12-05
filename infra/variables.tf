@@ -128,17 +128,6 @@ variable "webfuse_webhook_secret" {
   }
 }
 
-variable "backend_sensitive_paths" {
-  type        = string
-  default     = "/checkout,/billing,/settings"
-  description = "Comma-separated path prefixes that the backend marks as sensitive."
-
-  validation {
-    condition     = can(regex("^/[^,\\s]*(,/[^,\\s]*)*$", var.backend_sensitive_paths))
-    error_message = "backend_sensitive_paths must be comma-separated paths that each start with /, with no spaces."
-  }
-}
-
 variable "state_passphrase" {
   type        = string
   sensitive   = true
