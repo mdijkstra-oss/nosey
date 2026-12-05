@@ -3,11 +3,8 @@ import { capturedDomTypes, isElement, normalize } from './normalize.ts'
 
 const INPUT_DEBOUNCE_MS = 400
 
-/**
- * Captures page activity. Events whose composed path holds `ignore` come from the overlay and are
- * skipped. Returns a function that stops the capture.
- */
-export function startCapture(ignore: Node, onActivity: (event: ActivityEvent) => void): () => void {
+/** Captures page activity. Returns a function that stops the capture. */
+export function startCapture(onActivity: (event: ActivityEvent) => void): () => void {
   const controller = new AbortController()
   const pendingInput = new Map<Element, ReturnType<typeof setTimeout>>()
 
@@ -36,9 +33,7 @@ export function startCapture(ignore: Node, onActivity: (event: ActivityEvent) =>
   }
 
   const listener = (event: Event): void => {
-    const path = event.composedPath()
-    if (path.includes(ignore)) return
-    const target = path[0] ?? event.target
+    const target = event.composedPath()[0] ?? event.target
     if (event.type === 'input' && isElement(target)) debounceInput(event, target)
     else emit(event, target, new Date())
   }

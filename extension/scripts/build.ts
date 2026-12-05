@@ -14,7 +14,11 @@ const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const manifest = buildManifest({ version })
 
 const { outputFiles } = await build({
-  entryPoints: { content: join(root, 'src/content.ts'), background: join(root, 'src/background.ts') },
+  entryPoints: {
+    content: join(root, 'src/content.ts'),
+    background: join(root, 'src/background.ts'),
+    popup: join(root, 'src/popup.ts'),
+  },
   outdir: outDir,
   write: false,
   bundle: true,
@@ -29,6 +33,7 @@ const { outputFiles } = await build({
 const files: Record<string, Uint8Array> = {
   'manifest.json': strToU8(`${JSON.stringify(manifest, null, 2)}\n`),
   ...Object.fromEntries(outputFiles.map((output) => [basename(output.path), output.contents])),
+  ...Object.fromEntries(['popup.html', 'popup.css'].map((name) => [name, readFileSync(join(root, 'static', name))])),
 }
 
 rmSync(outDir, { recursive: true, force: true })

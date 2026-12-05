@@ -16,10 +16,10 @@ module.exports = {
     },
     {
       name: 'no-composition-root-import',
-      comment: 'Only the browser loads content.ts and background.ts.',
+      comment: 'Only the browser loads content.ts, background.ts and popup.ts.',
       severity: 'error',
       from: {},
-      to: { path: '^src/(content|background)\\.ts$' },
+      to: { path: '^src/(content|background|popup)\\.ts$' },
     },
     {
       name: 'no-circular',

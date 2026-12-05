@@ -20,7 +20,7 @@ Sources: https://dev.webfu.se/extension-structure/, /extension-api/, /extension-
 
 ## Components
 
-The content script sends each key event to the background, which writes it to the audit log. The extension calls no backend, so it needs no `host_permissions` and no `env` value.
+The content script sends each key event to the background, which writes it to the audit log. The popup shows the activity (Activity popup). The extension calls no backend, so it needs no `host_permissions` and no `env` value.
 
 ## Capture
 
@@ -58,10 +58,18 @@ The content script is the only source of `navigation` events. The background onl
 - When `log()` throws (for example when the Audit Log App is off), the background logs a warning and drops the event.
 - The background writes one entry at a time, in capture order.
 
-## Overlay
+## Activity popup
 
-- The background keeps the overlay counts and the last event of the session. Why: each full page load starts a new content script, so counts in the page would start at 0 again. A new content script asks the background for the state before it sends its first event. The reply of `runtime.sendMessage` is "the first listener's response" (https://dev.webfu.se/extension-messaging/). Seen in a real session on 2026-12-05: the counts continue after a form submit that loads a new page.
-- The docs do not say how long the background lives. If it restarts in a session, the counts start at 0 again. The audit log is not affected.
+The live view of the captured activity is the popup of the extension (`action.default_popup`), not an element in the page.
+
+- Each part has one job. The content script captures and holds nothing: it lives for one page load. The background holds the count per kind and the last event of the session. The popup shows them.
+- Why the background holds the state: "For persistent state, it is recommended to use the Background Component, as the lifetime of the Popup is not guaranteed across open and closed states." (https://dev.webfu.se/extension-structure/, Popup Component)
+- Why the popup, not an element in the page: the popup is a frame of the session UI, next to the page frame, so a page load does not rebuild it. The extension then adds no element to a page that it does not own.
+- A popup that opens asks the background for the state. After that, the background sends the state after each event. The reply of `runtime.sendMessage` is "the first listener's response" (https://dev.webfu.se/extension-messaging/).
+- The background opens the popup at start with `browserAction.openPopup(true)`: "clicking outside the popup will not close it". `browserAction.setPopupPosition` puts it in the lower right corner (https://dev.webfu.se/extension-api/).
+- Seen in a real session on 2026-12-05: the popup opens with the session with no click, it stays open over a new tab and a form submit that loads a new page, and the counts continue. With `openPopup()` without `true`, it closed when the user opened a new tab.
+- The state is a display only. The record is the audit log, which each key event reaches at once. The background "runs on every participant's side" (https://dev.webfu.se/extension-structure/), so each participant sees their own activity.
+- The docs do not say how long the background lives. If it restarts in a session, the counts start at 0 again. `storage.session` is the documented alternative that would survive that. It is not used: it would cost one write for each click and key press, for a display.
 
 ## Build
 

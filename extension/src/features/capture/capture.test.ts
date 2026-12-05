@@ -12,35 +12,29 @@ describe('startCapture', () => {
   afterEach(() => {
     stop()
     vi.useRealTimers()
-    document.documentElement.querySelectorAll('nosey-overlay').forEach((node) => {
-      node.remove()
-    })
     document.body.innerHTML = ''
   })
 
-  const start = (ignore: Node): void => {
-    stop = startCapture(ignore, (event) => events.push(event))
+  const start = (): void => {
+    stop = startCapture((event) => events.push(event))
   }
 
-  it('ignores events from the overlay and captures events from the page', () => {
-    // 📦 Given an overlay host and a page button
-    const host = document.createElement('nosey-overlay')
-    document.documentElement.append(host)
+  it('captures a click on the page', () => {
+    // 📦 Given a page button
     document.body.innerHTML = '<button id="buy">Buy</button>'
-    start(host)
+    start()
 
-    // ⚡ When both are clicked
-    host.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }))
+    // ⚡ When it is clicked
     document.querySelector('button')?.click()
 
-    // ✅ Then only the page click is captured
+    // ✅ Then the click is captured with its target
     expect(events.map((e) => e.target?.id)).toEqual(['buy'])
   })
 
   it('debounces input per field', () => {
     // 📦 Given two text fields
     document.body.innerHTML = '<input id="a"><input id="b">'
-    start(document.createElement('div'))
+    start()
     const [a, b] = Array.from(document.querySelectorAll('input'))
 
     // ⚡ When a gets three inputs and b one, then the debounce time passes
@@ -57,7 +51,7 @@ describe('startCapture', () => {
   it('stops when asked', () => {
     // 📦 Given capture on a page with a field that has a pending input
     document.body.innerHTML = '<input id="a">'
-    start(document.createElement('div'))
+    start()
     document.querySelector('input')?.dispatchEvent(new Event('input', { bubbles: true }))
 
     // ⚡ When capture stops and the page gets a click

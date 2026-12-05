@@ -13,13 +13,7 @@ export function add(state: ActivityState, event: ActivityEvent): ActivityState {
   return { last: event, counts: { ...state.counts, [event.kind]: state.counts[event.kind] + 1 } }
 }
 
-/** The session state from before this page, plus what this page saw while it waited for it. */
-export function merge(before: ActivityState, here: ActivityState): ActivityState {
-  const counts = Object.fromEntries(activityKinds.map((kind) => [kind, before.counts[kind] + here.counts[kind]]))
-  return { last: here.last ?? before.last, counts: counts as Record<ActivityKind, number> }
-}
-
-// The reply crosses a message boundary, so its shape is checked before the overlay shows it.
+// The reply crosses a message boundary, so its shape is checked before the popup shows it.
 export function isActivityState(raw: unknown): raw is ActivityState {
   if (typeof raw !== 'object' || raw === null) return false
   const { last, counts } = raw as Record<string, unknown>

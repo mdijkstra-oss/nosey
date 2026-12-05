@@ -5,6 +5,12 @@ export type WebfuseApi = {
     sendMessage(message: unknown): Promise<unknown>
     onMessage: { addListener(listener: (message: unknown) => unknown): void }
   }
+  /** Opens the popup of the extension (https://dev.webfu.se/extension-structure/, Popup Component). */
+  browserAction?: {
+    /** keepOpen: "clicking outside the popup will not close it" (https://dev.webfu.se/extension-api/). */
+    openPopup(keepOpen?: boolean): unknown
+    setPopupPosition(position: { top?: string; right?: string; bottom?: string; left?: string }): unknown
+  }
   webfuseSession: {
     getSessionInfo(): Promise<unknown>
     /** Writes a plain JSON object to the session audit log (https://dev.webfu.se/session-api/). */
