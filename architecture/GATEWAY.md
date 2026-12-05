@@ -11,6 +11,7 @@ The routes are in `gateway/Caddyfile`. `gateway/scripts/test.sh` checks each one
 
 - Both hosts serve the same routes. Each route has its own check, so a split per host adds a route table and protects nothing more. The dashboard also answers on `nosey-api.mdijkstra.dev`, behind the same login.
 - The dashboard only reads, so `/v1/*` behind the login allows only `GET` and `HEAD`. Only the webhook writes.
+- Only a `POST` to the exact path `/webhooks/webfuse` passes without the login. Another spelling of the path (letter case, a doubled or trailing slash, a dot segment, percent-encoding) gets `401`. Why: a path that the gateway and the backend read differently would be a way around the login (`gateway/scripts/test.sh`).
 - A missing asset gets the bucket's error answer. Without an error document, the Scaleway docs do not say what that answer is.
 - Each container has an HTTP health check on `/healthz`. The Scaleway docs say that the probe calls a path on the container ([glossary](https://github.com/scaleway/docs-content/blob/main/pages/serverless-containers/concepts/glossary.mdx), Health check). They do not say through which endpoint, or if it works with the public endpoint off.
 
