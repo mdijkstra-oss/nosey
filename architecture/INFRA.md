@@ -15,7 +15,7 @@ nosey has its own Scaleway project, `nosey` (reason in `project.tf`). The state 
 - The container `timeout` (default 300 seconds) also cuts SSE streams. Both containers keep the default. The browser reconnects by itself. The gateway's timeout must not be lower than the backend's, because the gateway is in the same request path.
 - Backend `min_scale` is 1. The live stream holds no connection between requests (`BACKEND.md`, Live updates (SSE)), so scale to zero could work, but it is not tested.
 - Known gap: the base images use tags, not digests (`backend/Dockerfile`, `gateway/Dockerfile`), so a build can get another image under the same tag. Nothing updates the tags, and nothing scans the images.
-- Images are built for `linux/amd64`. A Mac builds `arm64` by default, so every build passes `--platform linux/amd64`.
+- Every image is for `linux/amd64`. A Mac builds `arm64` by default, so every build passes `--platform linux/amd64`.
 
 ## Web bucket
 

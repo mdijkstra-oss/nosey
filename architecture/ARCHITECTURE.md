@@ -17,7 +17,7 @@ The brief asks for key events. The extension sends two kinds: `form_submitted` a
 
 - The brief asks for a "sensitive URL visited" event. Here the extension sends every page visit. The backend marks an event as sensitive when a word in `BACKEND_SENSITIVE_PATHS` is one full segment of its path, at any place. So the mark is a filter in the backend, not an event of its own.
 - Why: the dashboard lists and replays every navigation, and a change of the list needs no extension deploy.
-- The privacy cost: the origin and the path pattern of every page that a participant opens go to the Webfuse audit log and to the backend, not only those of a sensitive page.
+- The privacy cost: the Webfuse audit log and the backend get the origin and the path pattern of every page that a participant opens. This includes pages that are not sensitive.
 - Session start and end come from Webfuse webhooks, not from the extension.
 
 ## Security
@@ -61,7 +61,7 @@ The test layout rule and its checks are in `../AGENTS.md` (Tests).
 
 ## Wire contract between Go and TypeScript
 
-The Go types are the one source of the wire format. Huma builds `backend/openapi.json` from them. openapi-typescript generates `packages/api/openapi.d.ts` from that document.
+The Go types are the only source of the wire format. Huma builds `backend/openapi.json` from them. openapi-typescript generates `packages/api/openapi.d.ts` from that document.
 
 - Two boundaries use the generated types: the key event (extension to backend, through the Webfuse audit log) and the dashboard API (backend to web). The key event is in the document as the `client_log_entry` webhook, because Huma leaves out a schema that nothing refers to.
 - The Webfuse webhook envelope stays outside, because Webfuse owns that schema. Their types live in the backend webhook slice. Messages inside the extension stay outside too, because both ends are in one package.
@@ -70,6 +70,6 @@ The Go types are the one source of the wire format. Huma builds `backend/openapi
 
 ## Checks and deploy
 
-- The pre-push hook (`scripts/check.sh`) is the gate for a push. No workflow runs on a push or on a pull request. Why: one person works on this repository, so there are no pull requests and no branch protection, and a workflow on a push would only run the same checks a second time (`../AGENTS.md`, Enforcement tiers).
+- The pre-push hook (`scripts/check.sh`) is the gate for a push. No workflow runs on a push or on a pull request. Why: one person works on this repository. So there are no pull requests and no branch protection. A workflow on a push would only run the same checks a second time (`../AGENTS.md`, Enforcement tiers).
 - A tag `v*` starts the one workflow, `.github/workflows/deploy.yml`. It deploys the four parts: backend, gateway, web and extension. So a push deploys nothing, and a deploy is a deliberate step.
 - The workflow runs every check one time before the deploy jobs. Why: `git push --no-verify` skips the hook, and the hook runs the checks for the changed files only. Without the checks in the workflow, such a push could reach production unchecked.

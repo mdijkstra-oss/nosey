@@ -16,7 +16,7 @@ Sources: https://dev.webfu.se/extension-structure/, /extension-api/, /extension-
 - Webfuse has no built-in click, input or submit events for extensions.
 - `storage.session` "lasts for the duration of the session and is cleared when the session ends" (https://dev.webfu.se/extension-api/). So nothing the extension keeps outlives the session.
 - `browser.webfuseSession.log(entry)` writes a plain JSON object to the session audit log (https://dev.webfu.se/session-api/). Observed on 2026-12-04: a call from the background works.
-- "When you have not customized the DOMAIN NAME of the Space or are on the FREE plan than whenever your Extension loads a content script it will require permission from the user to load the script." If the user declines, nothing is captured.
+- "When you have not customized the DOMAIN NAME of the Space or are on the FREE plan than whenever your Extension loads a content script it will require permission from the user to load the script." If the user declines, the extension captures nothing.
 
 ## Components
 
@@ -27,7 +27,7 @@ The content script sends each key event to the background, which writes it to th
 `form_submitted` means that the browser fired a `submit` event and the event reached the document. There is no `formdata` listener, and the extension does not check what the page does with the submit. Known limits:
 
 - A submit that the page cancels (`preventDefault()`) still sends an event.
-- A form that is sent without a `submit` event sends none: `form.submit()`, or a script that sends the fields with `fetch` on a button click.
+- A form that the page sends without a `submit` event gives no event: `form.submit()`, or a script that sends the fields with `fetch` on a button click.
 - A form in a shadow root sends none. The `submit` event is not composed, so it does not leave the shadow root (https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-algorithm).
 - A form in an iframe sends none, because the content script runs in the top frame only (`all_frames` is `false`).
 
@@ -62,13 +62,13 @@ The content script is the only source of `navigation` events. The background onl
 
 The live view of the captured activity is the popup of the extension (`action.default_popup`), not an element in the page.
 
-- Each part has one job. The content script captures and holds nothing: it lives for one page load. The background holds the count per kind and the last event of the session. The popup shows them.
+- The content script captures and holds nothing, because it lives for one page load. The background holds the count per kind and the last event of the session. The popup shows them.
 - Why the background holds the state: "For persistent state, it is recommended to use the Background Component, as the lifetime of the Popup is not guaranteed across open and closed states." (https://dev.webfu.se/extension-structure/, Popup Component)
-- Why the popup, not an element in the page: the popup is a frame of the session UI, next to the page frame, so a page load does not rebuild it. The extension then adds no element to a page that it does not own.
+- Why the popup, not an element in the page: the popup is a frame of the session UI, next to the page frame. So a page load does not rebuild it. Also, the extension adds no element to a page that it does not own.
 - A popup that opens asks the background for the state. After that, the background sends the state after each event. The reply of `runtime.sendMessage` is "the first listener's response" (https://dev.webfu.se/extension-messaging/).
 - The background opens the popup at start with `browserAction.openPopup(true)`: "clicking outside the popup will not close it". `browserAction.setPopupPosition` puts it in the lower right corner (https://dev.webfu.se/extension-api/).
-- Seen in a real session on 2026-12-05: the popup opens with the session with no click, it stays open over a new tab and a form submit that loads a new page, and the counts continue. With `openPopup()` without `true`, it closed when the user opened a new tab.
-- The state is a display only. The record is the audit log, which each key event reaches at once. The background "runs on every participant's side" (https://dev.webfu.se/extension-structure/), so each participant sees their own activity.
+- Seen in a real session on 2026-12-05: the popup opens with the session, with no click. It stays open over a new tab and over a form submit that loads a new page. The counts continue. With `openPopup()` without `true`, it closed when the user opened a new tab.
+- The popup state is only for display. The record is the audit log, and each key event goes there at once. The background "runs on every participant's side" (https://dev.webfu.se/extension-structure/), so each participant sees their own activity.
 - The docs do not say how long the background lives. If it restarts in a session, the counts start at 0 again. `storage.session` is the documented alternative that would survive that. It is not used: it would cost one write for each click and key press, for a display.
 
 ## Build

@@ -15,7 +15,7 @@ The client has no login code. The gateway asks for basic auth before a request r
 ## Data flow
 
 - The stream opens with `after=<head_cursor>` from the first events page, so no event falls between the page and the stream.
-- A streamed row is skipped when the list holds its `id`, or when its `seq` is below `next_cursor`: a later page holds it. The stream resends up to 200 `seq` values (`BACKEND.md`, Live updates).
+- The client skips a streamed row when the list holds its `id`, or when its `seq` is below `next_cursor`: a later page holds it. The stream resends up to 200 `seq` values (`BACKEND.md`, Live updates).
 - The facet counts refresh at most once every 2 seconds while events arrive.
 - A filter change closes the stream and starts again from the first events page, so the page and the stream always use the same filters.
 - Accepted risk: after an error answer on the stream request, the browser does not reconnect. The stream then stays offline until the user clicks Reconnect. There is no automatic retry.
@@ -40,7 +40,7 @@ The brief asks for a player, not a static list: play, pause, scrub, in the origi
 A slice uses the simplest form that holds its state.
 
 - **Plain composable** (`facets`, `sessions`). The state is refs. There is no message type.
-- **Elm-style store** (`app`, `events`, `replay`). Use it only when the state has real transitions: a message has a different result in a different state, for example a replay phase or a stream generation. It has `model.ts`, `msg.ts` and a pure `update.ts`: `(model, msg) => [model, effects]`. The composable runs the effects.
+- **Elm-style store** (`app`, `events`, `replay`). Use it only when a message has a different result in a different state, for example in a replay phase or a stream generation. It has `model.ts`, `msg.ts` and a pure `update.ts`: `(model, msg) => [model, effects]`. The composable runs the effects.
 - Pure logic outside `update.ts` goes in its own file with its own test.
 
 ## Libraries
@@ -50,7 +50,7 @@ Each concern has one library. Logic that no library has stays in the slices.
 | Concern | Library | Note |
 |---|---|---|
 | HTTP | [ky](https://github.com/sindresorhus/ky) | |
-| API calls | [openapi-fetch](https://openapi-ts.dev/openapi-fetch/) | It does not check the response: the backend is the trust boundary. |
+| API calls | [openapi-fetch](https://openapi-ts.dev/openapi-fetch/) | It does not check the response, because the dashboard trusts its own backend. |
 | Browser APIs | [VueUse](https://vueuse.org) | |
 | Dates, durations, numbers | `Intl` | |
 

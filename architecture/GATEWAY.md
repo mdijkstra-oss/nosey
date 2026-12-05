@@ -2,7 +2,7 @@
 
 Caddy container in `/gateway`, the only public entry. The Scaleway resources and upstream URLs are in `INFRA.md`. Setup and checks are in [gateway/README.md](../gateway/README.md).
 
-- The login is in one place. The backend has no auth code. The web bucket holds only the built files.
+- Only the gateway asks for the login. The backend has no auth code. The web bucket holds only the built files.
 - Webfuse keeps its webhook URL: `https://nosey-api.mdijkstra.dev/webhooks/webfuse`.
 
 ## Routes
