@@ -408,7 +408,7 @@ Next: [`architecture/WEB.md`](architecture/WEB.md) (Data flow, Slice state, Repl
 
 ## 9. Inside the extension
 
-The overlay in the page shows each click, input, change, focus, submit and navigation. Only two kinds go to the audit log: `form_submitted` and `navigation`.
+The extension has three parts: a content script in each tab, one background for the session, and a popup. The popup is the live view. It shows a count for each kind of activity (click, input, change, focus, submit, navigation) and the last event. Only two kinds go to the audit log: `form_submitted` and `navigation`.
 
 ```mermaid
 flowchart LR
@@ -419,29 +419,37 @@ flowchart LR
 
     DOM(["Page DOM"]):::ext
 
-    subgraph Content["content.ts (one per tab, top frame only)"]
+    subgraph Content["content.ts (one per tab, top frame only, one page load)"]
         CAP["capture<br/>click, input, change,<br/>focus, submit"]:::ours
         NAV["navigation<br/>Navigation API, or 500 ms poll,<br/>+ pageshow from bfcache"]:::ours
         CLS["classify<br/>keeps submit only"]:::ours
-        OVL["activity overlay<br/>shows the last event"]:::keep
         URLR["shared/url<br/>origin + path, :id"]:::shared
     end
 
-    subgraph Background["background.ts (service worker)"]
+    subgraph Background["background.ts (service worker, one per session)"]
+        TAL["activity tally<br/>count per kind + last event"]:::keep
         RECO["record<br/>adds session_id,<br/>one write at a time"]:::ours
+    end
+
+    subgraph Popup["popup.ts (frame of the session UI)"]
+        VIEW["activity view"]:::ours
     end
 
     WFL(["browser.webfuseSession.log"]):::ext
 
     DOM --> CAP & NAV
-    CAP -->|"all activity"| OVL
-    NAV --> OVL
+    CAP -->|"activity message"| TAL
+    NAV -->|"activity message"| TAL
     CAP --> CLS
     CLS --> URLR
     NAV --> URLR
     URLR -->|"key_event message"| RECO
     RECO --> WFL
+    TAL -->|"activity_changed after each event"| VIEW
+    VIEW -.->|"activity_state at open"| TAL
 ```
+
+The background keeps the counts, not the content script or the popup. A content script ends at each page load, and Webfuse does not promise that the popup stays alive. The background opens the popup at session start in the lower right corner, and a click outside it does not close it.
 
 Known limits ([`architecture/EXTENSION.md`](architecture/EXTENSION.md)):
 
@@ -449,6 +457,7 @@ Known limits ([`architecture/EXTENSION.md`](architecture/EXTENSION.md)):
 - A change of the fragment only is not a navigation. So the extension does not capture routes in hash-routed apps (`/#/cart`).
 - A deploy does not reach open sessions. Start a new session to get the new version.
 - When `log()` fails (for example, when the Audit Log App is off), the background drops the event and writes a console warning.
+- If the background restarts during a session, the popup counts start at 0 again. The audit log is not affected.
 
 ---
 
