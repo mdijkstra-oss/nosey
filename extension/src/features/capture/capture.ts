@@ -33,6 +33,8 @@ export function startCapture(onActivity: (event: ActivityEvent) => void): () => 
   }
 
   const listener = (event: Event): void => {
+    // A page script can dispatch events of its own. Only the browser sets isTrusted, for a user action.
+    if (!event.isTrusted) return
     const target = event.composedPath()[0] ?? event.target
     if (event.type === 'input' && isElement(target)) debounceInput(event, target)
     else emit(event, target, new Date())

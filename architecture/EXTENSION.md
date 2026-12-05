@@ -30,6 +30,7 @@ The content script sends each key event to the background, which writes it to th
 - A form that the page sends without a `submit` event gives no event: `form.submit()`, or a script that sends the fields with `fetch` on a button click.
 - A form in a shadow root sends none. The `submit` event is not composed, so it does not leave the shadow root (https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-algorithm).
 - A form in an iframe sends none, because the content script runs in the top frame only (`all_frames` is `false`).
+- The capture ignores an event with `isTrusted` false. A page script can dispatch a `submit` or a `click` of its own, and the audit log must hold user actions only. Observed on 2026-12-05 in a session: user clicks, key presses and a form submit are trusted in the proxied page, and 9 `change` events that the GitHub login page made at load are not. The Webfuse docs do not state this.
 
 ## Navigation
 
